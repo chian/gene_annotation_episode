@@ -545,8 +545,6 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     sequences = [ref for ref in summary['targets'] if ref in summary['held_sequences']]
     queries = sequences if arguments is None else [arguments['query_ref']]
     scanned = {(row['query_ref'], row['database']) for row in summary['held_profile_scans']}
-    compared = {(row['query_ref'], row['reference_ref']) for row in summary['held_comparisons']
-                if arguments is None or row['program'] == arguments['program']}
 
     def searched(view, query):
         """Whether a search of ``query`` with the arguments' program and database is graded; with no arguments, whether
@@ -560,6 +558,8 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     def products(target):
         return [candidate for candidate in standing.get(target, {}) if candidate.startswith('product:')]
     if action_type == 'pairwise_blast':
+        compared = {(row['query_ref'], row['reference_ref']) for row in summary['held_comparisons']
+                    if arguments is None or row['program'] == arguments['program']}
         references = list(summary['held_sequences']) if arguments is None else [arguments['reference_ref']]
         return max((test_ceiling(standing.get(query, {}), ['reference_sequence:' + reference], 'pairwise')
                     for query in queries for reference in references if (query, reference) not in compared),
