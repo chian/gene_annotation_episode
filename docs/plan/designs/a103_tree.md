@@ -1,8 +1,8 @@
 # A103 (gene context evidence): the whole design
 
 Status: design in progress with the owner, 2026-11-23 ("No coding yet. I want to just think"). Nothing here is built. This note
-holds the shape agreed for work on a piece of DNA and what is settled for the context arm; the arm that finds the parts is
-`parts_discovery_tree.md`.
+holds the shape agreed for work on a piece of DNA and what is settled for the context arm; the parts of a piece are found by
+feature calling (`root/feature_calling`).
 The owner on why (2026-11-23): "The point of designing first is to be able to know what the holistic shape needs to be before
 you slot in parts that do not work with the broad design."
 
@@ -90,14 +90,14 @@ now need explanation sets."
 
 ## Two arms, not one
 
-The owner (2026-11-23): "Maybe this is just the parts discovery arm"; "Maybe those both being as separate things under the
-root". Finding the parts of a piece (rows C1 to C6, C12 and C13 of the table) is the parts discovery arm,
-`parts_discovery_tree.md`. This arm, context, is the relations between the parts: the explanation sets.
+The owner (2026-11-23): "Maybe those both being as separate things under the
+root". Finding the parts of a piece (rows C1 to C6, C12 and C13 of the table) is feature calling.
+This arm, context, is the relations between the parts: the explanation sets.
 
 What is settled for the context arm:
 
 - It does only what no other arm can do. What another arm can evaluate goes up to the root as a piece: "what is this
-  feature", "is this feature a Y", "is there a Y in this stretch" (a claim about what is there, checked by parts discovery),
+  feature", "is this feature a Y", "is there a Y in this stretch" (a claim about what is there, checked by feature calling),
   "where does this short piece sit in known genomes". Pieces are one level above claims; the root commissions arms on them.
 - The loop runs through the root: the arm returns sets and the pieces that would tell the two leading sets apart; the root
   has them evaluated and comes back.
@@ -107,7 +107,7 @@ What is settled for the context arm:
 - Its own measurements: which features go together (C7), whether a region belongs to its surroundings (C8), what a function
   is usually found beside (C10), and the building and scoring of a region's sets.
 
-Its subtree is not settled yet: the owner turned to parts discovery first.
+Its subtree is not settled yet.
 
 ## What this asks of the rest of the system
 
