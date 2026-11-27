@@ -65,15 +65,18 @@ The kinds of held graded source read, by the content of their retained sheet:
   differentiates function, so the same residue pattern on the same conserved sites adds nothing. A distinguishing site is
   identified by (target position, the group's conserved residue, the group's candidate), never by column or job
   (``msa_alignment_sheet.conserved_sites`` records them). Evidence is cumulative over the head's alignments, in arrival
-  order: only the sites not identified by an earlier alignment count. For each candidate with at least one new
-  distinguishing site, one measurement: value = (its number of NEW matched sites, where the target carries the group's
-  conserved residue) x ``SITE_WEIGHT`` (= 1 / ``EXPECTED_DISTINGUISHING_SITES``), the owner's weighting. Mismatched sites
-  give no value (the sheet records them). The measurement also records ``fraction`` (new matched / (new matched + new
-  mismatched)), ``new_matched`` and ``new_mismatched``. An alignment that adds no new site gives no measurement. Unlike
-  the other tests an alignment's value is not capped at 1: an alignment that finds the expected number of sites earns about 1,
-  and a candidate's msa sheet cannot exceed (the target's length) x ``SITE_WEIGHT``, because a site counts once.
-  ``matched_positions_taken`` gives, per candidate, the target positions whose matched site of it a held alignment has
-  identified, and ``alignment_contexts`` the held alignments' inputs (what the ceiling reads).
+  order. A REGION is a window of ``REGION_RESIDUES`` consecutive target positions; the alignment's sheet lists, per
+  candidate, the regions that hold a matched site of it, where the target carries the group's conserved residue
+  (``shown_regions``). For each candidate with a region in the sheet that no earlier held alignment's sheet has for it, one
+  measurement: value = (those regions) x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a region is worth its
+  expected sites; ``SITE_WEIGHT`` = 1 / ``EXPECTED_DISTINGUISHING_SITES``, the owner's weighting). Mismatched sites
+  give no value (the sheet records them). The measurement also records ``new_regions`` and ``regions``. An alignment
+  that shows no new region gives no measurement. Unlike
+  the other tests an alignment's value is not capped at 1: a candidate's msa sheet can reach the number of the target's
+  regions, because a region counts once. The regions the alignments showed and the regions the MetaCATS reports
+  confirmed (below) are two separate sets.
+  ``regions_shown`` gives, per candidate, the number of regions the held alignments showed for it, and
+  ``alignment_contexts`` the held alignments' inputs (what the ceiling reads).
 * a graded clustering (``cluster_sheet``, the all-vs-all child): test ``cluster:<method>`` (``cluster:mcl``; one test per
   graded clustering, as every test is named, so ``@<source>`` follows); the sheet's groups are the candidate groups (the
   sequences of one ``product`` candidate in the set; the target is in no group), and for each candidate group with a sequence
@@ -314,40 +317,25 @@ def hit_naming(reader, source):
     return json.loads(reader.get_artifact(row['artifact_ref'])).get('naming')
 
 
-def new_site_values(sites, seen, target):
-    """The measurements of one alignment's conserved-site section (``msa_alignment_sheet.conserved_sites``) given the
-    sites the head's earlier alignments already identified. ``sites`` is the section's ``sites``; ``seen`` is the set of
-    identified sites (target, target position, the group's conserved residue, the group's candidate), which this call
-    extends with the sites it counts (matched or mismatched). Only a distinguishing site not in ``seen`` and with a target
-    position counts (a site at a target gap has no position and is identified by nothing). Returns ``[(candidate, value,
-    fraction, new_matched, new_mismatched)]``: for each candidate with at least one new site, ``value`` = new matched x
-    ``SITE_WEIGHT`` and ``fraction`` = new matched / (new matched + new mismatched); a candidate with no new site gives
-    nothing."""
-    new = {}
-    for site in sites:
-        key = (target, site['target_position'], site['residue'], site['candidate'])
-        if site['target_position'] is None or key in seen:
-            continue
-        seen.add(key)
-        new.setdefault(site['candidate'], []).append(site['matched'])
-    return [(candidate, sum(found) * SITE_WEIGHT, sum(found) / len(found), sum(found), len(found) - sum(found))
-            for candidate, found in new.items()]
-
-
-def _held_msa(source, grading, seen):
-    """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``;
-    one measurement per candidate with new distinguishing sites (``new_site_values``): its candidate is the ``product`` the
-    search gave it (the same candidate identity, so the same candidate on the list); its value is its new matched sites x
-    ``SITE_WEIGHT``; the measurement records ``fraction``, ``new_matched`` and ``new_mismatched`` too. Evidence is
-    cumulative over the head's alignments in arrival order (``seen``): the same residue pattern on the same conserved
-    sites adds nothing, and an alignment that adds no new site gives no measurement."""
+def _held_msa(source, grading, shown):
+    """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; one
+    measurement per candidate with a region in the sheet's ``shown_regions`` that no earlier alignment's sheet has for it:
+    its candidate is the ``product`` the search gave it (the same candidate identity, so the same candidate on the list).
+    ``shown`` is the set of the regions the earlier alignments showed (target, candidate, region number), which this call
+    extends. The value is the new regions x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
     sheet = grading['sheet']
     test = 'msa:' + source['provider'] + ':' + sheet['aligner'] + ':' + sheet['alphabet']
-    target = source['operand_refs'][0]
-    return [(test, 'product', candidate, None, value,
-             {'fraction': fraction, 'weight': SITE_WEIGHT, 'new_matched': matched, 'new_mismatched': mismatched})
-            for candidate, value, fraction, matched, mismatched
-            in new_site_values(sheet['conserved_sites']['sites'], seen, target)], 0
+    target, found = source['operand_refs'][0], []
+    for row in sheet['conserved_sites']['shown_regions']:
+        regions = [(target, row['candidate'], region['region']) for region in row['regions']]
+        new = [key for key in regions if key not in shown]
+        shown.update(new)
+        if new:
+            found.append((test, 'product', row['candidate'], None,
+                          len(new) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
+                          {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_regions': len(new),
+                           'regions': len(regions)}))
+    return found, 0
 
 
 def _held_cluster(source, grading):
@@ -412,13 +400,13 @@ def _read(reader, scope, sources):
     no product, the values and families of those whose every function is a label of ignorance, under ``families``
     the family identifier of every hit of each product, under ``taxa`` the taxon id of every hit of each product and
     under ``feature_types`` the database's feature type of every hit of each product), the
-    identified conserved sites (target, target position, residue, candidate name) of the held alignments and the regions
+    regions the held alignments showed (target, candidate name, region number) and the regions
     the held MetaCATS reports confirmed (target, candidate name, region number)."""
     scope, wanted = reader.validate_scope(scope), targets(reader, scope)
     measurements, unnamed = [], {target: {'not_asked': 0, 'no_product': 0, 'uncharacterized': [], 'families': {},
                                           'taxa': {}, 'feature_types': {}}
                                  for target in wanted}
-    identified, confirmed = set(), set()
+    shown, confirmed = set(), set()
     for reference in sources:
         source = reader.get(reference)
         for entry in source_tool_grading_entries(reader, reference):
@@ -429,7 +417,7 @@ def _read(reader, scope, sources):
             elif sheet['schema'] == PROFILE_SHEET and sheet['operation']['program'] == 'hmmscan':
                 read = _profile_scan
             elif sheet['schema'] == MSA_SHEET:
-                read = lambda s, g, v: _held_msa(s, g, identified)
+                read = lambda s, g, v: _held_msa(s, g, shown)
             elif sheet['schema'] == CLUSTER_SHEET:
                 read = lambda s, g, v: _held_cluster(s, g)
             elif sheet['schema'] == METACATS_SHEET:
@@ -461,7 +449,7 @@ def _read(reader, scope, sources):
                     unnamed[target]['feature_types'].setdefault(product, []).extend(feature_types)
             measurements.extend(_measurement(target, row[0] + '@' + reference, *row[1:5], reference, *row[5:]) for row in found
                                 if not (row[1] == 'product' and is_uncharacterized_label(row[2])))
-    return measurements, unnamed, identified, confirmed
+    return measurements, unnamed, shown, confirmed
 
 
 def candidate_measurements(reader, scope, sources):
@@ -498,24 +486,15 @@ def unconfirmed_regions(reader, scope, sources, alignment_ref):
                     for candidate, regions in held.items()}
 
 
-def matched_positions_taken(reader, scope, sources):
-    """Per target of the scope, ``{candidate: count}`` (candidate as ``product:<name>``) of the target positions ``p`` whose
-    matched site of the candidate a held alignment has identified: the identity (target, ``p``, the target's own residue at
-    ``p``, candidate) is in the identified set, so a later alignment can never count a matched site there again
-    (``new_site_values``). A position identified only with another conserved residue (a mismatched site) is NOT counted: a
-    different alignment can still find the target's own residue conserved there. A candidate absent has none taken."""
+def regions_shown(reader, scope, sources):
+    """Per target of the scope, ``{candidate: count}`` (candidate as ``product:<name>``) of the regions the held alignments'
+    sheets have for the candidate: a later alignment earns nothing for it there (``_held_msa``). A candidate absent has
+    none shown."""
     scope = reader.validate_scope(scope)
-    identified = _read(reader, scope, sources)[2]
-    taken = {}
-    for target in targets(reader, scope):
-        sequence_ref = reader.get(target).get('sequence_ref')
-        residues = None if sequence_ref is None else reader.get_artifact(sequence_ref).decode('ascii').strip().upper()
-        found = {}
-        for site_target, position, residue, candidate in identified:
-            if site_target == target and residues is not None and residues[position - 1] == residue.upper():
-                found.setdefault('product:' + candidate, set()).add(position)
-        taken[target] = {name: len(positions) for name, positions in found.items()}
-    return taken
+    shown = _read(reader, scope, sources)[2]
+    return {target: {'product:' + name: sum(1 for key in shown if key[:2] == (target, name))
+                     for name in {key[1] for key in shown if key[0] == target}}
+            for target in targets(reader, scope)}
 
 
 def alignment_contexts(reader, scope, sources):

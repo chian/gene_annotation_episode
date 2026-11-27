@@ -14,7 +14,7 @@ candidate annotation its reference stands for, and its value on the subscoring s
 given in the order they arrived. The tests are ordered by their first measurement.
 
 - A candidate's value in one test is the largest of its measurements in that test (its replicates in that test: for a database search its top hit), in
-  [0, 1] (the alignment's value, a count of new conserved sites x a weight, is not capped at 1: see
+  [0, 1] (the alignment's value, a count of newly shown regions x a weight, is not capped at 1: see
   ``candidate_measurements``).
 - A subscoring sheet is a kind of test: the part of the test name before ``@`` (for example ``database_search:...``,
   ``profile_scan:...``, ``msa:...``). A candidate's value on a sheet is the SUM of its values in the tests of that
@@ -393,32 +393,30 @@ def _new_and_pair_room(held, maxima, measurable):
 
 
 def msa_test_ceiling(held, maxima, measurable):
-    """The most one further alignment can add to the credit of one target, from where the list and the identified sites
+    """The most one further alignment can add to the credit of one target, from where the list and the shown regions
     stand: a PROVED maximum, not a forecast.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) the alignment can measure,
     each with at least ``MINIMUM_GROUP_SIZE`` sequences in it; ``maxima`` maps each of them to ``m_c``, the most its value
-    can be in this alignment (``SITE_WEIGHT`` x ``room_c``, where ``room_c`` is the number of target positions whose
-    matched site of ``c`` no held alignment identified: ``candidate_measurements.matched_positions_taken``).
+    can be in this alignment (``W`` x ``room_c`` x ``SHEET_WEIGHT['msa']``, ``W`` = ``EXPECTED_DISTINGUISHING_SITES`` x
+    ``SITE_WEIGHT``, where ``room_c`` is the number of regions of the target that no held alignment's sheet has for ``c``:
+    the target's regions less ``candidate_measurements.regions_shown``).
 
     Proof sketch.
 
-    1. An alignment's value for candidate ``c`` is ``W`` x (its NEW matched distinguishing sites). A matched site of
-       ``c`` at target position ``p`` is a column where ``c``'s group conserves the TARGET's own residue ``t_p`` there, so
-       its identity is (``p``, ``t_p``, ``c``) (``new_site_values``); it is new only if that identity is unseen, and every
-       column the target occupies is exactly one position. So the count is at most ``room_c`` = ``L`` minus the positions
-       whose (``p``, ``t_p``, ``c``) is seen, whatever the alignment's columns, groups or sequences are. (A position seen
-       earlier with ANOTHER conserved residue stays open: a different group context can move the columns, so the old rule
-       "every position identified at all is closed" was not a proved bound.) Hence ``0 <= v_c <= m_c = W room_c``.
+    1. An alignment's value for candidate ``c`` is ``W`` x (the regions in which it has a matched distinguishing site of
+       ``c`` and that no earlier alignment showed for ``c``) (``candidate_measurements._held_msa``). A matched site lies at
+       one target position, so in one of the target's regions, and a region already shown is not counted. So the count is
+       at most ``room_c``, whatever the alignment's columns, groups or sequences are. Hence ``0 <= v_c <= m_c``.
     2. The credit adds, for this last test, the entries of the candidates it admits (not yet listed: ``v_c``, at most
        ``m_c``) and ONE differential: ``|v_a - v_b|`` for the top two (highest score before the test) of the listed candidates
-       it measures (``differential_credit``). A candidate with no new site is not measured (it earns nothing and is no partner),
+       it measures (``differential_credit``). A candidate with no new region is not measured (it earns nothing and is no partner),
        so which listed candidates are measured, and so which two are the top two, is the outcome of the alignment.
     3. Whatever the outcome, the two moves are in [0, ``m``] of their candidates, so the differential is at most the larger of the
        two ``m``, hence at most the largest ``m_c`` among the listed candidates; and it needs two listed candidates measured. So the
        rise is at most the sum of ``m_c`` over the unlisted candidates plus, with at least two listed candidates eligible, the
-       largest ``m_c`` among the listed ones (``_new_and_pair_room``). It is a bound, not tight to the last site: the partner is
-       measured with a value of at least one site.
+       largest ``m_c`` among the listed ones (``_new_and_pair_room``). It is a bound, not tight to the last region: the partner is
+       measured with a value of at least one region.
     4. A candidate with fewer than ``MINIMUM_GROUP_SIZE`` sequences has no conserved site and is no partner, and a site
        needs two groups, so fewer than two eligible candidates, or an alignment that repeats a held one exactly (the same
        sequences in the same order: the same input, nothing new), earns 0. The caller passes only eligible candidates and
@@ -427,7 +425,7 @@ def msa_test_ceiling(held, maxima, measurable):
     Not bounded further, and why: which columns the aligner gives a group depends on every other group in the alignment
     (removing or adding a group can move columns), so the positions of one group in a new alignment context are
     not fixed by its sequences; a count of residues or a share argument over the sequences would need the columns
-    fixed. Those parts keep the open bound (every position not seen as a matched site of the candidate)."""
+    fixed. Those parts keep the open bound (every region not shown for the candidate)."""
     return _new_and_pair_room(held, maxima, measurable)
 
 

@@ -17,7 +17,9 @@ conserves at the same column; each pair of groups at a column is recorded once (
 column where the target has a gap maps to no position and is recorded as ``target_gap`` (it is neither matched nor
 mismatched). A site is identified by (target position, the group's conserved residue, the group's candidate), never by column
 or job. Per candidate group: ``matched_sites`` are its distinguishing sites where the target carries the group's residue,
-``mismatched_sites`` those where the target carries another residue. Nothing here reads a file or a service."""
+``mismatched_sites`` those where the target carries another residue. ``shown_regions``: per candidate, the regions of the
+target (windows of ``region_residues`` target positions, ``matched_regions``) that hold at least one of its matched sites.
+Nothing here reads a file or a service."""
 import hashlib
 
 from gene_annotation_episode.episodic_workflow.episode_support.readers.phylogeny.phylogeny_formats import (
@@ -29,15 +31,17 @@ MINIMUM_SHARE = 0.8
 MINIMUM_GROUP_SIZE = 3
 
 
-def conserved_sites(rows, groups, target_name):
+def conserved_sites(rows, groups, target_name, region_residues):
     """The conserved-site grading of an alignment: ``rows`` is ``{row name: aligned sequence}``, ``groups`` is
     ``{candidate: [row names of its reference sequences]}``. Returns the section described at the top of this module:
     ``minimum_share``, ``minimum_group_size``, ``groups`` (each candidate with its ``size`` and ``conserved_count``;
     a group smaller than ``MINIMUM_GROUP_SIZE`` has none), ``sites`` (each distinguishing site of a group: ``column``
     (1-based), ``target_position`` (1-based, ``None`` at a target gap), ``target_gap``, ``target_residue``, ``candidate``,
     ``residue``, ``differs_from`` (the other candidates conserving another residue there), ``matched``), ``pairs`` (each
-    pair of groups that conserve different residues at a column, once) and ``candidates`` (each candidate's
-    ``matched_sites`` and ``mismatched_sites``)."""
+    pair of groups that conserve different residues at a column, once), ``candidates`` (each candidate's
+    ``matched_sites`` and ``mismatched_sites``) and ``shown_regions`` (per candidate with a matched site at a target
+    position, the regions that hold one, each with its number, its first and last target position and the count of those
+    sites)."""
     target = rows[target_name]
     positions, position = [], 0
     for residue in target:
@@ -84,7 +88,13 @@ def conserved_sites(rows, groups, target_name):
                             'matched_sites': sum(1 for site in sites if site['candidate'] == candidate and site['matched']),
                             'mismatched_sites': sum(1 for site in sites if site['candidate'] == candidate
                                                     and site['matched'] is False)}
-                           for candidate in groups]}
+                           for candidate in groups],
+            'shown_regions': [
+                {'candidate': candidate,
+                 'regions': [{'region': region, 'first_position': region * region_residues + 1,
+                              'last_position': min((region + 1) * region_residues, position), 'matched_sites': count}
+                             for region, count in sorted(held.items())]}
+                for candidate, held in sorted(matched_regions(sites, region_residues).items())]}
 
 
 def matched_regions(sites, region_residues, columns=None):
@@ -101,11 +111,11 @@ def matched_regions(sites, region_residues, columns=None):
     return found
 
 
-def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_ref):
+def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_ref, region_residues):
     """The sheet of the aligned FASTA ``aligned`` (bytes). ``given`` is the plan's rows: the target's own
     ``{'name': target_name, 'sequence'}`` and the references ``{'name', 'candidate', 'accession', 'md5'}`` (a reference
     row, gaps removed, must have the MD5 of its hit's protein sequence, BV-BRC's ``aa_sequence_md5``) or with a
-    ``sequence`` the row must equal."""
+    ``sequence`` the row must equal. ``region_residues``: the length of a region of ``shown_regions``."""
     parsed = parse_aligned_fasta(aligned, artifact={'raw_artifact_ref': source_ref, 'source_ref': source_ref,
                                                     'sha256': hashlib.sha256(aligned).hexdigest()},
                                  id_rule='first_whitespace_token')
@@ -142,7 +152,8 @@ def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_re
     return {'sheet': {'schema': SCHEMA, 'aligner': aligner, 'alphabet': alphabet,
                       'alignment': {'sequences': len(rows), 'columns': columns, 'target_row': [item['name'] for item in
                                     given].index(target_name), 'target_name': target_name, 'target_length': length},
-                      'references': references, 'conserved_sites': conserved_sites(rows, groups, target_name)}}
+                      'references': references,
+                      'conserved_sites': conserved_sites(rows, groups, target_name, region_residues)}}
 
 
 __all__ = ['MINIMUM_GROUP_SIZE', 'MINIMUM_SHARE', 'SCHEMA', 'conserved_sites', 'grade_alignment', 'matched_regions']

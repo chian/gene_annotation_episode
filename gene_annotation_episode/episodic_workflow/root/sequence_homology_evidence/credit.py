@@ -25,7 +25,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
     NativeCorrespondenceScoring)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.candidate_measurements import (
     EXPECTED_DISTINGUISHING_SITES, REGION_RESIDUES, SITE_WEIGHT, alignment_contexts, candidate_standing, candidate_table,
-    dataset_bests, held_groupings, held_sources, matched_positions_taken, unconfirmed_regions)
+    dataset_bests, held_groupings, held_sources, regions_shown, unconfirmed_regions)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.differential_credit import (
     CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, cluster_test_ceiling, metacats_test_ceiling,
     msa_test_ceiling, test_ceiling)
@@ -109,8 +109,7 @@ def grouping_room(summary, records, action_type):
     ceiling did not count (a group whose listed member the test does not measure, a group against a third candidate).
     That differential is the difference of two values of the test, so it is at most the largest value the test can
     give one candidate: the sheet weight for a test whose values are in [0, 1] (search, scan, pairwise comparison,
-    clustering: the evidence of a clustering is at most 1), and the whole target for an alignment
-    (a candidate's sites are at most the target's positions: length x ``SITE_WEIGHT`` x the msa sheet weight) or a MetaCATS
+    clustering: the evidence of a clustering is at most 1), and the whole target for an alignment or a MetaCATS
     report (a candidate's regions are at most the target's: those x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x
     the msa sheet weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
     family = {'pairwise_blast': 'pairwise', 'bvbrc_blast': 'database_search', 'hmmer_profile_scan': 'profile_scan',
@@ -118,9 +117,7 @@ def grouping_room(summary, records, action_type):
     if family is not None:
         return SHEET_WEIGHT[family]
     length = max(records.subject_length(target) for target in summary['targets'] if target in summary['held_sequences'])
-    if action_type == 'bvbrc_metacats':
-        return -(-length // REGION_RESIDUES) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
-    return length * SITE_WEIGHT * SHEET_WEIGHT['msa']
+    return -(-length // REGION_RESIDUES) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
 
 
 def credit(summary, records):
@@ -143,11 +140,11 @@ def bvbrc_hit_bound():
 
 
 def msa_state(summary, records):
-    """What the ceiling of one alignment reads, once per call: where the candidates stand, the matched positions taken, the held
+    """What the ceiling of one alignment reads, once per call: where the candidates stand, the regions shown per candidate, the held
     alignments' inputs, and a cache of the searches' product rows."""
     scope, sources = summary['scope'], held_sources(records)
     return {'standing': candidate_standing(records, scope, sources),
-            'taken': matched_positions_taken(records, scope, sources),
+            'taken': regions_shown(records, scope, sources),
             'contexts': alignment_contexts(records, scope, sources), 'rows': {}, 'plans': {}}
 
 
@@ -168,9 +165,10 @@ def msa_value(state, records, query, search_ref, names, per_candidate):
     eligible = ['product:' + name for name in names if sizes[name] >= MINIMUM_GROUP_SIZE]
     if len(eligible) < 2:
         return 0.0
-    length, taken = records.subject_length(query), state['taken'].get(query, {})
+    regions, taken = -(-records.subject_length(query) // REGION_RESIDUES), state['taken'].get(query, {})
     return msa_test_ceiling(state['standing'].get(query, {}),
-                            {name: (length - taken.get(name, 0)) * SITE_WEIGHT * SHEET_WEIGHT['msa'] for name in eligible},
+                            {name: (regions - taken.get(name, 0)) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
+                             * SHEET_WEIGHT['msa'] for name in eligible},
                             eligible)
 
 
@@ -402,17 +400,24 @@ def best_arguments(summary, records, action_type, ctx):
 
 
 def situations(summary, records, action_type, arguments, ctx):
-    """In which situation an action is taken, for the forecast controller (``yield_estimator.py``). This head names no
-    situation, so every share counts for every forecast as before. An alignment (``bvbrc_msa``) and a MetaCATS report
+    """In which situation an action is taken, for the forecast controller (``yield_estimator.py``). An alignment
+    (``bvbrc_msa``) names one: ``first_alignment`` when the head holds no graded alignment of the commission's protein
+    (no row of ``summary['held_alignments']`` whose source has ``query_ref`` as its target), ``further_alignment`` when
+    it holds one. No other action names a situation. An alignment (``bvbrc_msa``) and a MetaCATS report
     (``bvbrc_metacats``) state the size of the commission's job (``yield_control.size_levels`` of the tool's
     ``commission_size``: the fields its job rows record), which only the head's cost estimator reads. With
-    ``arguments`` ``None``: of the commission the action's ceiling is for (``best_arguments``; none: no size)."""
+    ``arguments`` ``None``: of the commission the action's ceiling is for (``best_arguments``; none: no name and no size)."""
     sizes = {'bvbrc_msa': msa_commission_size, 'bvbrc_metacats': metacats.commission_size}
     if action_type in sizes and arguments is None:
         arguments = best_arguments(summary, records, action_type, ctx)
     if action_type not in sizes or arguments is None:
         return [[]]
-    return [size_levels(sizes[action_type](records, arguments))]
+    levels = size_levels(sizes[action_type](records, arguments))
+    if action_type == 'bvbrc_msa':
+        held = any(records.get(row['source_ref'])['operand_refs'][0] == arguments['query_ref']
+                   for row in summary['held_alignments'])
+        levels = ['further_alignment' if held else 'first_alignment', *levels]
+    return [levels]
 
 
 def outcome_pending(summary, records, position):
@@ -434,7 +439,7 @@ def outcome_pending(summary, records, position):
 # candidates it measures).
 CEILINGS = {'execute_selected_tool': 'a101_ceiling',
             'pairwise_blast': 'a101_ceiling', 'hmmer_profile_scan': 'a101_ceiling',
-            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling',
+            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling_of_regions_not_shown',
             'bvbrc_metacats': 'a101_ceiling_of_unconfirmed_regions', 'all_vs_all': 'a101_ceiling'}
 
 
@@ -487,8 +492,9 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       sequences per candidate) the plan is deterministic (``plan_rows``: each candidate's top hits by value, one per distinct
       sequence), so each candidate's group size in the alignment is known: a candidate with fewer than ``MINIMUM_GROUP_SIZE``
       sequences, or fewer than two such candidates, earns 0; an alignment whose input (candidates, sequences and order) is
-      exactly a held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``SITE_WEIGHT`` x (the target
-      positions whose matched site of it no held alignment identified) and the alignment's rise is at most the entries of the candidates
+      exactly a held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``EXPECTED_DISTINGUISHING_SITES``
+      x ``SITE_WEIGHT`` x (the regions of the target that no held alignment showed for it:
+      ``candidate_measurements.regions_shown``) x the msa sheet's weight and the alignment's rise is at most the entries of the candidates
       it can admit plus the largest of those bounds among the listed candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
       the head's checks would accept now (``msa_best``: every held search, every subset of at least two of its admitted
       candidates, every sequence count; commissions already held or already commissioned are left out), so that the
