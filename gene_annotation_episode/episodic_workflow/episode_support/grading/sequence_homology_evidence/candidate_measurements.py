@@ -67,11 +67,11 @@ The kinds of held graded source read, by the content of their retained sheet:
   (``msa_alignment_sheet.conserved_sites`` records them). Evidence is cumulative over the head's alignments, in arrival
   order. A REGION is a window of ``REGION_RESIDUES`` consecutive target positions; the alignment's sheet lists, per
   candidate, the regions that hold a matched site of it, where the target carries the group's conserved residue
-  (``shown_regions``). For each candidate with a region in the sheet that no earlier held alignment's sheet has for it, one
-  measurement: value = (those regions) x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a region is worth its
+  (``shown_regions``). For each candidate the alignment has a distinguishing site of (matched or mismatched), one
+  measurement: value = (its regions in the sheet that no earlier held alignment's sheet has for it) x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a region is worth its
   expected sites; ``SITE_WEIGHT`` = 1 / ``EXPECTED_DISTINGUISHING_SITES``, the owner's weighting). Mismatched sites
-  give no value (the sheet records them). The measurement also records ``new_regions`` and ``regions``. An alignment
-  that shows no new region gives no measurement. Unlike
+  give no value (the sheet records them). The measurement also records ``new_regions`` and ``regions``. A candidate
+  with no new region is measured at 0: the alignment still told it apart. Unlike
   the other tests an alignment's value is not capped at 1: a candidate's msa sheet can reach the number of the target's
   regions, because a region counts once. The regions the alignments showed and the regions the MetaCATS reports
   confirmed (below) are two separate sets.
@@ -319,22 +319,26 @@ def hit_naming(reader, source):
 
 def _held_msa(source, grading, shown):
     """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; one
-    measurement per candidate with a region in the sheet's ``shown_regions`` that no earlier alignment's sheet has for it:
+    measurement per candidate the alignment has a distinguishing site of, matched or mismatched (a candidate whose sites
+    are all mismatched is measured at 0: the alignment told it apart from the others):
     its candidate is the ``product`` the search gave it (the same candidate identity, so the same candidate on the list).
     ``shown`` is the set of the regions the earlier alignments showed (target, candidate, region number), which this call
-    extends. The value is the new regions x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
+    extends. The value is the regions of the sheet's ``shown_regions`` that no earlier alignment's sheet has for the
+    candidate x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
     sheet = grading['sheet']
     test = 'msa:' + source['provider'] + ':' + sheet['aligner'] + ':' + sheet['alphabet']
     target, found = source['operand_refs'][0], []
-    for row in sheet['conserved_sites']['shown_regions']:
-        regions = [(target, row['candidate'], region['region']) for region in row['regions']]
+    held = {row['candidate']: row['regions'] for row in sheet['conserved_sites']['shown_regions']}
+    for row in sheet['conserved_sites']['candidates']:
+        if row['matched_sites'] + row['mismatched_sites'] == 0:
+            continue
+        regions = [(target, row['candidate'], region['region']) for region in held.get(row['candidate'], [])]
         new = [key for key in regions if key not in shown]
         shown.update(new)
-        if new:
-            found.append((test, 'product', row['candidate'], None,
-                          len(new) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
-                          {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_regions': len(new),
-                           'regions': len(regions)}))
+        found.append((test, 'product', row['candidate'], None,
+                      len(new) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
+                      {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_regions': len(new),
+                       'regions': len(regions)}))
     return found, 0
 
 

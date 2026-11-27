@@ -410,13 +410,13 @@ def msa_test_ceiling(held, maxima, measurable):
        at most ``room_c``, whatever the alignment's columns, groups or sequences are. Hence ``0 <= v_c <= m_c``.
     2. The credit adds, for this last test, the entries of the candidates it admits (not yet listed: ``v_c``, at most
        ``m_c``) and ONE differential: ``|v_a - v_b|`` for the top two (highest score before the test) of the listed candidates
-       it measures (``differential_credit``). A candidate with no new region is not measured (it earns nothing and is no partner),
+       it measures (``differential_credit``). A candidate is measured when the alignment has a distinguishing site of it,
+       matched or mismatched; one with no new region is measured at 0 and is a partner (``m_c`` = 0 does not exclude it),
        so which listed candidates are measured, and so which two are the top two, is the outcome of the alignment.
     3. Whatever the outcome, the two moves are in [0, ``m``] of their candidates, so the differential is at most the larger of the
        two ``m``, hence at most the largest ``m_c`` among the listed candidates; and it needs two listed candidates measured. So the
        rise is at most the sum of ``m_c`` over the unlisted candidates plus, with at least two listed candidates eligible, the
-       largest ``m_c`` among the listed ones (``_new_and_pair_room``). It is a bound, not tight to the last region: the partner is
-       measured with a value of at least one region.
+       largest ``m_c`` among the listed ones. It is reached when the partner is measured at 0.
     4. A candidate with fewer than ``MINIMUM_GROUP_SIZE`` sequences has no conserved site and is no partner, and a site
        needs two groups, so fewer than two eligible candidates, or an alignment that repeats a held one exactly (the same
        sequences in the same order: the same input, nothing new), earns 0. The caller passes only eligible candidates and
@@ -426,7 +426,10 @@ def msa_test_ceiling(held, maxima, measurable):
     (removing or adding a group can move columns), so the positions of one group in a new alignment context are
     not fixed by its sequences; a count of residues or a share argument over the sequences would need the columns
     fixed. Those parts keep the open bound (every region not shown for the candidate)."""
-    return _new_and_pair_room(held, maxima, measurable)
+    candidates = list(dict.fromkeys(measurable))
+    listed = [maxima[candidate] for candidate in candidates if held.get(candidate, {}).get('listed')]
+    new = math.fsum(maxima[candidate] for candidate in candidates if not held.get(candidate, {}).get('listed'))
+    return new + (max(listed) if len(listed) >= 2 else 0.0)
 
 
 def metacats_test_ceiling(held, maxima, measurable):
