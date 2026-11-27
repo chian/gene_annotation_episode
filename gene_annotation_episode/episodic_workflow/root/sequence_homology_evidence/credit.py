@@ -284,7 +284,7 @@ def all_vs_all_best(summary, records):
     arguments are ``{'query_ref', 'search_ref', 'candidates', 'per_candidate'}``; ``(0.0, None)`` when none can earn.
 
     The ceiling of a set ``S`` is ``w (sum of r_c over the unlisted c in S + min(r_a, r_b))``, ``a`` and ``b`` the top two listed
-    candidates of ``S`` by score (``cluster_test_ceiling``), less the dataset's best. It does not fall when ``per_candidate`` rises (a
+    candidates of ``S`` by score (``cluster_test_ceiling``), less the dataset's best (not while the head holds a grouping: ``ceiling``). It does not fall when ``per_candidate`` rises (a
     candidate's planned sequences do not fall, so its evidence ``n / (n + 4)`` does not fall, and the top two do not depend on
     it): the commission is at the largest ``per_candidate``, and each candidate's planned size is its own (``plan_rows`` plans each
     candidate alone), so the sizes are planned once. It is NOT monotone in the candidate set (a listed candidate added above the pair
@@ -303,7 +303,8 @@ def all_vs_all_best(summary, records):
     if not options:
         return (0.0, None)
     sources = held_sources(records)
-    standing, bests = candidate_standing(records, scope, sources), dataset_bests(records, scope, sources)
+    standing = candidate_standing(records, scope, sources)
+    bests = {} if held_groupings(records) else dataset_bests(records, scope, sources)
     commissioned, best = all_vs_all_commission_keys(summary), (0.0, None)
     for item in options:
         query, search, names = item['query_ref'], item['search_ref'], list(dict.fromkeys(item['candidates']))
@@ -448,19 +449,21 @@ def ceiling(summary, records, action_type, arguments, ctx):
     proved for the table as found (``found_ceiling``), and, while this episode holds a grouping of its candidates, that
     plus the one differential a grouping can add (``grouping_room``). A clustering is then bounded by its own test
     credit (``cluster_test_bound``), not by the improvement over the dataset's best: under a grouping the dataset's
-    best is another number. An action that earns
+    best is another number; with ``arguments`` ``None`` it is that bound of the commission ``all_vs_all_best`` names
+    (the largest among the commissions still open), the same number the commission's own ceiling gives. An action that earns
     nothing as found because it is a repeat (ceiling 0)
     earns nothing under a grouping either: no test is run."""
     found = found_ceiling(summary, records, action_type, arguments, ctx)
     if found is UNBOUNDED or not held_groupings(records):
         return found
     if action_type == 'all_vs_all':
-        if arguments is not None and (arguments['search_ref'], sorted(arguments['candidates'])) in all_vs_all_commission_keys(summary):
+        if arguments is None:
+            arguments = all_vs_all_best(summary, records)[1]
+            if arguments is None:
+                return 0.0
+        if (arguments['search_ref'], sorted(arguments['candidates'])) in all_vs_all_commission_keys(summary):
             return 0.0
         standing = candidate_standing(records, summary['scope'], held_sources(records))
-        if arguments is None:
-            return SHEET_WEIGHT['cluster'] * (1 + max((len([name for name in held if name.startswith('product:')])
-                                                       for held in standing.values()), default=0))
         return (cluster_test_bound(standing.get(arguments['query_ref'], {}),
                                    all_vs_all_sizes(records, arguments['query_ref'], arguments['search_ref'],
                                                     arguments['candidates'], arguments['per_candidate']))
