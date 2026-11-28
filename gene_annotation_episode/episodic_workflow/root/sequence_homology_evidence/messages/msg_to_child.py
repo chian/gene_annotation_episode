@@ -89,11 +89,11 @@ FORM_TEXT = {
     'bvbrc_msa': 'The child aligns the target with sequences of the candidates named; code takes them from the held graded '
                  'search (the hits with the highest values, per_candidate of each). search_ref: a held graded search of '
                  'the query; candidates: two or more of the product names admitted from it (msa_options), exactly as '
-                 'shown; per_candidate: how many sequences of each. An alignment earns by the regions of the target it '
-                 'newly shows for a candidate: held_alignments, jobs and commissioned show what was already aligned. '
+                 'shown; per_candidate: how many sequences of each. An alignment earns by the target positions its '
+                 'stretches of a candidate newly cover (divided by 70): held_alignments, jobs and commissioned show what was already aligned. '
                  + UNTIL_TEXT,
     'bvbrc_metacats': 'The child tests one held alignment with MetaCATS, with groups built by code from its candidates. '
-                      'alignment_ref: a row of metacats_options. A report earns by the regions it newly confirms: '
+                      'alignment_ref: a row of metacats_options. A report earns by the target positions its confirmed stretches newly cover (divided by 70): '
                       'held_metacats, jobs and commissioned show what was already analysed. ' + UNTIL_TEXT,
     'all_vs_all': 'The child puts the target and sequences of the candidates named (code takes them from the held graded '
                   'search, per_candidate of each) in one set, searches the set against itself and clusters it. search_ref, '

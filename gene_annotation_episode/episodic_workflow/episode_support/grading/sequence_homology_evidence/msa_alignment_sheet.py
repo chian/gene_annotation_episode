@@ -17,8 +17,9 @@ conserves at the same column; each pair of groups at a column is recorded once (
 column where the target has a gap maps to no position and is recorded as ``target_gap`` (it is neither matched nor
 mismatched). A site is identified by (target position, the group's conserved residue, the group's candidate), never by column
 or job. Per candidate group: ``matched_sites`` are its distinguishing sites where the target carries the group's residue,
-``mismatched_sites`` those where the target carries another residue. ``shown_regions``: per candidate, the regions of the
-target (windows of ``region_residues`` target positions, ``matched_regions``) that hold at least one of its matched sites.
+``mismatched_sites`` those where the target carries another residue. ``shown_stretches``: per candidate, its STRETCHES on the
+target (``matched_stretches``): a run of its matched sites on target positions in which consecutive sites are at most
+``STRETCH_GAP`` positions apart, spanning its first to its last site position (inclusive).
 Nothing here reads a file or a service."""
 import hashlib
 
@@ -29,9 +30,11 @@ SCHEMA = 'msa_alignment_sheet'
 # the owner accepted: at least 80% of the group's sequences share the residue, and the group has at least 3 sequences
 MINIMUM_SHARE = 0.8
 MINIMUM_GROUP_SIZE = 3
+# consecutive matched sites at most this many target positions apart are one stretch
+STRETCH_GAP = 5
 
 
-def conserved_sites(rows, groups, target_name, region_residues):
+def conserved_sites(rows, groups, target_name):
     """The conserved-site grading of an alignment: ``rows`` is ``{row name: aligned sequence}``, ``groups`` is
     ``{candidate: [row names of its reference sequences]}``. Returns the section described at the top of this module:
     ``minimum_share``, ``minimum_group_size``, ``groups`` (each candidate with its ``size`` and ``conserved_count``;
@@ -39,9 +42,8 @@ def conserved_sites(rows, groups, target_name, region_residues):
     (1-based), ``target_position`` (1-based, ``None`` at a target gap), ``target_gap``, ``target_residue``, ``candidate``,
     ``residue``, ``differs_from`` (the other candidates conserving another residue there), ``matched``), ``pairs`` (each
     pair of groups that conserve different residues at a column, once), ``candidates`` (each candidate's
-    ``matched_sites`` and ``mismatched_sites``) and ``shown_regions`` (per candidate with a matched site at a target
-    position, the regions that hold one, each with its number, its first and last target position and the count of those
-    sites)."""
+    ``matched_sites`` and ``mismatched_sites``) and ``shown_stretches`` (per candidate with a matched site at a target
+    position, its stretches, each with its ``first_position``, ``last_position`` and the count of its ``sites``)."""
     target = rows[target_name]
     positions, position = [], 0
     for residue in target:
@@ -89,33 +91,32 @@ def conserved_sites(rows, groups, target_name, region_residues):
                             'mismatched_sites': sum(1 for site in sites if site['candidate'] == candidate
                                                     and site['matched'] is False)}
                            for candidate in groups],
-            'shown_regions': [
-                {'candidate': candidate,
-                 'regions': [{'region': region, 'first_position': region * region_residues + 1,
-                              'last_position': min((region + 1) * region_residues, position), 'matched_sites': count}
-                             for region, count in sorted(held.items())]}
-                for candidate, held in sorted(matched_regions(sites, region_residues).items())]}
+            'shown_stretches': [{'candidate': candidate, 'stretches': stretches}
+                                for candidate, stretches in sorted(matched_stretches(sites).items())]}
 
 
-def matched_regions(sites, region_residues, columns=None):
-    """Per candidate, the regions of the target that hold at least one matched site of ``sites`` (the section's ``sites``; a
-    site with a target position), on one of ``columns`` when given: ``{candidate: {region number: count of those sites}}``.
-    A region is a window of ``region_residues`` consecutive target positions: positions 1 to ``region_residues`` are region
-    0, the next window region 1, and so on."""
+def matched_stretches(sites, columns=None):
+    """Per candidate, the stretches of the target of the matched sites of ``sites`` (the section's ``sites``; a site with a
+    target position), on one of ``columns`` when given: ``{candidate: [{'first_position', 'last_position', 'sites'}]}``. A
+    stretch is a run of the candidate's matched sites on target positions in which consecutive sites are at most
+    ``STRETCH_GAP`` positions apart; it spans its first to its last site position, inclusive."""
     found = {}
-    for site in sites:
-        if site['matched'] and site['target_position'] is not None and (columns is None or site['column'] in columns):
-            held = found.setdefault(site['candidate'], {})
-            region = (site['target_position'] - 1) // region_residues
-            held[region] = held.get(region, 0) + 1
+    for site in sorted((site for site in sites if site['matched'] and site['target_position'] is not None
+                        and (columns is None or site['column'] in columns)), key=lambda site: site['target_position']):
+        stretches, position = found.setdefault(site['candidate'], []), site['target_position']
+        if stretches and position - stretches[-1]['last_position'] <= STRETCH_GAP:
+            stretches[-1]['last_position'] = position
+            stretches[-1]['sites'] += 1
+        else:
+            stretches.append({'first_position': position, 'last_position': position, 'sites': 1})
     return found
 
 
-def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_ref, region_residues):
+def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_ref):
     """The sheet of the aligned FASTA ``aligned`` (bytes). ``given`` is the plan's rows: the target's own
     ``{'name': target_name, 'sequence'}`` and the references ``{'name', 'candidate', 'accession', 'md5'}`` (a reference
     row, gaps removed, must have the MD5 of its hit's protein sequence, BV-BRC's ``aa_sequence_md5``) or with a
-    ``sequence`` the row must equal. ``region_residues``: the length of a region of ``shown_regions``."""
+    ``sequence`` the row must equal."""
     parsed = parse_aligned_fasta(aligned, artifact={'raw_artifact_ref': source_ref, 'source_ref': source_ref,
                                                     'sha256': hashlib.sha256(aligned).hexdigest()},
                                  id_rule='first_whitespace_token')
@@ -153,7 +154,7 @@ def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_re
                       'alignment': {'sequences': len(rows), 'columns': columns, 'target_row': [item['name'] for item in
                                     given].index(target_name), 'target_name': target_name, 'target_length': length},
                       'references': references,
-                      'conserved_sites': conserved_sites(rows, groups, target_name, region_residues)}}
+                      'conserved_sites': conserved_sites(rows, groups, target_name)}}
 
 
-__all__ = ['MINIMUM_GROUP_SIZE', 'MINIMUM_SHARE', 'SCHEMA', 'conserved_sites', 'grade_alignment', 'matched_regions']
+__all__ = ['MINIMUM_GROUP_SIZE', 'MINIMUM_SHARE', 'SCHEMA', 'STRETCH_GAP', 'conserved_sites', 'grade_alignment', 'matched_stretches']

@@ -25,7 +25,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
     NativeCorrespondenceScoring)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.candidate_measurements import (
     EXPECTED_DISTINGUISHING_SITES, REGION_RESIDUES, SITE_WEIGHT, alignment_contexts, candidate_standing, candidate_table,
-    dataset_bests, held_groupings, held_sources, regions_shown, unconfirmed_regions)
+    dataset_bests, held_groupings, held_sources, positions_shown, unconfirmed_positions)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.differential_credit import (
     CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, cluster_test_ceiling, metacats_test_ceiling,
     msa_test_ceiling, test_ceiling)
@@ -82,7 +82,7 @@ class A101DifferentialCredit:
                 'differential': 'abs_difference_of_the_score_moves_of_the_top_two_candidates_listed_before_the_test_that_it_measures_nothing_for_any_other_pair',
                 'credit': 'sum_of_entry_scores_and_differentials', 'maximum': 'none',
                 'dataset': 'tests_of_one_dataset_earn_their_largest_test_credit_once_and_sheet_reads_largest_value',
-                'metacats': 'regions_of_the_target_holding_a_matched_conserved_site_confirmed_significant_not_confirmed_before_times_expected_sites_times_site_weight_msa_family',
+                'metacats': 'target_positions_of_stretches_of_matched_conserved_sites_confirmed_significant_not_covered_before_over_region_residues_times_expected_sites_times_site_weight_msa_family',
                 'cluster_evidence': 'top_pair_times_min_r_entry_times_own_r_r_is_n_over_n_plus_pseudo_count_value_stays_share',
                 'cluster_pseudo_count': CLUSTER_PSEUDO_COUNT,
                 'repeat': 'earns_nothing'}
@@ -110,14 +110,14 @@ def grouping_room(summary, records, action_type):
     That differential is the difference of two values of the test, so it is at most the largest value the test can
     give one candidate: the sheet weight for a test whose values are in [0, 1] (search, scan, pairwise comparison,
     clustering: the evidence of a clustering is at most 1), and the whole target for an alignment or a MetaCATS
-    report (a candidate's regions are at most the target's: those x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x
-    the msa sheet weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
+    report (a candidate's covered positions are at most the target's length: that / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x
+    ``SITE_WEIGHT`` x the msa sheet weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
     family = {'pairwise_blast': 'pairwise', 'bvbrc_blast': 'database_search', 'hmmer_profile_scan': 'profile_scan',
               'all_vs_all': 'cluster'}.get(action_type)
     if family is not None:
         return SHEET_WEIGHT[family]
     length = max(records.subject_length(target) for target in summary['targets'] if target in summary['held_sequences'])
-    return -(-length // REGION_RESIDUES) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
+    return length / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
 
 
 def credit(summary, records):
@@ -140,11 +140,11 @@ def bvbrc_hit_bound():
 
 
 def msa_state(summary, records):
-    """What the ceiling of one alignment reads, once per call: where the candidates stand, the regions shown per candidate, the held
+    """What the ceiling of one alignment reads, once per call: where the candidates stand, the positions shown per candidate, the held
     alignments' inputs, and a cache of the searches' product rows."""
     scope, sources = summary['scope'], held_sources(records)
     return {'standing': candidate_standing(records, scope, sources),
-            'taken': regions_shown(records, scope, sources),
+            'taken': positions_shown(records, scope, sources),
             'contexts': alignment_contexts(records, scope, sources), 'rows': {}, 'plans': {}}
 
 
@@ -159,15 +159,15 @@ def msa_value(state, records, query, search_ref, names, per_candidate):
     for name in names:
         plan.extend(state['plans'].setdefault((search_ref, name, per_candidate),
                                               plan_rows(rows, [name], per_candidate)))
-    if tuple((row['candidate'], row['md5']) for row in plan) in state['contexts'].get(query, ()):
+    if frozenset((row['candidate'], row['md5']) for row in plan) in state['contexts'].get(query, ()):
         return 0.0
     sizes = {name: sum(1 for row in plan if row['candidate'] == name) for name in names}
     eligible = ['product:' + name for name in names if sizes[name] >= MINIMUM_GROUP_SIZE]
     if len(eligible) < 2:
         return 0.0
-    regions, taken = -(-records.subject_length(query) // REGION_RESIDUES), state['taken'].get(query, {})
+    length, taken = records.subject_length(query), state['taken'].get(query, {})
     return msa_test_ceiling(state['standing'].get(query, {}),
-                            {name: (regions - taken.get(name, 0)) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
+                            {name: (length - taken.get(name, 0)) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
                              * SHEET_WEIGHT['msa'] for name in eligible},
                             eligible)
 
@@ -232,17 +232,17 @@ def metacats_refused(summary, records, alignment_ref):
 def metacats_value(summary, records, alignment_ref, standing=None):
     """The proved maximum of one commission of ``bvbrc_metacats`` of the held alignment ``alignment_ref`` (see ``ceiling``): 0 when
     it is a repeat (``metacats_refused``); else ``differential_credit.metacats_test_ceiling`` over the alignment's group candidates,
-    each at most (its regions with a matched site in the alignment that no held report confirmed) x
+    each at most (the positions its matched stretches in the alignment cover that no held report covered) / ``REGION_RESIDUES`` x
     ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x the msa sheet's weight."""
     if metacats_refused(summary, records, alignment_ref):
         return 0.0
     scope, sources = summary['scope'], held_sources(records)
-    target, open_regions = unconfirmed_regions(records, scope, sources, alignment_ref)
+    target, open_positions = unconfirmed_positions(records, scope, sources, alignment_ref)
     names = [group['product'] for group in metacats.plan(records, alignment_ref)['groups']]
     if standing is None:
         standing = candidate_standing(records, scope, sources)
     return metacats_test_ceiling(standing.get(target, {}),
-                                 {'product:' + name: open_regions.get(name, 0) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
+                                 {'product:' + name: open_positions.get(name, 0) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
                                   * SHEET_WEIGHT['msa'] for name in names},
                                  ['product:' + name for name in names])
 
@@ -440,8 +440,8 @@ def outcome_pending(summary, records, position):
 # candidates it measures).
 CEILINGS = {'execute_selected_tool': 'a101_ceiling',
             'pairwise_blast': 'a101_ceiling', 'hmmer_profile_scan': 'a101_ceiling',
-            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling_of_regions_not_shown',
-            'bvbrc_metacats': 'a101_ceiling_of_unconfirmed_regions', 'all_vs_all': 'a101_ceiling'}
+            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling_of_positions_not_covered',
+            'bvbrc_metacats': 'a101_ceiling_of_unconfirmed_positions', 'all_vs_all': 'a101_ceiling'}
 
 
 def ceiling(summary, records, action_type, arguments, ctx):
@@ -494,10 +494,10 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       ``differential_credit.msa_test_ceiling``). For one commission (the target, the search, the candidates named, the
       sequences per candidate) the plan is deterministic (``plan_rows``: each candidate's top hits by value, one per distinct
       sequence), so each candidate's group size in the alignment is known: a candidate with fewer than ``MINIMUM_GROUP_SIZE``
-      sequences, or fewer than two such candidates, earns 0; an alignment whose input (candidates, sequences and order) is
+      sequences, or fewer than two such candidates, earns 0; an alignment whose input (candidates and sequences, in any order) is
       exactly a held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``EXPECTED_DISTINGUISHING_SITES``
-      x ``SITE_WEIGHT`` x (the regions of the target that no held alignment showed for it:
-      ``candidate_measurements.regions_shown``) x the msa sheet's weight and the alignment's rise is at most the entries of the candidates
+      x ``SITE_WEIGHT`` x (the target positions that no held alignment's stretches covered for it:
+      ``candidate_measurements.positions_shown``) / ``REGION_RESIDUES`` x the msa sheet's weight and the alignment's rise is at most the entries of the candidates
       it can admit plus the largest of those bounds among the listed candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
       the head's checks would accept now (``msa_best``: every held search, every subset of at least two of its admitted
       candidates, every sequence count; commissions already held or already commissioned are left out), so that the
@@ -519,10 +519,10 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``bvbrc_metacats``: derived from the current state, as a proved maximum (proof in
       ``differential_credit.metacats_test_ceiling``). The owner: "It's wrong that it has no credit. i told you it gains credit by
       confirming conserved sites in comparison to a gene family." A report of the named alignment measures the alignment's group
-      candidates; a candidate's value is ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x (the regions of the target in
-      which the report confirms a matched conserved site of that alignment and that no earlier held report confirmed), so
-      at most that weight x (its regions with a matched site there not yet confirmed:
-      ``candidate_measurements.unconfirmed_regions``) x the msa sheet's weight, and the rise is at most the entries of the candidates it can admit plus the largest of those bounds among the listed candidates
+      candidates; a candidate's value is ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x (the target positions that the stretches of the sites the report
+      confirms (matched conserved sites of that alignment) cover and that no earlier held report covered) / ``REGION_RESIDUES``, so
+      at most that weight x (the positions its matched stretches there cover that no held report covered:
+      ``candidate_measurements.unconfirmed_positions``) x the msa sheet's weight, and the rise is at most the entries of the candidates it can admit plus the largest of those bounds among the listed candidates
       (one pair). An alignment whose report is held (the reuse check; or commissioned and not
       continued) earns 0. With ``arguments`` ``None``: the largest over the alignments a commission may name now
       (``metacats_best``), and ``best_arguments`` names that commission.

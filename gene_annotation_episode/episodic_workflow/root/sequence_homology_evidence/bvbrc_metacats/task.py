@@ -34,8 +34,8 @@ INSTRUCTIONS = common_instructions(
     '(sequences, groups, columns and the size of each candidate group).',
     'the service\'s table of the positions that differ between the groups at the fixed p-value is read and, for each such '
     'position, the residue counts per group and the target\'s residue are saved; a candidate\'s conserved site of the alignment '
-    'whose column is significant is confirmed, and the head\'s credit counts each candidate\'s regions of the target '
-    'with a confirmed site that no earlier analysis confirmed; '
+    'whose column is significant is confirmed, and the head\'s credit counts the target positions covered by each candidate\'s stretches '
+    '(runs of confirmed sites at most 5 positions apart, first to last site position inclusive) that no earlier analysis covered, divided by 70; '
     'when no position is significant the sheet says so; nothing more '
     'is needed for the result to count.')
 

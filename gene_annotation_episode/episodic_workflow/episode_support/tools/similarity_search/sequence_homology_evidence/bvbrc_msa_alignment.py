@@ -27,7 +27,7 @@ import json
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_alignment.native_correspondence import (
     _regions)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.candidate_measurements import (
-    REGION_RESIDUES, search_hits)
+    search_hits)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
     grade_alignment)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.scoring import (
@@ -215,8 +215,7 @@ def extract(ctx, handoff_ref, request, commission):
                for row in plan)]
     try:
         grading = grade_alignment(store.get_artifact(result_ref), given=given, target_name=TARGET_NAME,
-                                  aligner=ALIGNER.lower(), alphabet=ALPHABET, source_ref=handoff_ref,
-                                  region_residues=REGION_RESIDUES)
+                                  aligner=ALIGNER.lower(), alphabet=ALPHABET, source_ref=handoff_ref)
     except ValueError as error:
         return {**_failed('grading_refused', False, reason=str(error)), 'closure_ref': fetched['closure_ref']}
     sheet = grading['sheet']

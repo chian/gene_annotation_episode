@@ -393,25 +393,25 @@ def _new_and_pair_room(held, maxima, measurable):
 
 
 def msa_test_ceiling(held, maxima, measurable):
-    """The most one further alignment can add to the credit of one target, from where the list and the shown regions
+    """The most one further alignment can add to the credit of one target, from where the list and the shown positions
     stand: a PROVED maximum, not a forecast.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) the alignment can measure,
     each with at least ``MINIMUM_GROUP_SIZE`` sequences in it; ``maxima`` maps each of them to ``m_c``, the most its value
     can be in this alignment (``W`` x ``room_c`` x ``SHEET_WEIGHT['msa']``, ``W`` = ``EXPECTED_DISTINGUISHING_SITES`` x
-    ``SITE_WEIGHT``, where ``room_c`` is the number of regions of the target that no held alignment's sheet has for ``c``:
-    the target's regions less ``candidate_measurements.regions_shown``).
+    ``SITE_WEIGHT`` / ``REGION_RESIDUES``, where ``room_c`` is the number of positions of the target that no held alignment's
+    stretches cover for ``c``: the target's length less ``candidate_measurements.positions_shown``).
 
     Proof sketch.
 
-    1. An alignment's value for candidate ``c`` is ``W`` x (the regions in which it has a matched distinguishing site of
-       ``c`` and that no earlier alignment showed for ``c``) (``candidate_measurements._held_msa``). A matched site lies at
-       one target position, so in one of the target's regions, and a region already shown is not counted. So the count is
+    1. An alignment's value for candidate ``c`` is ``W`` / ``REGION_RESIDUES`` x (the positions its stretches of matched
+       distinguishing sites of ``c`` cover and that no earlier alignment covered for ``c``) (``candidate_measurements._held_msa``).
+       A stretch lies within the target's positions, and a position already covered is not counted. So the count is
        at most ``room_c``, whatever the alignment's columns, groups or sequences are. Hence ``0 <= v_c <= m_c``.
     2. The credit adds, for this last test, the entries of the candidates it admits (not yet listed: ``v_c``, at most
        ``m_c``) and ONE differential: ``|v_a - v_b|`` for the top two (highest score before the test) of the listed candidates
        it measures (``differential_credit``). A candidate is measured when the alignment has a distinguishing site of it,
-       matched or mismatched; one with no new region is measured at 0 and is a partner (``m_c`` = 0 does not exclude it),
+       matched or mismatched; one with no new position is measured at 0 and is a partner (``m_c`` = 0 does not exclude it),
        so which listed candidates are measured, and so which two are the top two, is the outcome of the alignment.
     3. Whatever the outcome, the two moves are in [0, ``m``] of their candidates, so the differential is at most the larger of the
        two ``m``, hence at most the largest ``m_c`` among the listed candidates; and it needs two listed candidates measured. So the
@@ -425,7 +425,7 @@ def msa_test_ceiling(held, maxima, measurable):
     Not bounded further, and why: which columns the aligner gives a group depends on every other group in the alignment
     (removing or adding a group can move columns), so the positions of one group in a new alignment context are
     not fixed by its sequences; a count of residues or a share argument over the sequences would need the columns
-    fixed. Those parts keep the open bound (every region not shown for the candidate)."""
+    fixed. Those parts keep the open bound (every position not covered for the candidate)."""
     candidates = list(dict.fromkeys(measurable))
     listed = [maxima[candidate] for candidate in candidates if held.get(candidate, {}).get('listed')]
     new = math.fsum(maxima[candidate] for candidate in candidates if not held.get(candidate, {}).get('listed'))
@@ -436,15 +436,16 @@ def metacats_test_ceiling(held, maxima, measurable):
     """The most one further MetaCATS report of a named alignment can add to the credit of one target: a PROVED maximum.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) of the alignment's groups;
-    ``maxima`` maps each to ``m_c`` = (the regions of the target in which that alignment has a matched conserved site of it and
-    that no held MetaCATS report confirmed: ``candidate_measurements.unconfirmed_regions``) x ``W`` x ``SHEET_WEIGHT['msa']``,
+    ``maxima`` maps each to ``m_c`` = (the positions of the target that the stretches of that alignment's matched conserved sites of it cover and
+    that no held MetaCATS report covered: ``candidate_measurements.unconfirmed_positions``) / ``REGION_RESIDUES`` x ``W`` x ``SHEET_WEIGHT['msa']``,
     ``W`` = ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``.
 
-    Proof. The report's value for ``c`` is ``W`` x (the regions in which a matched site of that alignment lies on a
-    significant column and that no earlier report confirmed) (``candidate_measurements._held_metacats``); such a region holds
-    one of the alignment's matched sites of ``c`` (fixed by the held alignment's sheet, whatever columns the service finds
-    significant), and a region already confirmed is not counted, so the count is between 0 and the number of those regions
-    not yet confirmed; weighted by the msa sheet's weight,
+    Proof. The report's value for ``c`` is ``W`` / ``REGION_RESIDUES`` x (the positions covered by stretches of the alignment's
+    matched sites of ``c`` on significant columns and that no earlier report covered) (``candidate_measurements._held_metacats``);
+    the sites on significant columns are some of the alignment's matched sites of ``c`` (fixed by the held alignment's sheet,
+    whatever columns the service finds significant), so their stretches lie within the stretches of all of them, and a
+    position already covered is not counted, so the count is between 0 and the number of those positions
+    not yet covered; weighted by the msa sheet's weight,
     ``0 <= v_c <= m_c``. A candidate with ``m_c`` = 0 gets no measurement (it earns nothing and is no partner). The report is
     one test appended last, so the credit rises by the entries of the candidates it admits (each ``v_c``) plus ONE differential,
     ``|v_a - v_b|`` of the top two listed candidates it measures (``differential_credit``; it is no dataset test, so nothing

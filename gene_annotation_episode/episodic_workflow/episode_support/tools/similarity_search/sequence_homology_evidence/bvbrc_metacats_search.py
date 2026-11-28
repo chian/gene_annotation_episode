@@ -23,8 +23,6 @@ the application, the p-value and the candidates (sorted); a second analysis of t
 import hashlib
 import json
 
-from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.candidate_measurements import (
-    REGION_RESIDUES)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.tool_grading_artifacts import (
     record_grading_product, retain_tool_grading, source_tool_grading_entries)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.duration_curve import fitted, predicted
@@ -183,7 +181,7 @@ def extract(ctx, handoff_ref, request, commission):
     planned = plan(store, commission['alignment_ref'])
     try:
         grading = {'sheet': grade(alignment_rows(store, planned), planned['groups'], planned['target_id'],
-                                  store.get_artifact(result_ref).decode('ascii'), planned['sites'], REGION_RESIDUES)}
+                                  store.get_artifact(result_ref).decode('ascii'), planned['sites'])}
     except ValueError as error:
         return {**_failed('grading_refused', False, reason=str(error)), 'closure_ref': fetched['closure_ref']}
     sheet = grading['sheet']

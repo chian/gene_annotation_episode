@@ -65,17 +65,20 @@ The kinds of held graded source read, by the content of their retained sheet:
   differentiates function, so the same residue pattern on the same conserved sites adds nothing. A distinguishing site is
   identified by (target position, the group's conserved residue, the group's candidate), never by column or job
   (``msa_alignment_sheet.conserved_sites`` records them). Evidence is cumulative over the head's alignments, in arrival
-  order. A REGION is a window of ``REGION_RESIDUES`` consecutive target positions; the alignment's sheet lists, per
-  candidate, the regions that hold a matched site of it, where the target carries the group's conserved residue
-  (``shown_regions``). For each candidate the alignment has a distinguishing site of (matched or mismatched), one
-  measurement: value = (its regions in the sheet that no earlier held alignment's sheet has for it) x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a region is worth its
-  expected sites; ``SITE_WEIGHT`` = 1 / ``EXPECTED_DISTINGUISHING_SITES``, the owner's weighting). Mismatched sites
-  give no value (the sheet records them). The measurement also records ``new_regions`` and ``regions``. A candidate
-  with no new region is measured at 0: the alignment still told it apart. Unlike
-  the other tests an alignment's value is not capped at 1: a candidate's msa sheet can reach the number of the target's
-  regions, because a region counts once. The regions the alignments showed and the regions the MetaCATS reports
-  confirmed (below) are two separate sets.
-  ``regions_shown`` gives, per candidate, the number of regions the held alignments showed for it, and
+  order. A STRETCH is a run of a candidate's matched sites (where the target carries the group's conserved residue) on
+  target positions in which consecutive sites are at most ``STRETCH_GAP`` positions apart; it spans its first to its last
+  site position, inclusive; the alignment's sheet lists, per candidate, its stretches (``shown_stretches``). For each
+  candidate the alignment has a distinguishing site of (matched or mismatched), one measurement: its NEW positions are the
+  target positions its stretches cover in this sheet that no earlier held alignment's stretches covered for it; value =
+  new positions / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a fresh continuous
+  ``REGION_RESIDUES``-residue stretch is worth its expected sites; ``SITE_WEIGHT`` = 1 / ``EXPECTED_DISTINGUISHING_SITES``,
+  the owner's weighting). Mismatched sites give no value (the sheet records them). The measurement also records
+  ``new_positions`` and ``covered_positions`` (the positions this sheet's stretches cover). A candidate with no new
+  position is measured at 0: the alignment still told it apart. Unlike
+  the other tests an alignment's value is not capped at 1: a candidate's msa sheet can reach the target's length /
+  ``REGION_RESIDUES``, because a position counts once. The positions the alignments covered and the positions the
+  MetaCATS reports covered (below) are two separate sets.
+  ``positions_shown`` gives, per candidate, the number of positions the held alignments covered for it, and
   ``alignment_contexts`` the held alignments' inputs (what the ceiling reads).
 * a graded clustering (``cluster_sheet``, the all-vs-all child): test ``cluster:<method>`` (``cluster:mcl``; one test per
   graded clustering, as every test is named, so ``@<source>`` follows); the sheet's groups are the candidate groups (the
@@ -102,14 +105,15 @@ The kinds of held graded source read, by the content of their retained sheet:
   column is mapped to the target's residue position through the target's row, and a column where the target has a gap is
   identified by nothing) is CONFIRMED when its column is significant. The owner (2026-11-27): "metacats should perhaps only
   earn if it identifies new regions, not just runs on new MSAs"; "you must put regions in the grading report (and compare
-  past grading sheets to see if regions are new or not)". A REGION is a window of ``REGION_RESIDUES`` consecutive target
-  positions; the report's sheet lists, per candidate, the regions that hold a confirmed site (``confirmed_regions``). Test
-  ``msa:bvbrc_metacats:confirmed_regions`` (family ``msa``, so the msa sheet weight applies), one test per report; for each
-  candidate with a region in the sheet that no earlier held report's sheet has for it, one measurement: value = (those
-  regions) x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a region is worth its expected sites); it also records
-  ``new_regions`` and ``regions``. A report on another alignment that confirms sites in regions already confirmed earns
-  nothing. ``unconfirmed_regions`` gives, for an alignment, each candidate's regions with a matched site that no held
-  report confirmed (what the ceiling reads).
+  past grading sheets to see if regions are new or not)". A STRETCH is a run of a candidate's confirmed sites on target
+  positions in which consecutive sites are at most ``STRETCH_GAP`` positions apart, from its first to its last site position,
+  inclusive; the report's sheet lists, per candidate, its stretches (``confirmed_stretches``). Test
+  ``METACATS_TEST`` (family ``msa``, so the msa sheet weight applies), one test per report; for each
+  candidate whose stretches in the sheet cover positions that no earlier held report's stretches covered for it, one
+  measurement: value = (those new positions) / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``; it
+  also records ``new_positions`` and ``covered_positions``. A report on another alignment that confirms sites only on
+  positions already covered earns nothing. ``unconfirmed_positions`` gives, for an alignment, the number of positions
+  each candidate's matched stretches cover that no held report covered (what the ceiling reads).
 
 A candidate is identified by its vocabulary and its identifier (its name when it has none). Candidates of different
 vocabularies are different candidates: nothing merges a family with a product or a sequence.
@@ -134,7 +138,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
     bvbrc_feature_kind)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.uncharacterized_labels import is_uncharacterized_label
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
-    matched_regions)
+    matched_stretches)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.scoring import (
     compile_native_sheet, hmmer_comparisons, route_native_grading)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.tool_grading_artifacts import (
@@ -143,7 +147,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.data_prod
 
 VOCABULARIES = ('product', 'profile_family', 'reference_sequence')
 METACATS_SHEET = 'metacats_sheet'
-METACATS_TEST = 'msa:bvbrc_metacats:confirmed_regions'
+METACATS_TEST = 'msa:bvbrc_metacats:confirmed_stretches'
 ALIGNMENT_KIND = 'multiple_sequence_alignment'
 REPORT_KIND = 'alignment_position_report'
 ALIGNMENT_PROVIDER = 'bvbrc_msa'
@@ -164,7 +168,7 @@ HIT_METADATA_KIND = 'search_hit_metadata'
 # lengths) accumulate: then a per-residue figure x the target's length may replace it.
 EXPECTED_DISTINGUISHING_SITES = 7
 SITE_WEIGHT = 1 / EXPECTED_DISTINGUISHING_SITES
-# The length of a region of the target: the 70 residues of the proteins E was derived on.
+# The length of target positions that are worth E expected sites: the 70 residues of the proteins E was derived on.
 REGION_RESIDUES = 70
 
 
@@ -317,28 +321,34 @@ def hit_naming(reader, source):
     return json.loads(reader.get_artifact(row['artifact_ref'])).get('naming')
 
 
+def _covered(target, candidate, stretches):
+    """The set of (target, candidate, target position) that the ``stretches`` of a candidate cover."""
+    return {(target, candidate, position) for stretch in stretches
+            for position in range(stretch['first_position'], stretch['last_position'] + 1)}
+
+
 def _held_msa(source, grading, shown):
     """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; one
     measurement per candidate the alignment has a distinguishing site of, matched or mismatched (a candidate whose sites
     are all mismatched is measured at 0: the alignment told it apart from the others):
     its candidate is the ``product`` the search gave it (the same candidate identity, so the same candidate on the list).
-    ``shown`` is the set of the regions the earlier alignments showed (target, candidate, region number), which this call
-    extends. The value is the regions of the sheet's ``shown_regions`` that no earlier alignment's sheet has for the
-    candidate x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
+    ``shown`` is the set of the positions the earlier alignments covered (target, candidate, target position), which this
+    call extends. The value is the positions covered by the sheet's ``shown_stretches`` that no earlier alignment's sheet
+    covered for the candidate / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
     sheet = grading['sheet']
     test = 'msa:' + source['provider'] + ':' + sheet['aligner'] + ':' + sheet['alphabet']
     target, found = source['operand_refs'][0], []
-    held = {row['candidate']: row['regions'] for row in sheet['conserved_sites']['shown_regions']}
+    held = {row['candidate']: row['stretches'] for row in sheet['conserved_sites']['shown_stretches']}
     for row in sheet['conserved_sites']['candidates']:
         if row['matched_sites'] + row['mismatched_sites'] == 0:
             continue
-        regions = [(target, row['candidate'], region['region']) for region in held.get(row['candidate'], [])]
-        new = [key for key in regions if key not in shown]
+        covered = _covered(target, row['candidate'], held.get(row['candidate'], []))
+        new = covered - shown
         shown.update(new)
         found.append((test, 'product', row['candidate'], None,
-                      len(new) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
-                      {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_regions': len(new),
-                       'regions': len(regions)}))
+                      len(new) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
+                      {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_positions': len(new),
+                       'covered_positions': len(covered)}))
     return found, 0
 
 
@@ -366,20 +376,20 @@ def alignment_sheet(reader, alignment_ref):
 
 
 def _held_metacats(source, grading, confirmed):
-    """A graded MetaCATS report (``metacats_sheet``): test ``METACATS_TEST``; one measurement per candidate with a region in
-    the sheet's ``confirmed_regions`` that no earlier report's sheet has for it. ``confirmed`` is the set of the regions the
-    earlier reports confirmed (target, candidate, region number), which this call extends. The value is the new regions x
-    ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
+    """A graded MetaCATS report (``metacats_sheet``): test ``METACATS_TEST``; one measurement per candidate whose stretches in
+    the sheet's ``confirmed_stretches`` cover a position that no earlier report's sheet covered for it. ``confirmed`` is the set
+    of the positions the earlier reports covered (target, candidate, target position), which this call extends. The value is
+    the new positions / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
     target, found = source['operand_refs'][0], []
-    for row in grading['sheet']['confirmed_regions']:
-        regions = [(target, row['candidate'], region['region']) for region in row['regions']]
-        new = [key for key in regions if key not in confirmed]
+    for row in grading['sheet']['confirmed_stretches']:
+        covered = _covered(target, row['candidate'], row['stretches'])
+        new = covered - confirmed
         confirmed.update(new)
         if new:
             found.append((METACATS_TEST, 'product', row['candidate'], None,
-                          len(new) * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
-                          {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_regions': len(new),
-                           'regions': len(regions)}))
+                          len(new) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
+                          {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_positions': len(new),
+                           'covered_positions': len(covered)}))
     return found, 0
 
 
@@ -404,8 +414,8 @@ def _read(reader, scope, sources):
     no product, the values and families of those whose every function is a label of ignorance, under ``families``
     the family identifier of every hit of each product, under ``taxa`` the taxon id of every hit of each product and
     under ``feature_types`` the database's feature type of every hit of each product), the
-    regions the held alignments showed (target, candidate name, region number) and the regions
-    the held MetaCATS reports confirmed (target, candidate name, region number)."""
+    positions the held alignments covered (target, candidate name, target position) and the positions
+    the held MetaCATS reports covered (target, candidate name, target position)."""
     scope, wanted = reader.validate_scope(scope), targets(reader, scope)
     measurements, unnamed = [], {target: {'not_asked': 0, 'no_product': 0, 'uncharacterized': [], 'families': {},
                                           'taxa': {}, 'feature_types': {}}
@@ -477,23 +487,23 @@ def dataset_bests(reader, scope, sources):
             for target, rows in _by(measurements, 'target').items()}
 
 
-def unconfirmed_regions(reader, scope, sources, alignment_ref):
-    """``(target, {candidate name: count})`` for the held alignment data product ``alignment_ref``: per candidate, the
-    regions in which that alignment has a matched site of it (``msa_alignment_sheet.matched_regions``) and that no held
-    MetaCATS report's sheet has for it: the most a MetaCATS report of that alignment can confirm for it."""
+def unconfirmed_positions(reader, scope, sources, alignment_ref):
+    """``(target, {candidate name: count})`` for the held alignment data product ``alignment_ref``: per candidate, the target
+    positions that the stretches of its matched sites in that alignment (``msa_alignment_sheet.matched_stretches``) cover and
+    that no held MetaCATS report's sheet covered for it: the most a MetaCATS report of that alignment can newly cover for it."""
     confirmed = _read(reader, scope, sources)[3]
     (source,) = [item for item in reader.list('source') if item['provider'] == ALIGNMENT_PROVIDER and item['artifact_ref']
                  == next(row['artifact_ref'] for row in products(reader, ALIGNMENT_KIND) if row['id'] == alignment_ref)]
     target = source['operand_refs'][0]
-    held = matched_regions(alignment_sheet(reader, alignment_ref)['conserved_sites']['sites'], REGION_RESIDUES)
-    return target, {candidate: sum(1 for region in regions if (target, candidate, region) not in confirmed)
-                    for candidate, regions in held.items()}
+    held = matched_stretches(alignment_sheet(reader, alignment_ref)['conserved_sites']['sites'])
+    return target, {candidate: len(_covered(target, candidate, stretches) - confirmed)
+                    for candidate, stretches in held.items()}
 
 
-def regions_shown(reader, scope, sources):
-    """Per target of the scope, ``{candidate: count}`` (candidate as ``product:<name>``) of the regions the held alignments'
-    sheets have for the candidate: a later alignment earns nothing for it there (``_held_msa``). A candidate absent has
-    none shown."""
+def positions_shown(reader, scope, sources):
+    """Per target of the scope, ``{candidate: count}`` (candidate as ``product:<name>``) of the target positions the held
+    alignments' sheets cover for the candidate: a later alignment earns nothing for it there (``_held_msa``). A candidate
+    absent has none shown."""
     scope = reader.validate_scope(scope)
     shown = _read(reader, scope, sources)[2]
     return {target: {'product:' + name: sum(1 for key in shown if key[:2] == (target, name))
@@ -502,9 +512,8 @@ def regions_shown(reader, scope, sources):
 
 
 def alignment_contexts(reader, scope, sources):
-    """Per target of the scope, the held alignments' inputs: one tuple per held alignment of ``((candidate name, aa_sequence_md5),
-    ...)`` for its reference sequences in the order they were given to the aligner (the sheet's order). Two alignments with
-    the same tuple (the same candidates, sequences and order) are the same input."""
+    """Per target of the scope, the held alignments' inputs: one frozenset per held alignment of ``(candidate name, aa_sequence_md5)``
+    for its reference sequences. Two alignments with the same set (the same candidates and sequences, in any order) are the same input."""
     scope = reader.validate_scope(scope)
     contexts = {target: [] for target in targets(reader, scope)}
     for reference in sources:
@@ -515,7 +524,7 @@ def alignment_contexts(reader, scope, sources):
         for entry in source_tool_grading_entries(reader, reference):
             sheet = entry['grading']['sheet']
             if sheet['schema'] == MSA_SHEET:
-                contexts[target].append(tuple((row['candidate'], row['aa_sequence_md5']) for row in sheet['references']))
+                contexts[target].append(frozenset((row['candidate'], row['aa_sequence_md5']) for row in sheet['references']))
     return contexts
 
 
