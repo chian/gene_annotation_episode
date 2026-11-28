@@ -195,6 +195,7 @@ class ModelRequest:
     output_schema: Mapping
 
 
+@dataclass(frozen=True)
 class ToolCall:
     """Run the episode's own tool ``name`` with ``arguments`` as one unit."""
     name: str
