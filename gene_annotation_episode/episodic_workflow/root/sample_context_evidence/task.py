@@ -63,7 +63,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_cont
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sample_context_evidence.source_locations import (
     locate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sequence_operations.sample_context_evidence.source_sequences import (
@@ -577,14 +577,16 @@ def action(response, summary, records, ctx):
     a command (it does not fit its schema, or names a record this episode does not hold) gets a validity fix."""
     names = offered(summary, ctx.settings)
     schema = selection_schema(summary, names)
-    try:
-        value = decode_response(response, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(value, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(decoded, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    value = decode_response(response, schema)
     name, arguments = value['selection']['tool'], value['selection']['arguments']
     if name in CHILD_SLOTS:
         return ChildCall(name, arguments)

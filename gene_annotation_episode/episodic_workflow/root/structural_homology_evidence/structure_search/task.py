@@ -19,7 +19,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.acquisition.prote
     ESMFOLD_MAX_LENGTH)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.foldseek_search import (
     APPLICATION, obtain_model, target_sequence)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
@@ -95,11 +95,11 @@ def offered_actions(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit; an answer that cannot be made into a command gets a validity fix."""
+    """The model's JSON to a unit; an answer that cannot be made into a command is first made valid."""
     query_ref = summary['query']['subject_ref']
-    invalid = form_problems(response, _schema(summary))
-    if not invalid:
-        chosen = response['action']
+    def problems(answer):
+        invalid = []
+        chosen = answer['action']
         if chosen['name'] == 'get_model' and chosen['source'] == 'esmfold':
             length = len(target_sequence(records, query_ref))
             if length > ESMFOLD_MAX_LENGTH:
@@ -115,8 +115,9 @@ def action(response, summary, records, ctx):
             held = [] if job is None else [job['handoff']['id']]
             if chosen['handoff_ref'] not in held:
                 invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
-    if invalid:
-        return fix_request('REASONING', _schema(summary), response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, _schema(summary), problems)
     chosen = response['action']
     name, facts, model = chosen['name'], summary['state_facts'], summary['model']
     commission = {'query_ref': query_ref}

@@ -48,7 +48,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     ToolKnowledge, catalog as knowledge_catalog)
 
@@ -272,14 +272,15 @@ def action(response, summary, records, ctx):
     the resource's kind, or one operation of a library. An answer that cannot be made into a command (it does not
     fit the schema, a resource id outside the permitted ones included) gets a validity fix: the same command in a valid form."""
     schema = answer_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-    except ValueError:
-        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(decoded, schema)
-    if invalid:
-        return fix_request('REASONING', output_schema(summary), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, output_schema(summary), problems)
+    decoded = decode_response(response, schema)
     chosen = decoded['action']
     if chosen['name'] == 'commission_launch':
         return ChildCall(summary['permitted'][chosen['resource_id']]['slot'], {'resource_id': chosen['resource_id']})

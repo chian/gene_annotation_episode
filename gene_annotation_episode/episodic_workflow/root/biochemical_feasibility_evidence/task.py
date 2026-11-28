@@ -32,7 +32,7 @@ import json
 from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.scientific_instruction_text import (
@@ -569,27 +569,28 @@ def action(response, summary, records, ctx):
     jobs = summary['outstanding_jobs']
     names = commissionable(offered(ctx), jobs)
     schema = output_schema(names)
-    invalid = form_problems(response, schema)
-    if not invalid:
-        selection = response['selection']
+
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-        else:
-            invalid = [{**row, 'at': ['arguments_json', *row['at']]}
-                       for row in form_problems(arguments, argument_schema(selection, jobs))]
-            if not invalid:
-                named = {'results': (('handoff_ref',),), 'hpc': (('commission_source_ref',),)}
-                for path in named.get(selection, ()):
-                    value = arguments
-                    for key in path:
-                        value = value.get(key) if isinstance(value, dict) else None
-                    for reference in ([value] if isinstance(value, str) else value or []):
-                        if not records.holds(reference):
-                            invalid.append({'at': ['arguments_json', *path], 'rule': 'record_not_held'})
-    if invalid:
-        return fix_request(MODEL_ROLE, schema, response, invalid)
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        invalid = [{**row, 'at': ['arguments_json', *row['at']]}
+                   for row in form_problems(arguments, argument_schema(answer['selection'], jobs))]
+        if not invalid:
+            named = {'results': (('handoff_ref',),), 'hpc': (('commission_source_ref',),)}
+            for path in named.get(answer['selection'], ()):
+                value = arguments
+                for key in path:
+                    value = value.get(key) if isinstance(value, dict) else None
+                for reference in ([value] if isinstance(value, str) else value or []):
+                    if not records.holds(reference):
+                        invalid.append({'at': ['arguments_json', *path], 'rule': 'record_not_held'})
+        return invalid
+
+    response = valid_answer('decide', response, schema, problems)
+    selection = response['selection']
+    arguments = json.loads(response['arguments_json'])
     if selection == 'reason' or selection == 'process_revise':
         injected = {'scope': summary['scope']}
         if selection == 'process_revise':

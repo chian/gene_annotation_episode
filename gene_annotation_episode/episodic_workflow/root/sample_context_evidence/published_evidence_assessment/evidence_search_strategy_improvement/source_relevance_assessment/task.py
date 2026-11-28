@@ -33,7 +33,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_cont
     ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -204,13 +204,14 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into the fetch of the one hit it picked. An answer that cannot be made into a command
     (it does not parse, or does not fit the schema, or names a hit that is not offered) gets a validity fix."""
     schema = selection_schema(summary['input_list'])
-    try:
-        value = decode_response(response, schema)
-    except ModelOutputError:
-        value, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(value, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
-    selection = value['selection']
+
+    def problems(answer):
+        try:
+            value = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(value, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selection = decode_response(response, schema)['selection']
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

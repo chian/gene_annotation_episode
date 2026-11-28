@@ -13,7 +13,7 @@ Episode; the yield controller does. Settings (``ctx.settings``): ``cost`` and ``
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
@@ -81,9 +81,10 @@ def offered_actions(summary, ctx):
 def action(response, summary, records, ctx):
     """The model's JSON to a unit; an answer that cannot be made into a command gets a validity fix."""
     schema = output_schema(APPLICATION, summary['state'])
-    invalid = form_problems(response, schema)
-    if not invalid:
-        chosen = response['action']
+
+    def problems(answer):
+        invalid = []
+        chosen = answer['action']
         if chosen['name'] == 'launch':
             resources = [item['resource_id'] for item in ctx.services['job_access'].read('resources')
                          if item['kind'] == ROUTE_KIND]
@@ -94,8 +95,9 @@ def action(response, summary, records, ctx):
             held = [] if job is None else [job['handoff']['id']]
             if chosen['handoff_ref'] not in held:
                 invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, schema, problems)
     chosen = response['action']
     name, facts = chosen['name'], summary['state_facts']
     commission = {'query_ref': summary['commission']['query_ref'], 'search_ref': summary['commission']['search_ref'],

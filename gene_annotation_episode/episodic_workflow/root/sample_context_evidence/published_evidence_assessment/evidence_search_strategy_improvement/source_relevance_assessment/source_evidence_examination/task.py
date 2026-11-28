@@ -26,7 +26,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pr
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     canonical, obj)
@@ -189,12 +189,14 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into one child commission. An answer that cannot be made into a command gets a validity
     fix; what the child commission names is not checked here: a wrong commission fails where the child is built."""
     schema = selection_schema(summary)
-    try:
-        value = decode_response(response, schema)
-        invalid = form_problems(value, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    value = decode_response(response, schema)
     selection = value['selection']
     return ChildCall(selection['slot'], selection['arguments'])

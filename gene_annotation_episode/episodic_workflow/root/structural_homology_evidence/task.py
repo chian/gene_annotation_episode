@@ -44,7 +44,7 @@ resources a commission may name (``bound_resources``).
 Settings: ``yield_bindings`` (``yield_estimator.py``)."""
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import valid_answer
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
     partner_cofolding as cofolding)
@@ -582,9 +582,7 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into the one unit it chose: a tool request as given, or a child commission as given. An answer that
     cannot be made into a command (it does not fit the schema it was asked in) gets a validity fix."""
     schema = selection_schema(summary, bound_resources(ctx), ctx.settings)
-    invalid = form_problems(response, schema)
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    response = valid_answer('decide', response, schema, lambda answer: [])
     chosen = response['action']
     slot = chosen['name']
     commission = {key: value for key, value in chosen.items() if key != 'name'}

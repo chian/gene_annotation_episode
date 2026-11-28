@@ -37,7 +37,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pr
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import ToolKnowledge
 
@@ -229,28 +229,31 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix: the same command in a valid form."""
     description = ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
     schema = selection_schema(summary, catalog(description))
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-        invalid = form_problems(decoded, schema)
-    except ModelOutputError:
-        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid and decoded['selection']['kind'] == 'tool':
-        arguments = decoded['selection']['arguments']
-        at = ['selection', 'arguments']
-        for field in arguments.get('requested_fields', []):
-            if field not in summary['requested_fields']:
-                invalid.append(missing(at + ['requested_fields'], field, summary['requested_fields']))
-        if 'progress_ref' in arguments:
-            received = summary['monitor_received_progress_refs']
-            if arguments['progress_ref'] not in received:
-                invalid.append(missing(at + ['progress_ref'], arguments['progress_ref'], received))
-            elif 'log_index' in arguments and summary['progress_snapshots'].get(arguments['progress_ref']):
-                windows = summary['progress_snapshots'][arguments['progress_ref']]['log_windows']
-                if arguments['log_index'] >= len(windows):
-                    invalid.append(missing(at + ['log_index'], arguments['log_index'], range(len(windows))))
-    if invalid:
-        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
-    selected = decoded['selection']
+
+    def problems(answer):
+        try:
+            decoded = decode_strict_output(answer, schema, **TRANSPORT)
+            invalid = form_problems(decoded, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        if not invalid and decoded['selection']['kind'] == 'tool':
+            arguments = decoded['selection']['arguments']
+            at = ['selection', 'arguments']
+            for field in arguments.get('requested_fields', []):
+                if field not in summary['requested_fields']:
+                    invalid.append(missing(at + ['requested_fields'], field, summary['requested_fields']))
+            if 'progress_ref' in arguments:
+                received = summary['monitor_received_progress_refs']
+                if arguments['progress_ref'] not in received:
+                    invalid.append(missing(at + ['progress_ref'], arguments['progress_ref'], received))
+                elif 'log_index' in arguments and summary['progress_snapshots'].get(arguments['progress_ref']):
+                    windows = summary['progress_snapshots'][arguments['progress_ref']]['log_windows']
+                    if arguments['log_index'] >= len(windows):
+                        invalid.append(missing(at + ['log_index'], arguments['log_index'], range(len(windows))))
+        return invalid
+
+    response = valid_answer('decide', response, strict_output_schema(schema, **TRANSPORT), problems)
+    selected = decode_strict_output(response, schema, **TRANSPORT)['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})
     return _tool_call(selected['tool'], selected['arguments'], summary)

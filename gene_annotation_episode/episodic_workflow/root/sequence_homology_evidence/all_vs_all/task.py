@@ -21,7 +21,7 @@ controller does. Settings (``ctx.settings``): ``blast_executable_directory``, ``
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
@@ -112,9 +112,7 @@ def offered_actions(summary, ctx):
 def action(response, summary, records, ctx):
     """The model's JSON to a unit. An answer that cannot be made into a command gets a validity fix."""
     schema = output_schema(summary, local_resources(ctx))
-    invalid = form_problems(response, schema)
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    response = valid_answer('decide', response, schema, lambda answer: [])
     chosen, commission = response['action'], summary['commission']
     name = chosen['name']
     if name == 'hold':

@@ -30,7 +30,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -203,13 +203,15 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix: the same command in a valid form."""
     catalog = ctx.services['job_access'].read('launch_catalog', summary['assignment'])
     schema = _selection_schema(catalog)
-    try:
-        selection = decode_response(response, schema)
-    except (ValueError, KeyError, TypeError):
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(selection, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            selection = decode_response(answer, schema)
+        except (ValueError, KeyError, TypeError):
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(selection, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selection = decode_response(response, schema)
     return ToolCall('launch_operation', {'operation': selection['tool'], 'arguments': selection['arguments'],
                                          'assignment': summary['assignment'], 'input_refs': summary['input_refs']})

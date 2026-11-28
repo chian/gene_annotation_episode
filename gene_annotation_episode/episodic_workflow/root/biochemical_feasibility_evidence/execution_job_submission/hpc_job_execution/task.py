@@ -37,7 +37,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
@@ -250,26 +250,29 @@ def action(response, summary, records, ctx):
     command travels with the assignment and the working context it starts from, because a tool is handed no
     summary."""
     schema = selection_schema()
-    try:
-        value = decode_response(response, schema)
-    except ValueError:
-        return fix_request('REASONING', generation_schema(schema), response,
-                           [{'at': ['selection', 'arguments'], 'rule': 'not_a_json_object'}])
-    invalid = form_problems(value, schema)
-    if not invalid:
-        arguments = value['selection']['arguments']
-        command = arguments['cmd']
-        for index, text in enumerate([command] if isinstance(command, str) else command):
-            if '\x00' in text:
-                invalid.append({'at': ['selection', 'arguments', 'cmd'] + ([] if isinstance(command, str) else [str(index)]),
-                                'rule': 'contains_nul_character'})
-        for name, setting in arguments['env'].items():
-            if not name or '=' in name or '\x00' in name:
-                invalid.append({'at': ['selection', 'arguments', 'env', name], 'rule': 'environment_name_not_passable'})
-            if '\x00' in setting:
-                invalid.append({'at': ['selection', 'arguments', 'env', name], 'rule': 'contains_nul_character'})
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            value = decode_response(answer, schema)
+        except ValueError:
+            return [{'at': ['selection', 'arguments'], 'rule': 'not_a_json_object'}]
+        invalid = form_problems(value, schema)
+        if not invalid:
+            arguments = value['selection']['arguments']
+            command = arguments['cmd']
+            for index, text in enumerate([command] if isinstance(command, str) else command):
+                if '\x00' in text:
+                    invalid.append({'at': ['selection', 'arguments', 'cmd'] + ([] if isinstance(command, str) else [str(index)]),
+                                    'rule': 'contains_nul_character'})
+            for name, setting in arguments['env'].items():
+                if not name or '=' in name or '\x00' in name:
+                    invalid.append({'at': ['selection', 'arguments', 'env', name], 'rule': 'environment_name_not_passable'})
+                if '\x00' in setting:
+                    invalid.append({'at': ['selection', 'arguments', 'env', name], 'rule': 'contains_nul_character'})
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    value = decode_response(response, schema)
     command = value['selection']['arguments']
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

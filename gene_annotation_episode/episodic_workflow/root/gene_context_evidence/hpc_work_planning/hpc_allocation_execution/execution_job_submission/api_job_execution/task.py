@@ -21,7 +21,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -220,17 +220,20 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix, not a failed run."""
     schema = _schema(_offered(summary, ctx.settings))
     request_schema = generation_schema(schema)
-    try:
-        decoded = decode_response(response, schema)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, schema)
-    except ValueError:
-        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
-        held = records.refs()
-        invalid = [missing(['selection', 'arguments'], ref, held)
-                   for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
-    if invalid:
-        return fix_request('REASONING', request_schema, response, invalid)
+        if invalid:
+            return invalid
+        return [missing(['selection', 'arguments'], ref, records.refs())
+                for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
+
+    response = valid_answer('decide', response, request_schema, problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original assignment and the passed records ride in its arguments.

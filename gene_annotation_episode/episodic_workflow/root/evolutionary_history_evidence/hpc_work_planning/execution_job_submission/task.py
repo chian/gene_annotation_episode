@@ -40,7 +40,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_va
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -277,18 +277,22 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The one unit the answer selects: a lookup of a library, or the commission of a permitted
     request on the launch child that owns the resource's kind. The lookups are always acceptable, so a unit is
-    always offered. An answer that cannot be made into a command gets a validity fix."""
+    always offered. An answer that cannot be made into a command is first made valid by the model (``valid_answer``)."""
     schema = _schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-    except ModelOutputError:
-        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    selection = decoded.get('selection') if isinstance(decoded, dict) else None
-    if isinstance(selection, dict) and selection.get('kind') == 'child' and str(selection.get('resource_id')) not in summary['permitted']:
-        invalid.append(missing(['selection', 'resource_id'], selection.get('resource_id'), summary['permitted']))
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        selection = decoded.get('selection') if isinstance(decoded, dict) else None
+        if isinstance(selection, dict) and selection.get('kind') == 'child' and str(selection.get('resource_id')) not in summary['permitted']:
+            invalid.append(missing(['selection', 'resource_id'], selection.get('resource_id'), summary['permitted']))
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], {'resource_id': selection['resource_id']})

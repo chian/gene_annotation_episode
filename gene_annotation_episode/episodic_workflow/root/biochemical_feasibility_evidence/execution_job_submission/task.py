@@ -27,7 +27,7 @@ from copy import deepcopy
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.biochemical_feasibility_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.biochemical_feasibility_evidence.terminal_execution import (
@@ -138,9 +138,6 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The commission of the chosen resource's request on the launch child that owns the resource's kind. An answer
     that cannot be made into a command gets a validity fix."""
-    schema = output_schema(summary)
-    invalid = form_problems(response, schema)
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    response = valid_answer('decide', response, output_schema(summary), lambda answer: [])
     resource_id = response['action']['resource_id']
     return ChildCall(summary['permitted'][resource_id]['slot'], {'resource_id': resource_id})

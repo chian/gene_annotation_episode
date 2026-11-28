@@ -47,7 +47,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ge
     decode_response, generation_schema)
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 
 from . import goal as goal_file
 
@@ -269,14 +269,15 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        invalid = form_problems(decoded, schema)
-    except ValueError:
-        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request(MODEL_ROLE, generation_schema(schema), decoded, invalid)
-    selected = decoded['selection']
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selected = decode_response(response, schema)['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})
     name, arguments = selected['tool'], selected['arguments']

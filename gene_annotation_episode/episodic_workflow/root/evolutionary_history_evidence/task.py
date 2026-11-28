@@ -57,7 +57,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.evolutionary
     EvolutionaryHistoryEvidenceLibrary, catalog as process_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.construction_records import (
@@ -575,11 +575,13 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command (it does not parse or does not fit the schema) gets a validity
     fix: the same command asked for again in a valid form."""
     schema = decision_schema(summary, ctx.settings)
-    try:
-        decoded = decode_strict_output(dict(response), schema, **TRANSPORT)
-        invalid = form_problems(decoded, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_strict_output(dict(answer), schema, **TRANSPORT), schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, strict_output_schema(schema, **TRANSPORT), problems)
+    decoded = decode_strict_output(dict(response), schema, **TRANSPORT)
     return _unit(decoded['selection'], summary, records)

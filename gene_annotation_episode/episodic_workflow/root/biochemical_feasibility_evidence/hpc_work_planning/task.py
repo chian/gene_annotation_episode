@@ -83,7 +83,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc_ledger i
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.biochemical_feasibility_evidence.hpc_resource_prediction import (
     forecast_metric, measured_value, pbs_resource_metrics, physical_attempt_key)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -1242,28 +1242,29 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection. An answer that cannot be made into a command gets a validity fix: one call for
-    the same command in a valid form. A tool is called with its arguments and the scope the commission fixes; a
+    """Admit the model's selection. An answer that cannot be made into a command gets a validity fix: the model is asked
+    for the same command in a valid form until it is valid. A tool is called with its arguments and the scope the commission fixes; a
     commission is called with the model's arguments and, for the three job children, the credit unit of that child
     from the settings."""
-    schema = output_schema(offered(ctx))
-    invalid_rows = form_problems(response, schema)
-    if not invalid_rows:
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid_rows = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-    if not invalid_rows:
-        invalid_rows = [{**row, 'at': ['arguments_json', *row['at']]}
-                        for row in form_problems(arguments, argument_schema(response['selection']))]
-    if not invalid_rows and 'plan_ref' in arguments:
-        plans = [plan['plan_ref'] for plan in summary['ledger_view']['plans']]
-        if arguments['plan_ref'] not in plans:
-            invalid_rows = [missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans)]
-    if not invalid_rows and 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
-        invalid_rows = [{'at': ['arguments_json', 'handoff_ref'], 'rule': 'record_not_held'}]
-    if invalid_rows:
-        return fix_request(MODEL_ROLE, schema, response, invalid_rows)
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        rows = [{**row, 'at': ['arguments_json', *row['at']]}
+                for row in form_problems(arguments, argument_schema(answer['selection']))]
+        if rows:
+            return rows
+        if 'plan_ref' in arguments:
+            plans = [plan['plan_ref'] for plan in summary['ledger_view']['plans']]
+            if arguments['plan_ref'] not in plans:
+                return [missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans)]
+        if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
+            return [{'at': ['arguments_json', 'handoff_ref'], 'rule': 'record_not_held'}]
+        return []
+
+    response = valid_answer('decide', response, output_schema(offered(ctx)), problems)
+    arguments = json.loads(response['arguments_json'])
     selection = response['selection']
     if selection in TOOLS:
         # The ledger id is passed by argument (the ledger has no directory: it is found by its id).

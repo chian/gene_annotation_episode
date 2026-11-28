@@ -30,7 +30,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -244,20 +244,22 @@ def _named_refs(value):
 
 
 def action(response, summary, records, ctx):
-    """An answer that cannot be made into a command gets a validity fix: the same command asked for again."""
+    """An answer that cannot be made into a command is made valid by the Episode's model itself."""
     schema = _schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, schema)
         if not invalid:
             invalid = [{'at': ['selection', 'arguments'], 'rule': 'record_not_held', 'named': ref}
                        for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
-    selection = decoded['selection']
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selection = decode_response(response, schema)['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original handoff and selector ride in its arguments.
     envelope = {'handoff_ref': summary['handoff_ref'], 'selector': summary['selector']}

@@ -32,7 +32,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ge
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.gene_context_evidence.source_bytes import (
     source_window)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
@@ -306,18 +306,21 @@ def action(response, summary, records, ctx):
     cannot be made into a command gets a validity fix."""
     descriptor = describe_target(ctx, summary['target_handle'])
     schema = selection_schema(descriptor, bool(summary['monitor_direct_dependencies']))
-    try:
-        value = decode_response(response, schema)
-    except ModelOutputError:
-        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(value, schema)
-    if not invalid and value['selection']['kind'] == 'child':
-        handle = value['selection']['arguments']['dependency_handle']
-        handles = [row['handle'] for row in summary['monitor_direct_dependencies']]
-        if handle not in handles:
-            invalid = [missing(['selection', 'arguments', 'dependency_handle'], handle, handles)]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid and decoded['selection']['kind'] == 'child':
+            handle = decoded['selection']['arguments']['dependency_handle']
+            handles = [row['handle'] for row in summary['monitor_direct_dependencies']]
+            if handle not in handles:
+                invalid = [missing(['selection', 'arguments', 'dependency_handle'], handle, handles)]
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    value = decode_response(response, schema)
     selection = value['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

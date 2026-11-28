@@ -30,7 +30,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.storag
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     ContractError, RECORD_SCHEMAS, REF, REFS, identity, obj, source_location_inputs, validate_schema)
@@ -213,13 +213,15 @@ def action(response, summary, records, ctx):
     command gets a validity fix. What ``msg_to_child`` builds is not checked here: a wrong commission fails where the
     child is built."""
     schema = selection_schema()
-    try:
-        value = decode_response(response, schema)
-        invalid = form_problems(value, schema)
-    except ValueError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    value = decode_response(response, schema)
     selection = value['selection']
     name, arguments = selection['tool'], selection['arguments']
     if selection['kind'] == 'child':

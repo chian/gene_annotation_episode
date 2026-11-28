@@ -44,7 +44,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_records 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 
 from . import goal as goal_file
 
@@ -265,13 +265,16 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command (it does not parse, or does not fit the decision form with its
     offered actions, held check references and dependency handles) gets a validity fix: the same command again."""
     schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-    except ValueError:
-        return fix_request(MODEL_ROLE, generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    if invalid:
-        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(decoded, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

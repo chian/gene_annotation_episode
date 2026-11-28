@@ -39,8 +39,8 @@ The loop of one Episode:
    action; ``ctx`` is the read-only ``DecisionContext`` (settings, read handles of the declared services, the
    recorded clock of this decision, run identity). ``action(response, summary, records, ctx)`` turns a response
    into an action: the task is the decider, the step it names runs, and nothing judges or refuses the choice. When the
-   answer cannot be made into a command at all, ``action`` returns a ``FixRequest``: the model is asked for a valid form
-   of the same command and ``action`` is called with that answer (a validity fix, never a judgement of the choice).
+   answer cannot be made into a command at all, ``action`` itself asks the model for a valid form of the same command
+   (a validity fix, never a judgement of the choice).
    An action is a ``ToolCall`` or a ``ChildCall`` and nothing else:
    the task always offers a unit and cannot end its Episode. A model answer that selects no unit cannot be made into
    a step: ``action`` fails with its error and the run fails.
@@ -195,18 +195,6 @@ class ModelRequest:
     output_schema: Mapping
 
 
-@dataclass(frozen=True)
-class FixRequest:
-    """``action`` asks for a valid form of an answer that cannot be made into a command at all (it does not parse, a
-    field is missing or malformed, it names what does not exist). The call repairs the form of the same command; it
-    never judges the choice (its value, a repeat, an order): that would be a gate, which nothing may be."""
-    role: str
-    instructions: str
-    context: Mapping
-    output_schema: Mapping
-
-
-@dataclass(frozen=True)
 class ToolCall:
     """Run the episode's own tool ``name`` with ``arguments`` as one unit."""
     name: str
@@ -889,11 +877,6 @@ class _SystemSource:
                                                         decision.output_schema)
             # The task turns the model's answer into the step and the step runs: nothing judges the answer afterwards.
             decision = self._call(act, response, summary, self._bound.reader, context)
-            while isinstance(decision, FixRequest):
-                # A validity fix: the answer could not be made into a command, so the task asks for a valid form of it.
-                response = await self._bound.model.complete(decision.role, decision.instructions, decision.context,
-                                                            decision.output_schema)
-                decision = self._call(act, response, summary, self._bound.reader, context)
         return self._unit(view, position, decision, summary, context, offered)
 
     def _unit(self, view, position, decision, summary, context, offered):
@@ -973,6 +956,6 @@ class _SystemSource:
                                      self._bound.selection))
 
 
-__all__ = ['ALWAYS_RETURNED', 'CEILING_TOLERANCE', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'FixRequest', 'ModelRequest',
+__all__ = ['ALWAYS_RETURNED', 'CEILING_TOLERANCE', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'ModelRequest',
            'SUPPLIED_BY_FILE', 'SIGNATURES', 'ToolCall', 'YIELD_CONTROLLERS', 'closing_credit',
            'controller_input_schema', 'episode_model']

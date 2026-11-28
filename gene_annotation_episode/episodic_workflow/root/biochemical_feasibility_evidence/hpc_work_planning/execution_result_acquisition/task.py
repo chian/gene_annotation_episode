@@ -35,7 +35,7 @@ from episode_runtime import ModelRequest, ToolCall
 
 from . import goal as goal_file
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from .messages.internal_summary import RESULT_PROVIDER, RESULT_VERSION
 from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
     canonical, digest, obj)
@@ -206,18 +206,16 @@ def action(response, summary, records, ctx):
     read come from the model."""
     catalog = _catalog(summary)
     schema = _output_schema(catalog)
-    invalid = form_problems(response, schema)
-    if not invalid:
-        entry, = [entry for entry in catalog if entry['name'] == response['tool']]
+    def problems(answer):
+        entry, = [entry for entry in catalog if entry['name'] == answer['tool']]
         try:
-            arguments = json.loads(response['arguments_json'])
+            parsed = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-        else:
-            invalid = [{**row, 'at': ['arguments_json'] + row['at']}
-                       for row in form_problems(arguments, entry['input_schema'])]
-    if invalid:
-        return fix_request(MODEL_ROLE, schema, response, invalid)
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        return [{**row, 'at': ['arguments_json'] + row['at']} for row in form_problems(parsed, entry['input_schema'])]
+
+    response = valid_answer('decide', response, schema, problems)
+    arguments = json.loads(response['arguments_json'])
     tool, assignment = response['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

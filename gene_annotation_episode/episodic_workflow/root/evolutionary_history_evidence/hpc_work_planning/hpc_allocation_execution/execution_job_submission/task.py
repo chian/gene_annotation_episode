@@ -30,7 +30,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutio
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -193,11 +193,10 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The one commission the answer selects: a permitted resource and the launch child that owns the resource's
     kind. An answer that cannot be made into a command gets a validity fix."""
-    schema = _output_schema(summary)
-    invalid = form_problems(response, schema)
-    if not invalid and summary['permitted'][response['resource_id']]['slot'] != response['slot']:
-        invalid = [{'at': ['slot'], 'rule': 'slot_does_not_own_the_resource_kind',
-                    'choose_from': [summary['permitted'][response['resource_id']]['slot']]}]
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    def problems(answer):
+        owner = summary['permitted'][answer['resource_id']]['slot']
+        return [] if owner == answer['slot'] else [{'at': ['slot'], 'rule': 'slot_does_not_own_the_resource_kind',
+                                                    'choose_from': [owner]}]
+
+    response = valid_answer('decide', response, _output_schema(summary), problems)
     return ChildCall(response['slot'], {'resource_id': response['resource_id']})

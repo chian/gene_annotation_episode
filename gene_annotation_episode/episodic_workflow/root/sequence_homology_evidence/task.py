@@ -46,7 +46,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_ho
     ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -511,35 +511,40 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call or one commission. An answer that cannot be made into a command (it
-    does not fit the schema, names what this episode does not hold, or asks for what cannot be run) gets one validity
-    fix: the same command asked for again in a valid form."""
+    does not fit the schema, names what this episode does not hold, or asks for what cannot be run) gets a validity
+    fix by the model: the same command asked for again in a valid form until it is valid."""
     tools = selected_tools(ctx.settings, summary['selection'])
     resources = bound_resources(ctx)
     schema = selection_schema(summary, tools, resources, ctx.settings.get('profile_databases', {}))
-    try:
-        answer = decode_response(response, schema)
-        invalid = form_problems(answer, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
-        chosen, held = answer['selection'], summary['held_sequences']
-        given = chosen.get('arguments', {})
-        at = ['selection', 'arguments']
-        if chosen.get('tool') == PAIRWISE_TOOL:
-            queries, references = PROGRAM_MOLECULES[given['program']]
-            if held[given['query_ref']] not in queries or held[given['reference_ref']] not in references:
-                invalid.append({'at': [*at, 'program'], 'rule': 'program_does_not_compare_these_molecules',
-                                'choose_from': [name for name, (takes, against) in PROGRAM_MOLECULES.items()
-                                                if held[given['query_ref']] in takes
-                                                and held[given['reference_ref']] in against]})
-        if chosen.get('tool') in (PAIRWISE_TOOL, PROFILE_TOOL) and resources[given['resource_id']] != 'local':
-            invalid.append({'at': [*at, 'resource_id'], 'rule': 'resource_is_not_local',
-                            'choose_from': [name for name, kind in resources.items() if kind == 'local']})
-        if chosen.get('tool') == PROFILE_TOOL and held[given['query_ref']] != 'protein':
-            invalid.append({'at': [*at, 'query_ref'], 'rule': 'profile_scan_takes_a_protein_query',
-                            'choose_from': [ref for ref, molecule in held.items() if molecule == 'protein']})
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    held = summary['held_sequences']
+
+    def problems(raw):
+        try:
+            decoded = decode_response(raw, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid:
+            chosen = decoded['selection']
+            given = chosen.get('arguments', {})
+            at = ['selection', 'arguments']
+            if chosen.get('tool') == PAIRWISE_TOOL:
+                queries, references = PROGRAM_MOLECULES[given['program']]
+                if held[given['query_ref']] not in queries or held[given['reference_ref']] not in references:
+                    invalid.append({'at': [*at, 'program'], 'rule': 'program_does_not_compare_these_molecules',
+                                    'choose_from': [name for name, (takes, against) in PROGRAM_MOLECULES.items()
+                                                    if held[given['query_ref']] in takes
+                                                    and held[given['reference_ref']] in against]})
+            if chosen.get('tool') in (PAIRWISE_TOOL, PROFILE_TOOL) and resources[given['resource_id']] != 'local':
+                invalid.append({'at': [*at, 'resource_id'], 'rule': 'resource_is_not_local',
+                                'choose_from': [name for name, kind in resources.items() if kind == 'local']})
+            if chosen.get('tool') == PROFILE_TOOL and held[given['query_ref']] != 'protein':
+                invalid.append({'at': [*at, 'query_ref'], 'rule': 'profile_scan_takes_a_protein_query',
+                                'choose_from': [ref for ref, molecule in held.items() if molecule == 'protein']})
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    answer = decode_response(response, schema)
     selection = answer['selection']
     if selection['kind'] == 'episode_child':
         slot = selection['slot']

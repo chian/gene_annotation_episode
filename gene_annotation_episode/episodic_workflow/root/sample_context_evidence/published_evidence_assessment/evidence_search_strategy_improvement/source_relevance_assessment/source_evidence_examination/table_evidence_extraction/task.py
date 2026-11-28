@@ -18,7 +18,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_cont
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 
 from .credit import fill_scoring_form
 from .goal import GOAL
@@ -48,12 +48,14 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema(summary['reasoning_schema'])
-    try:
-        invalid = form_problems(decode_response(response, schema), schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
     call = extraction_call(response, summary)
     return ToolCall(call.name, {**call.arguments, 'item': summary['item'],
                                 'received_fact_display': summary['literature_received_fact_display']})

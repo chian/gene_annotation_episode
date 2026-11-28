@@ -62,7 +62,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.evolutio
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
     obj, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -1030,24 +1030,26 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The one unit the answer selects; an answer that cannot be made into a command gets a validity fix."""
     schema = _selection_schema(ctx.settings)
-    try:
-        decoded = decode_response(response, schema)
-    except ModelOutputError:
-        decoded = response
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, schema)
-    if not invalid:
-        selection = decoded['selection']
-        held = [row['plan_ref'] for row in summary['state']['hpc_plans']]
-        field = 'arguments' if selection['kind'] == 'tool' else 'assignment'
-        for name in ('plan_ref', 'handoff_ref'):
-            value = selection[field].get(name)
-            existing = held if name == 'plan_ref' else [ref for ref in (value,) if records.holds(ref)]
-            if value is not None and value not in existing:
-                invalid.append(missing(['selection', field, name], value, existing))
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+        if not invalid:
+            selection = decoded['selection']
+            held = [row['plan_ref'] for row in summary['state']['hpc_plans']]
+            field = 'arguments' if selection['kind'] == 'tool' else 'assignment'
+            for name in ('plan_ref', 'handoff_ref'):
+                value = selection[field].get(name)
+                existing = held if name == 'plan_ref' else [ref for ref in (value,) if records.holds(ref)]
+                if value is not None and value not in existing:
+                    invalid.append(missing(['selection', field, name], value, existing))
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selection = decode_response(response, schema)['selection']
     if selection['kind'] == 'tool':
         return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'episode': summary['episode']})
     return ChildCall(selection['role'], selection['assignment'])

@@ -13,9 +13,7 @@ allowed, no cap, behaviour to be watched). The leaf grades and judges nothing: t
 children into graders."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
     method_call, method_request, method_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
-    generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import valid_answer
 from .credit import TEXT, fill_scoring_form
 
 CHILD_SLOTS = {}
@@ -33,10 +31,7 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command (it does not fit the naming's schema) gets a validity fix."""
-    schema = method_schema(summary['claim_predicate'])
-    invalid = form_problems(response, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    response = valid_answer('decide', response, method_schema(summary['claim_predicate']), lambda answer: [])
     return method_call(response, summary['claim_predicate'], summary['window'], summary['already_stated_fields'],
                        summary['not_yet_stated_fields'], source_ref=summary['source_ref'], offset=summary['offset'],
                        limit=summary['limit'], assertion_ref=summary['proposed_annotation_ref'])

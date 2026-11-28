@@ -38,7 +38,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pr
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import ToolKnowledge
 
@@ -219,18 +219,22 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema()
     asked = strict_output_schema(schema, **TRANSPORT)
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-    except ModelOutputError:
-        return fix_request(MODEL_ROLE, asked, response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    selected = decoded['selection'] if not invalid else None
-    if selected is not None and selected['tool'] == 'execution_results_read':
-        requested = {row['path'] for row in summary['windows']}
-        if selected['arguments']['path'] not in requested:
-            invalid.append(missing(['selection', 'arguments', 'path'], selected['arguments']['path'], requested))
-    if invalid:
-        return fix_request(MODEL_ROLE, asked, response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_strict_output(answer, schema, **TRANSPORT)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid and decoded['selection']['tool'] == 'execution_results_read':
+            requested = {row['path'] for row in summary['windows']}
+            path = decoded['selection']['arguments']['path']
+            if path not in requested:
+                invalid.append(missing(['selection', 'arguments', 'path'], path, requested))
+        return invalid
+
+    response = valid_answer('decide', response, asked, problems)
+    selected = decode_strict_output(response, schema, **TRANSPORT)['selection']
     return ToolCall(selected['tool'], {'arguments': selected['arguments'], 'handoff_ref': summary['handoff_ref'],
                                        'windows': summary['windows'],
                                        'assignment': {key: summary[key] for key in (

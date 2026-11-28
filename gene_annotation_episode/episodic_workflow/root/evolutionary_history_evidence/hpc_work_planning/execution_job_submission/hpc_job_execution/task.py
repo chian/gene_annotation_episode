@@ -24,7 +24,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.acquisition.evolu
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutionary_history_evidence.terminal_scientific_evidence import (
     finalize_scientific_command, terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
@@ -212,17 +212,16 @@ def action(response, summary, records, ctx):
     """The one command the answer selects: exec_command with the operands as given. An answer that cannot be made
     into a command gets a validity fix."""
     operations = _operations(ctx.settings, summary['assignment'])
-    schema = _output_schema()
-    invalid = form_problems(response, schema)
-    if not invalid:
+
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = [{'at': ['arguments_json', *row['at']], 'rule': row['rule']}
                    for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
-    if not invalid:
+        if invalid:
+            return invalid
         target = arguments.get('target', 'resource')
         root = operations.configuration['workspace'] if target == 'resource' else operations.coordinator_workspace
         if root is None:
@@ -234,7 +233,9 @@ def action(response, summary, records, ctx):
                 invalid.append({'at': ['arguments_json', 'workdir'], 'rule': 'workdir_outside_workspace'})
         if any('=' in key or '\x00' in key or '\x00' in value for key, value in arguments['env'].items()):
             invalid.append({'at': ['arguments_json', 'env'], 'rule': 'invalid_environment'})
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, _output_schema(), problems)
+    arguments = json.loads(response['arguments_json'])
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

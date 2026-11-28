@@ -49,7 +49,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
     literature_investigation_prompt)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.construction_records import (
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     scientific_invocation_ref, selector_selection, validate_child_selection, validate_revision_origin)
@@ -433,30 +433,33 @@ def action(response, summary, records, ctx):
     into a command gets a validity fix."""
     assignment = summary['assignment']
     schema = output_schema(offered(summary, ctx.settings))
-    invalid = form_problems(response, schema)
-    if not invalid:
-        name = response['operation']
+
+    def problems(answer):
+        name = answer['operation']
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-        else:
-            if name == 'reason':
-                invalid = form_problems(arguments, {'type': 'object', 'required': ['commit'],
-                                                    'properties': {'commit': records.reasoning_schema()}})
-            elif name == MONITOR:
-                invalid = form_problems(arguments, {'type': 'object', 'additionalProperties': False,
-                                                    'required': ['handoff_ref'],
-                                                    'properties': {'handoff_ref': {'type': 'string'}}})
-                handoffs = [job['handoff_ref'] for job in summary['outstanding_jobs']]
-                if not invalid and arguments['handoff_ref'] not in handoffs:
-                    invalid = [missing(['handoff_ref'], arguments['handoff_ref'], handoffs)]
-            elif name in CHILD_SLOTS:
-                invalid = form_problems(arguments, {'type': 'object', 'additionalProperties': False})
-            elif not isinstance(arguments, dict):
-                invalid = form_problems(arguments, {'type': 'object'})
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        if name == 'reason':
+            return form_problems(arguments, {'type': 'object', 'required': ['commit'],
+                                             'properties': {'commit': records.reasoning_schema()}})
+        if name == MONITOR:
+            invalid = form_problems(arguments, {'type': 'object', 'additionalProperties': False,
+                                                'required': ['handoff_ref'],
+                                                'properties': {'handoff_ref': {'type': 'string'}}})
+            handoffs = [job['handoff_ref'] for job in summary['outstanding_jobs']]
+            if not invalid and arguments['handoff_ref'] not in handoffs:
+                invalid = [missing(['handoff_ref'], arguments['handoff_ref'], handoffs)]
+            return invalid
+        if name in CHILD_SLOTS:
+            return form_problems(arguments, {'type': 'object', 'additionalProperties': False})
+        if not isinstance(arguments, dict):
+            return form_problems(arguments, {'type': 'object'})
+        return []
+
+    response = valid_answer('decide', response, schema, problems)
+    name = response['operation']
+    arguments = json.loads(response['arguments_json'])
     if name == 'reason':
         payload = arguments['commit']
     if name in CHILD_SLOTS:

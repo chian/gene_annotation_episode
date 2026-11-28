@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 
 from episode_runtime import ModelRequest, ToolCall
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import valid_answer
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.evolutionary_history_evidence.acquisition import AcquisitionError
 from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutionary_history_evidence.terminal_scientific_evidence import finalize_scientific_command
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.practical_execution_records import RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt
@@ -161,20 +161,19 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
-    invalid = form_problems(response, ACTION_SCHEMA)
-    if not invalid:
-        names = [item['name'] for item in response['env']]
-        invalid = (
+    def problems(answer):
+        names = [item['name'] for item in answer['env']]
+        return (
             [{'at': ['env', str(index), 'name'], 'rule': 'environment_name_repeats'}
              for index, name in enumerate(names) if name in names[:index]]
             + [{'at': ['env', str(index), 'name'], 'rule': 'environment_name_has_equals_or_nul'}
                for index, name in enumerate(names) if '=' in name or '\x00' in name]
             + [{'at': ['env', str(index), 'value'], 'rule': 'environment_value_has_nul'}
-               for index, item in enumerate(response['env']) if '\x00' in item['value']]
+               for index, item in enumerate(answer['env']) if '\x00' in item['value']]
             + [{'at': ['cmd', str(index)], 'rule': 'command_text_has_nul'}
-               for index, part in enumerate(response['cmd']) if '\x00' in part])
-    if invalid:
-        return fix_request(MODEL_ROLE, ACTION_SCHEMA, response, invalid)
+               for index, part in enumerate(answer['cmd']) if '\x00' in part])
+
+    response = valid_answer('decide', response, ACTION_SCHEMA, problems)
     env = {item['name']: item['value'] for item in response['env']}
     command = {'cmd': list(response['cmd']), 'workdir': response['workdir'], 'env': env,
                'target': response['target']}

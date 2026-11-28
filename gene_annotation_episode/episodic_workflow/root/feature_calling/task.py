@@ -22,7 +22,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_ho
     ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -275,15 +275,18 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into the commission of the search child or the run of a tool, as given. An answer that
     cannot be made into a command (it does not fit the schema, or the program cannot take the sequence's letters, the
     database does not hold what the program searches, or the genetic code is not taken at the sequence's length) gets
-    a validity fix: one call that asks for the same command in a valid form."""
+    a validity fix: the model is asked for the same command in a valid form."""
     resources = bound_resources(ctx)
     schema = selection_schema(summary, resources, ctx.settings)
-    try:
-        decoded = decode_response(response, schema)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, schema)
-    except ModelOutputError:
-        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
+        if invalid:
+            return invalid
         selection = decoded['selection']
         if selection['kind'] == 'tool' and selection['tool'] == PRODIGAL:
             codes = offered_codes(summary, selection['arguments']['searched_ref'])
@@ -292,7 +295,7 @@ def action(response, summary, records, ctx):
                                 'rule': 'genetic_code_not_taken_in_the_mode_of_this_length', 'choose_from': codes})
         if selection['kind'] == 'episode_child':
             letters = bvbrc.MOLECULE_UNITS[summary['held_sequences'][selection['searched_ref']]]
-            program_takes, program_searches = PROGRAM_UNITS[selection['program']]
+            program_takes, program_searches = PROGRAM_UNITS[selection['program']][:2]
             if program_takes != letters:
                 invalid.append({'at': ['selection', 'program'], 'rule': 'program_does_not_take_the_searched_molecule',
                                 'choose_from': [name for name in PROGRAMS if PROGRAM_UNITS[name][0] == letters]})
@@ -300,8 +303,10 @@ def action(response, summary, records, ctx):
                 invalid.append({'at': ['selection', 'database'], 'rule': 'database_does_not_hold_what_the_program_searches',
                                 'choose_from': [name for name, entry in DATABASES.items()
                                                 if entry['unit'] == program_searches]})
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selection = decode_response(response, schema)['selection']
     if selection['kind'] == 'tool':
         return ToolCall(selection['tool'], dict(selection['arguments']))
     return ChildCall(SEARCH, {name: selection[name] for name in SEARCH_FIELDS})

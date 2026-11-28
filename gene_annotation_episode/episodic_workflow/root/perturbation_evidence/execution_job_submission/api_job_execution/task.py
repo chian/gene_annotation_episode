@@ -33,7 +33,7 @@ from episode_runtime import ModelRequest, ToolCall
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -138,14 +138,14 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The model's selection becomes the step (old ``apply_response`` for a tool or wait). An answer that cannot be
     made into a command gets a validity fix."""
-    schema = output_schema(offered_actions(summary, ctx.settings))
-    invalid = form_problems(response, schema)
-    if not invalid and response['action'] == 'service_operation' and response['operation'] not in catalog_of(summary, ctx):
-        invalid = [missing(['operation'], response['operation'], catalog_of(summary, ctx))]
-    elif not invalid and response['action'] in LOOKUP_ACTIONS and not response['operation']:
-        invalid = [{'at': ['operation'], 'rule': 'lookup_requires_the_operation_name'}]
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    def problems(answer):
+        if answer['action'] == 'service_operation' and answer['operation'] not in catalog_of(summary, ctx):
+            return [missing(['operation'], answer['operation'], catalog_of(summary, ctx))]
+        if answer['action'] in LOOKUP_ACTIONS and not answer['operation']:
+            return [{'at': ['operation'], 'rule': 'lookup_requires_the_operation_name'}]
+        return []
+
+    response = valid_answer('decide', response, output_schema(offered_actions(summary, ctx.settings)), problems)
     selected = response['action']
     arguments = json.loads(response['arguments_json']) if response['arguments_json'] else {}
     if selected == 'service_operation':

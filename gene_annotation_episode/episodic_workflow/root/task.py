@@ -62,7 +62,7 @@ Feature calling and the organism identification head take no selection: their as
 from episode_runtime import ChildCall, ModelRequest
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    valid_answer)
 
 from .credit import (ANNOTATION_FINDER, AXIS_WEIGHTS, FEATURE_CREDIT_SCALE, FEATURE_FINDER, K, ORGANISM_FINDER,
                      ORGANISM_WEIGHT, feature_records, root_credit)
@@ -239,9 +239,7 @@ def action(response, summary, records, ctx):
     offered = choices(summary)
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
               'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
-    invalid = form_problems(response, schema)
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    response = valid_answer('decide', response, schema, lambda answer: [])
     step = offered[response['choice']]
     if step['action'] in (FEATURE_FINDER, ORGANISM_FINDER):
         return ChildCall(step['action'], {})

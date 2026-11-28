@@ -26,7 +26,7 @@ Settings (``ctx.settings``): ``cost`` and ``parameters`` (``yield_estimator.py``
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_features.blast_claim_keeping import (
     hits_by_bit_score, keep_blast_claims)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.blast_search import (
@@ -164,10 +164,9 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """The model's JSON to a unit, as given. An answer that cannot be made into a command gets a validity fix."""
-    schema = output_schema(summary['state'])
-    invalid = form_problems(response, schema)
-    if not invalid:
-        chosen, searched = response['action'], summary['searched']
+    def problems(answer):
+        invalid = []
+        chosen, searched = answer['action'], summary['searched']
         if chosen['name'] in ('estimate', 'launch'):
             units = PROGRAM_UNITS[chosen['program']]
             if units[0] != MOLECULE_UNITS[searched['molecule']]:
@@ -187,8 +186,9 @@ def action(response, summary, records, ctx):
             held = [] if held is None else [held['handoff']['id']]
             if chosen['handoff_ref'] not in held:
                 invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, output_schema(summary['state']), problems)
     chosen = response['action']
     name, searched, facts = chosen['name'], summary['searched'], summary['state_facts']
     if name == 'estimate':

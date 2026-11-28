@@ -35,7 +35,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_va
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.practical_execution_records import (
@@ -217,13 +217,15 @@ def action(response, summary, records, ctx):
     operand of the tool call that is not the model's own choice is taken from the summary, because a tool is handed no summary; a window outside the requested interval is an ``invalid``
     outcome of the unit."""
     schema = selection_schema(operation_catalog(summary))
-    try:
-        answer = decode_response(response, schema)
-        invalid = form_problems(answer, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    answer = decode_response(response, schema)
     selection = answer['selection']
     tool, assignment = selection['tool'], summary['assignment']
     if tool == 'execution_results_status':

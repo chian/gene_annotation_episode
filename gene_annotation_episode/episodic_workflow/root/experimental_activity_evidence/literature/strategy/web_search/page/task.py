@@ -41,7 +41,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ex
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     canonical, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -282,12 +282,15 @@ def action(response, summary, records, ctx):
     parse or does not fit the selection schema) gets a validity fix. What the child commission names is not checked
     here: a wrong commission fails where the child is built."""
     schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-    except ValueError:
-        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(decoded, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     return ChildCall(selection['slot'], selection['arguments'])

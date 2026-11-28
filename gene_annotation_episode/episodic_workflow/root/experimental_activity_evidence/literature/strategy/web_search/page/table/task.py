@@ -17,7 +17,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.
     method_call, method_request, method_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import form_problems, valid_answer
 
 from .credit import fill_scoring_form
 
@@ -43,9 +43,8 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix: the same naming asked again in a valid form."""
     schema = method_schema(summary['claim_predicate'])
-    invalid = form_problems(decode_response(response, schema), schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    response = valid_answer('decide', response, generation_schema(schema),
+                            lambda answer: form_problems(decode_response(answer, schema), schema))
     return method_call(response, summary['claim_predicate'], summary['table'], summary['already_stated_fields'],
                        summary['not_yet_stated_fields'], source_ref=summary['source_ref'], offset=summary['offset'],
                        limit=summary['limit'], assertion_ref=summary['proposed_annotation_ref'])

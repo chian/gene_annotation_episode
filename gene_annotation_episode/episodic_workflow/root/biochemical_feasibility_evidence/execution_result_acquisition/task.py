@@ -33,7 +33,7 @@ import json
 
 from episode_runtime import ModelRequest, ToolCall
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 
 from . import goal as goal_file
 from .messages.internal_summary import RESULT_PROVIDER, RESULT_VERSION
@@ -205,18 +205,18 @@ def action(response, summary, records, ctx):
     and ``limit`` of a read come from the model."""
     catalog = _catalog(summary)
     schema = _output_schema(catalog)
-    invalid = form_problems(response, schema)
-    if not invalid:
+
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-        else:
-            entry, = [entry for entry in catalog if entry['name'] == response['tool']]
-            invalid = [{**row, 'at': ['arguments_json'] + row['at']}
-                       for row in form_problems(arguments, entry['input_schema'])]
-    if invalid:
-        return fix_request(MODEL_ROLE, schema, response, invalid)
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        entry, = [entry for entry in catalog if entry['name'] == answer['tool']]
+        return [{**row, 'at': ['arguments_json'] + row['at']}
+                for row in form_problems(arguments, entry['input_schema'])]
+
+    response = valid_answer('decide', response, schema, problems)
+    arguments = json.loads(response['arguments_json'])
     tool, assignment = response['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

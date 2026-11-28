@@ -26,7 +26,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_ho
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sequence_homology_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.genomad_classification import (
@@ -155,18 +155,20 @@ def action(response, summary, records, ctx):
     schema, or names a resource the tool cannot run on) gets a validity fix."""
     resources = bound_resources(ctx)
     schema = selection_schema(summary, resources, configured(ctx))
-    try:
-        answer = decode_response(response, schema)
-        invalid = form_problems(answer, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
-        resource_id = answer['selection']['arguments']['resource_id']
-        if resources[resource_id] != 'local':
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid and resources[decoded['selection']['arguments']['resource_id']] != 'local':
             invalid = [{'at': ['selection', 'arguments', 'resource_id'], 'rule': 'resource_is_not_local',
                         'choose_from': [name for name, kind in resources.items() if kind == 'local']}]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    answer = decode_response(response, schema)
     selection = answer['selection']
     return ToolCall(selection['tool'], dict(selection['arguments']))
 

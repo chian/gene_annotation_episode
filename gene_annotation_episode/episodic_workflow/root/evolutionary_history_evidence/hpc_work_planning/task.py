@@ -59,7 +59,7 @@ import time
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionary_history_evidence.execution_contracts import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.evolutionary_history_evidence.execution_guidance import (
@@ -1226,26 +1226,25 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Make the step of the model's selection. An answer that cannot be made into a command (it does not fit its
-    schema, or names a plan or record that does not exist) gets one validity fix asking for the same command. A tool
+    schema, or names a plan or record that does not exist) is fixed by the model until it is valid. A tool
     is called with its arguments and the scope the commission fixes; a commission is called with the
     model's arguments and, for the execution sister and the three job children, the credit units those children's
     assignment forms require, from the settings."""
-    schema = output_schema(offered(ctx))
-    rows = form_problems(response, schema)
-    if not rows:
+    plans = {plan['plan_ref'] for plan in summary['ledger_view']['plans']}
+
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            rows = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-        else:
-            rows = [{**row, 'at': ['arguments_json', *row['at']]}
-                    for row in form_problems(arguments, argument_schema(response['selection']))]
-            if not rows:
-                plans = {plan['plan_ref'] for plan in summary['ledger_view']['plans']}
-                if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
-                    rows.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans))
-    if rows:
-        return fix_request(MODEL_ROLE, schema, response, rows)
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        rows = [{**row, 'at': ['arguments_json', *row['at']]}
+                for row in form_problems(arguments, argument_schema(answer['selection']))]
+        if not rows and 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
+            rows.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans))
+        return rows
+
+    response = valid_answer('decide', response, output_schema(offered(ctx)), problems)
+    arguments = json.loads(response['arguments_json'])
     selection = response['selection']
     if selection in TOOLS:
         return ToolCall(selection, {**arguments, 'scope': summary['scope']})

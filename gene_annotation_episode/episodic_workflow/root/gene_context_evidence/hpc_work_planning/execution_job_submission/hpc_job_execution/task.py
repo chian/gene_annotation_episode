@@ -22,7 +22,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 
@@ -156,13 +156,14 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer becomes one ``exec_command`` unit; an answer that cannot be made into a command gets a
-    validity fix."""
-    try:
-        decoded = decode_response(response, SELECTION_SCHEMA)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
+    """The model's answer becomes one ``exec_command`` unit; an answer that cannot be made into a command is made
+    valid by the task's own validity fix."""
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, SELECTION_SCHEMA)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, SELECTION_SCHEMA)
         if not invalid:
             call = decoded['selection']['arguments']
@@ -173,7 +174,9 @@ def action(response, summary, records, ctx):
                 invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'nul_in_command_text'})
             if any(not name or '=' in name or '\x00' in name or '\x00' in value for name, value in call['env'].items()):
                 invalid.append({'at': ['selection', 'arguments', 'env'], 'rule': 'invalid_environment_entry'})
-    if invalid:
-        return fix_request('REASONING', generation_schema(SELECTION_SCHEMA), response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(SELECTION_SCHEMA), problems)
+    call = decode_response(response, SELECTION_SCHEMA)['selection']['arguments']
     return ToolCall('exec_command', {**call, 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

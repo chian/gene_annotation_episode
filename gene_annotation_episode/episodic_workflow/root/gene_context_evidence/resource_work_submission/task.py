@@ -42,7 +42,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting impo
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
     CAPABILITY_SCHEMA, HANDOFF_SCHEMA, RESOURCE_ROLES, _string, _validate, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -329,19 +329,23 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
     capabilities, slots = _offered(summary, ctx)
     schema = _schema(slots)
-    try:
-        decoded = decode_response(response, schema)
-    except ModelOutputError:
-        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    if not invalid and decoded['selection']['kind'] == 'reason':
-        commit = decoded['selection']['commit']
-        invalid = [{'at': ['selection', 'commit', *row['at']], 'rule': row['rule']}
-                   for row in form_problems(commit, records.reasoning_schema())]
-        invalid += [{'at': ['selection', 'commit'], 'rule': 'record_not_held', 'named': ref}
-                    for ref in _named_refs(commit) if not records.holds(ref)]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid and decoded['selection']['kind'] == 'reason':
+            commit = decoded['selection']['commit']
+            invalid = [{'at': ['selection', 'commit', *row['at']], 'rule': row['rule']}
+                       for row in form_problems(commit, records.reasoning_schema())]
+            invalid += [{'at': ['selection', 'commit'], 'rule': 'record_not_held', 'named': ref}
+                        for ref in _named_refs(commit) if not records.holds(ref)]
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     kind = selection['kind']
     if kind == 'reason':

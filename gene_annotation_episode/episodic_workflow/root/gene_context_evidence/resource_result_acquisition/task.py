@@ -38,7 +38,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
@@ -172,18 +172,19 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix: the same command, asked again in a valid
-    form."""
+    form, before it becomes a step."""
     assignment = summary['assignment']
     catalog = _tools(ctx.services['resources'], assignment)
     schema = _selection_schema(catalog, summary['reasoning_schema'])
-    try:
-        decoded = decode_response(response, schema)
-    except ModelOutputError:
-        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(decoded, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     if selection['kind'] == 'tool':
         return ToolCall('resource_tool', {'tool': selection['tool'], 'arguments': selection['arguments'],

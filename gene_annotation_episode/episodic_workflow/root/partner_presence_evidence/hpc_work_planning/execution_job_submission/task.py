@@ -46,7 +46,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -295,13 +295,16 @@ def action(response, summary, records, ctx):
     always offered. An answer that cannot be made into a command gets a validity fix."""
     schema = _schema(summary)
     fix_schema = strict_output_schema(schema, **_TRANSPORT)
-    try:
-        decoded = decode_strict_output(response, schema, **_TRANSPORT)
-    except ValueError:
-        return fix_request('REASONING', fix_schema, response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    if invalid:
-        return fix_request('REASONING', fix_schema, response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_strict_output(answer, schema, **_TRANSPORT)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(decoded, schema)
+
+    response = valid_answer('decide', response, fix_schema, problems)
+    decoded = decode_strict_output(response, schema, **_TRANSPORT)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], {'resource_id': selection['resource_id']})

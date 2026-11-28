@@ -43,7 +43,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.scie
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.construction_records import (
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest, validate_child_selection,
     validate_revision_origin, validate_selection)
@@ -308,23 +308,28 @@ def action(response, summary, records, ctx):
     does not hold) gets a validity fix: the same command asked for again in a valid form."""
     catalog = offered_catalog(summary, ctx)
     schema = action_schema(catalog, summary)
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-    except ValueError:
-        return fix_request('REASONING', transport(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(decoded, schema)
-    if not invalid:
-        selection = decoded['selection']
-        if selection['kind'] == 'child':
-            named = []
-        elif selection['tool'] in ('reason', 'process.revise', *LIBRARY_TOOLS, *KNOWLEDGE_TOOLS):
-            named = []
-        else:
-            named = [(['selection', 'arguments'], reference) for reference in named_references(selection['arguments'])]
-        invalid = [missing(at, reference, list(records.refs())) for at, reference in named
-                   if not records.holds(reference)]
-    if invalid:
-        return fix_request('REASONING', transport(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_strict_output(answer, schema, **TRANSPORT)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid:
+            selection = decoded['selection']
+            if selection['kind'] == 'child':
+                named = []
+            elif selection['tool'] in ('reason', 'process.revise', *LIBRARY_TOOLS, *KNOWLEDGE_TOOLS):
+                named = []
+            else:
+                named = [(['selection', 'arguments'], reference)
+                         for reference in named_references(selection['arguments'])]
+            invalid = [missing(at, reference, list(records.refs())) for at, reference in named
+                       if not records.holds(reference)]
+        return invalid
+
+    response = valid_answer('decide', response, transport(schema), problems)
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

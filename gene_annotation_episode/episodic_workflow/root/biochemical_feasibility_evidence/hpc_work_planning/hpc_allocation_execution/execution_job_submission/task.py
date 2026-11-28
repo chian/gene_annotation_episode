@@ -38,7 +38,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -177,11 +177,11 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The one commission the answer selects, on the launch child it names. An answer that cannot be made into a
     command gets a validity fix."""
-    schema = _output_schema(summary)
-    invalid = form_problems(response, schema)
-    if not invalid and summary['permitted'][response['resource_id']]['slot'] != response['slot']:
-        invalid = [{'at': ['slot'], 'rule': 'slot_does_not_own_the_resource_kind',
-                    'choose_from': [summary['permitted'][response['resource_id']]['slot']]}]
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    def problems(answer):
+        if summary['permitted'][answer['resource_id']]['slot'] != answer['slot']:
+            return [{'at': ['slot'], 'rule': 'slot_does_not_own_the_resource_kind',
+                     'choose_from': [summary['permitted'][answer['resource_id']]['slot']]}]
+        return []
+
+    response = valid_answer('decide', response, _output_schema(summary), problems)
     return ChildCall(response['slot'], {'resource_id': response['resource_id']})

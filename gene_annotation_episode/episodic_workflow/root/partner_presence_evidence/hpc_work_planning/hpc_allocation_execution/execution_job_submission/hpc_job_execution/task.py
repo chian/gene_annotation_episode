@@ -37,7 +37,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pr
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     obj)
@@ -212,17 +212,22 @@ def action(response, summary, records, ctx):
     not fit the schema, or its command text or environment cannot be run) gets a validity fix. The command travels
     with the assignment and the working context it starts from, because a tool is handed no summary."""
     schema = selection_schema()
+
+    def problems(answer):
+        value = decode_response(answer, schema)
+        invalid = form_problems(value, schema)
+        if not invalid:
+            command = value['selection']['arguments']
+            text = [command['cmd']] if isinstance(command['cmd'], str) else command['cmd']
+            invalid = ([{'at': ['selection', 'arguments', 'cmd'], 'rule': 'contains_nul_byte'}]
+                       if any('\x00' in part for part in text) else [])
+            invalid += [{'at': ['selection', 'arguments', 'env', name], 'rule': 'not_an_environment_entry'}
+                        for name, setting in command['env'].items()
+                        if not name or '=' in name or '\x00' in name + setting]
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
     value = decode_response(response, schema)
-    invalid = form_problems(value, schema)
-    if not invalid:
-        command = value['selection']['arguments']
-        text = [command['cmd']] if isinstance(command['cmd'], str) else command['cmd']
-        invalid = ([{'at': ['selection', 'arguments', 'cmd'], 'rule': 'contains_nul_byte'}]
-                   if any('\x00' in part for part in text) else [])
-        invalid += [{'at': ['selection', 'arguments', 'env', name], 'rule': 'not_an_environment_entry'}
-                    for name, setting in command['env'].items() if not name or '=' in name or '\x00' in name + setting]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
     command = value['selection']['arguments']
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

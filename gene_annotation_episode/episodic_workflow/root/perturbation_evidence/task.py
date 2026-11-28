@@ -60,7 +60,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pe
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.construction_records import (
     CHILD_SELECTION_VERSION, OPTION_REF_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     selection_fields, selector_selection, validate_child_selection, validate_revision_origin, validate_selection)
@@ -527,20 +527,24 @@ def action(response, summary, records, ctx):
     entries = catalog(settings, selection, summary, published)
     selected = selected_catalog(tools, selection)
     schema = selection_schema(entries, selected, slots, summary['outstanding_jobs'])
-    try:
-        answer = decode_response(response, schema)
-    except ModelOutputError:
-        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
-    invalid = form_problems(answer, schema)
-    if not invalid:
-        chosen = answer['selection']
-        if chosen['kind'] == 'tool' and chosen['tool'] == 'report':
-            held = records.refs()
-            invalid.extend(missing(['selection', 'arguments', 'sources', index, 'source_ref'], item['source_ref'], held)
-                           for index, item in enumerate(chosen['arguments']['sources'])
-                           if item['source_ref'] not in held)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(candidate):
+        try:
+            decoded = decode_response(candidate, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        invalid = form_problems(decoded, schema)
+        if not invalid:
+            chosen = decoded['selection']
+            if chosen['kind'] == 'tool' and chosen['tool'] == 'report':
+                held = records.refs()
+                invalid.extend(missing(['selection', 'arguments', 'sources', index, 'source_ref'], item['source_ref'], held)
+                               for index, item in enumerate(chosen['arguments']['sources'])
+                               if item['source_ref'] not in held)
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    chosen = decode_response(response, schema)['selection']
     if chosen['kind'] == 'child':
         slot, arguments = chosen['slot'], chosen['arguments']
     else:

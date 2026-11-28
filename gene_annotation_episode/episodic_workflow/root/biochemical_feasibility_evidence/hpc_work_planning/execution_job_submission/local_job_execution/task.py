@@ -28,7 +28,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.biochemical_feasibility_evidence.terminal_execution import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.practical_execution_records import (
     canonical, digest)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -212,19 +212,18 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """The one command the answer selects: exec_command with the operands as given. An answer that cannot be made
-    into a command gets a validity fix: the same command in a valid form."""
+    into a command is first made valid: the same command in a valid form."""
     _operations(ctx.settings, summary['assignment'])
-    schema = _output_schema()
-    invalid = form_problems(response, schema)
-    if not invalid:
+
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
         invalid = [{'at': ['arguments_json'] + row['at'], 'rule': row['rule']}
                    for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
-    if not invalid:
+        if invalid:
+            return invalid
         target = arguments.get('target', 'resource')
         coordinator = ctx.settings['coordinator_workspace']
         if target == 'coordinator' and coordinator is None:
@@ -242,6 +241,8 @@ def action(response, summary, records, ctx):
             invalid.append({'at': ['arguments_json', 'cmd'], 'rule': 'text_has_nul'})
         if any(not key or '=' in key or '\x00' in key or '\x00' in value for key, value in arguments['env'].items()):
             invalid.append({'at': ['arguments_json', 'env'], 'rule': 'environment_name_or_value_not_valid'})
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, _output_schema(), problems)
+    arguments = json.loads(response['arguments_json'])
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

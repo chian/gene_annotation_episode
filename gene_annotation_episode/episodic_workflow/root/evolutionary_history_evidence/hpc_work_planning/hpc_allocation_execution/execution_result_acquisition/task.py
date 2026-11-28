@@ -34,7 +34,7 @@ from . import goal as goal_file
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.practical_execution_records import (
     canonical, digest)
@@ -201,14 +201,16 @@ def action(response, summary, records, ctx):
     """The one operation the answer selects; an answer that cannot be made into a command gets a validity fix. Every
     operand of the tool call that is not the model's own choice is taken from the summary."""
     schema = _action_schema(_catalog(summary))
-    try:
-        answer = decode_response(response, schema)
-    except (ValueError, KeyError, TypeError):
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(answer, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(given):
+        try:
+            decoded = decode_response(given, schema)
+        except (ValueError, KeyError, TypeError):
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(decoded, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    answer = decode_response(response, schema)
     selection = answer['selection']
     tool, assignment = selection['tool'], summary['assignment']
     if tool == 'execution_results_status':

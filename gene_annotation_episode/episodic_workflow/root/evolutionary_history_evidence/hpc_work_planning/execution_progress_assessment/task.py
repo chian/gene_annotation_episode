@@ -27,7 +27,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -196,24 +196,27 @@ def _tool_call(name, selected, summary):
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix; a valid answer is carried out as given."""
     schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, schema)
-    except ModelOutputError:
-        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid and decoded['selection']['kind'] == 'tool' and decoded['selection']['tool'] != 'progress_observe':
-        tool, arguments = decoded['selection']['tool'], decoded['selection']['arguments']
-        if arguments['progress_ref'] not in summary['monitor_received_progress_refs']:
-            invalid.append(missing(['selection', 'arguments', 'progress_ref'], arguments['progress_ref'],
-                                   summary['monitor_received_progress_refs']))
-        elif tool == 'progress_log':
-            windows = len(summary['progress_snapshots'][arguments['progress_ref']]['log_windows'])
-            if arguments['log_index'] >= windows:
-                invalid.append({'at': ['selection', 'arguments', 'log_index'], 'rule': 'log_window_does_not_exist',
-                                'choose_from': list(range(windows))})
-    if invalid:
-        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
-    selected = decoded['selection']
+        if not invalid and decoded['selection']['kind'] == 'tool' and decoded['selection']['tool'] != 'progress_observe':
+            tool, arguments = decoded['selection']['tool'], decoded['selection']['arguments']
+            if arguments['progress_ref'] not in summary['monitor_received_progress_refs']:
+                invalid.append(missing(['selection', 'arguments', 'progress_ref'], arguments['progress_ref'],
+                                       summary['monitor_received_progress_refs']))
+            elif tool == 'progress_log':
+                windows = len(summary['progress_snapshots'][arguments['progress_ref']]['log_windows'])
+                if arguments['log_index'] >= windows:
+                    invalid.append({'at': ['selection', 'arguments', 'log_index'], 'rule': 'log_window_does_not_exist',
+                                    'choose_from': list(range(windows))})
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    selected = decode_response(response, schema)['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})
     return _tool_call(selected['tool'], selected['arguments'], summary)

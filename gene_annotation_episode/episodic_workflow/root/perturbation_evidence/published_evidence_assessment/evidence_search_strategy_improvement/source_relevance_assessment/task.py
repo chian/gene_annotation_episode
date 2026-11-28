@@ -45,7 +45,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pe
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     canonical, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -221,14 +221,16 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into the one pick of an unprocessed hit. An answer that cannot be made into a command
     gets a validity fix."""
     schema = selection_schema(summary['input_list'])
-    try:
-        answer = decode_response(response, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
-        invalid = form_problems(answer, schema)
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(candidate):
+        try:
+            decoded = decode_response(candidate, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        return form_problems(decoded, schema)
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    answer = decode_response(response, schema)
     return ToolCall(FETCH, {'arguments': answer['selection']['arguments'], 'scope': summary['scope']})
 
 

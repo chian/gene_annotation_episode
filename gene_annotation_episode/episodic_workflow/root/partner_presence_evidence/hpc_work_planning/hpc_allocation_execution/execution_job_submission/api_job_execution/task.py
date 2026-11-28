@@ -21,7 +21,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_va
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -236,21 +236,25 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command (it does not fit the schema or names a record that is not held)
-    gets a validity fix: one call asking for the same command in a valid form."""
+    is made valid first: the model is asked for the same command in a valid form."""
     schema = _schema(_offered(summary, ctx.settings))
-    try:
-        decoded = decode_strict_output(response, schema, open_records_as_text=True,
-                                       argument_transport_error=TRANSPORT_ERROR)
+
+    def problems(answer):
+        try:
+            decoded = decode_strict_output(answer, schema, open_records_as_text=True,
+                                           argument_transport_error=TRANSPORT_ERROR)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(decoded, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
-        invalid = [missing(['selection', 'arguments'], ref, records.refs())
-                   for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
-    if invalid:
-        return fix_request('REASONING', strict_output_schema(schema, open_records_as_text=True,
-                                                             argument_transport_error=TRANSPORT_ERROR),
-                           response, invalid)
+        if not invalid:
+            invalid = [missing(['selection', 'arguments'], ref, records.refs())
+                       for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
+        return invalid
+
+    response = valid_answer('decide', response, strict_output_schema(
+        schema, open_records_as_text=True, argument_transport_error=TRANSPORT_ERROR), problems)
+    decoded = decode_strict_output(response, schema, open_records_as_text=True,
+                                   argument_transport_error=TRANSPORT_ERROR)
     selection = decoded['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original assignment and the passed records ride in its arguments.

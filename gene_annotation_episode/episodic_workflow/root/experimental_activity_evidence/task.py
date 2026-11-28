@@ -54,8 +54,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.st
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import valid_answer
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.experimental_database_records import (
@@ -582,11 +581,9 @@ def action(response, summary, records, ctx):
     schema = selection_schema(names)
     try:
         answer = decode_strict_output(response, schema, **TRANSPORT)
-        invalid = form_problems(answer, schema)
     except ModelOutputError:
-        answer, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request('REASONING', strict_output_schema(schema, **TRANSPORT), response, invalid)
+        answer = None
+    answer = valid_answer('decide', answer, schema, lambda answer: [])
     selection = answer['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], {})

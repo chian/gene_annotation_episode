@@ -14,7 +14,7 @@ import json
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 
 from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_context_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
@@ -170,19 +170,18 @@ def action(response, summary, records, ctx):
     """The one command the answer selects, run as given. An answer that cannot be made into a command gets a
     validity fix."""
     _operations(ctx.settings, summary['assignment'])
-    schema = _output_schema()
-    invalid = form_problems(response, schema)
-    if not invalid:
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-        else:
-            invalid = [{'at': ['arguments_json'] + row['at'], 'rule': row['rule']}
-                       for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
-            if not invalid and arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
-                invalid = [{'at': ['arguments_json', 'target'], 'rule': 'target_unavailable',
-                            'choose_from': ['resource']}]
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        invalid = [{'at': ['arguments_json'] + row['at'], 'rule': row['rule']}
+                   for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
+        if not invalid and arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
+            invalid = [{'at': ['arguments_json', 'target'], 'rule': 'target_unavailable',
+                        'choose_from': ['resource']}]
+        return invalid
+
+    response = valid_answer('decide', response, _output_schema(), problems)
+    arguments = json.loads(response['arguments_json'])
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

@@ -39,7 +39,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pr
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     obj)
@@ -215,13 +215,15 @@ def action(response, summary, records, ctx):
     The command travels with the assignment and the working context it starts from, because a tool is handed no
     summary."""
     schema = selection_schema()
-    try:
-        value = decode_response(response, schema)
-    except ModelOutputError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    else:
+
+    def problems(answer):
+        try:
+            value = decode_response(answer, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(value, schema)
-    if not invalid:
+        if invalid:
+            return invalid
         command = value['selection']['arguments']
         target = command.get('target', 'resource')
         coordinator = ctx.settings['coordinator_workspace']
@@ -239,7 +241,9 @@ def action(response, summary, records, ctx):
             invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'command_text_invalid'})
         if any(not name or '=' in name or '\x00' in name or '\x00' in text for name, text in command['env'].items()):
             invalid.append({'at': ['selection', 'arguments', 'env'], 'rule': 'environment_not_valid'})
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    command = decode_response(response, schema)['selection']['arguments']
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

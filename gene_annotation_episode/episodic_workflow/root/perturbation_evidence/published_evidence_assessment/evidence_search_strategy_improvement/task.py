@@ -33,7 +33,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.pe
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     RECORD_SCHEMAS, REF, REFS, canonical, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -223,17 +223,22 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call or one commission. An answer that cannot be made into a command
     gets a validity fix."""
     schema = selection_schema(summary['input_list'])
-    try:
-        answer = decode_response(response, schema)
+
+    def problems(response):
+        try:
+            answer = decode_response(response, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
         invalid = form_problems(answer, schema)
-    except ModelOutputError:
-        answer, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid and answer['selection']['kind'] == 'child':
-        reference = answer['selection']['arguments']['search_query_ref']
-        if not records.holds(reference):
-            invalid.append(missing(['selection', 'arguments', 'search_query_ref'], reference, summary['input_list']))
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), answer, invalid)
+        if not invalid and answer['selection']['kind'] == 'child':
+            reference = answer['selection']['arguments']['search_query_ref']
+            if not records.holds(reference):
+                invalid.append(missing(['selection', 'arguments', 'search_query_ref'], reference,
+                                       summary['input_list']))
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    answer = decode_response(response, schema)
     selection = answer['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

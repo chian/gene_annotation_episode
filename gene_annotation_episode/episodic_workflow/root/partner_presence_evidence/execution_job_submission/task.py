@@ -51,7 +51,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     ToolKnowledge, catalog as knowledge_catalog)
 
@@ -270,10 +270,11 @@ def action(response, summary, records, ctx):
     answer left null is left out, as the operation's own schema has it). An answer that cannot be made into a command
     (it does not fit the answer schema, which also bounds the resource id to the permitted ones) gets a validity fix:
     the same command asked for again in a valid form."""
+    def problems(answer):
+        return form_problems(decode_strict_output(answer, answer_schema(summary), **_TRANSPORT), answer_schema(summary))
+
+    response = valid_answer('decide', response, output_schema(summary), problems)
     decoded = decode_strict_output(response, answer_schema(summary), **_TRANSPORT)
-    invalid = form_problems(decoded, answer_schema(summary))
-    if invalid:
-        return fix_request('REASONING', output_schema(summary), response, invalid)
     chosen = decoded['action']
     if chosen['name'] == 'commission_launch':
         return ChildCall(summary['permitted'][chosen['resource_id']]['slot'], {'resource_id': chosen['resource_id']})

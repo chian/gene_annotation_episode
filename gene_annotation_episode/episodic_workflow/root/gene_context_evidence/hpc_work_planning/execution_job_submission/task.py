@@ -41,7 +41,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     obj)
@@ -388,13 +388,15 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into the capabilities read or the commission of one permitted resource's request. An
     answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema(summary['eligible_resource_ids'])
-    try:
-        decoded = decode_response(response, schema)
-        invalid = form_problems(decoded, schema)
-    except ValueError:
-        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if invalid:
-        return fix_request('REASONING', generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            return form_problems(decode_response(answer, schema), schema)
+        except ValueError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     if selection['kind'] == 'tool':
         return ToolCall(CAPABILITIES_TOOL, {})

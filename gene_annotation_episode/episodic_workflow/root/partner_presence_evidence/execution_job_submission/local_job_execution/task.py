@@ -19,7 +19,7 @@ credit is the commission's target, or when further actions stop earning."""
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.resource_local import execute_on_local_resource
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import valid_answer
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access',)
@@ -96,9 +96,7 @@ def action(response, summary, records, ctx):
     taken from the assignment here, never from the answer. An answer that cannot be made into a command gets a
     validity fix."""
     schema = output_schema(summary['assignment'])
-    invalid = form_problems(response, schema)
-    if invalid:
-        return fix_request('REASONING', schema, response, invalid)
+    response = valid_answer('decide', response, schema, lambda answer: [])
     chosen = response['action']
     if chosen['name'] == 'hold_launch':
         return ToolCall('hold_launch', {'reason': chosen['reason']})

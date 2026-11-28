@@ -54,7 +54,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.execution_guidance import (
     resource_identity)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc import hpc_queue
@@ -1178,22 +1178,23 @@ def action(response, summary, records, ctx):
     view = summary['ledger_view']
     existing = {'plan_ref': [plan['plan_ref'] for plan in view['plans']], 'queue_ref': view['queue_refs'],
                 'candidate_id': [row['id'] for row in view['candidates']]}
-    invalid = form_problems(response, schema)
-    if not invalid:
+
+    def problems(answer):
         try:
-            arguments = json.loads(response['arguments_json'])
+            arguments = json.loads(answer['arguments_json'])
         except json.JSONDecodeError:
-            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
-        else:
-            invalid = [{**row, 'at': ['arguments_json', *row['at']]}
-                       for row in form_problems(arguments, argument_schema(response['selection']))]
-    if not invalid:
+            return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        invalid = [{**row, 'at': ['arguments_json', *row['at']]}
+                   for row in form_problems(arguments, argument_schema(answer['selection']))]
+        if invalid:
+            return invalid
         invalid = [missing(['arguments_json', name], arguments[name], values) for name, values in existing.items()
                    if name in arguments and arguments[name] not in values]
         if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
             invalid.append({'at': ['arguments_json', 'handoff_ref'], 'rule': 'record_not_held'})
-    if invalid:
-        return fix_request(MODEL_ROLE, schema, response, invalid)
+        return invalid
+    response = valid_answer('decide', response, schema, problems)
+    arguments = json.loads(response['arguments_json'])
     selection = response['selection']
     if selection in TOOLS:
         return ToolCall(selection, owner_arguments(summary, arguments))

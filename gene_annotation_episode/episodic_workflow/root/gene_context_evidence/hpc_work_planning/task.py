@@ -87,7 +87,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ge
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    form_problems, missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -1280,20 +1280,24 @@ def action(response, summary, records, ctx):
     An answer that cannot be made into a command (it does not fit the schema, or names a plan or record that does not
     exist) gets a validity fix: the same command asked for again in a valid form."""
     schema = action_schema(ctx)
-    try:
-        decoded = decode_response(response, schema)
-        invalid = form_problems(decoded, schema)
-    except ModelOutputError:
-        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid:
-        arguments = decoded['selection']['arguments']
-        plans = [plan['plan_ref'] for plan in summary['ledger_view']['plans']]
-        if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
-            invalid.append(missing(['selection', 'arguments', 'plan_ref'], arguments['plan_ref'], plans))
-        if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
-            invalid.append({'at': ['selection', 'arguments', 'handoff_ref'], 'rule': 'record_not_held'})
-    if invalid:
-        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
+
+    def problems(answer):
+        try:
+            decoded = decode_response(answer, schema)
+            invalid = form_problems(decoded, schema)
+        except ModelOutputError:
+            return [{'at': [], 'rule': 'answer_does_not_parse'}]
+        if not invalid:
+            arguments = decoded['selection']['arguments']
+            plans = [plan['plan_ref'] for plan in summary['ledger_view']['plans']]
+            if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
+                invalid.append(missing(['selection', 'arguments', 'plan_ref'], arguments['plan_ref'], plans))
+            if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
+                invalid.append({'at': ['selection', 'arguments', 'handoff_ref'], 'rule': 'record_not_held'})
+        return invalid
+
+    response = valid_answer('decide', response, generation_schema(schema), problems)
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     arguments = selection['arguments']
     slot = selection.get('slot')
