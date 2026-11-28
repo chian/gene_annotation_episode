@@ -189,7 +189,7 @@ CHILD_DESCRIPTIONS = {
         'reference sequences of one function name; the target is in no group) with a position-specific scoring matrix: '
         'the group\'s sequences are weighted by position (Henikoff and Henikoff 1994), and for each alignment column where '
         'the target has a residue the score is the log2 of the group\'s weighted residue frequency, mixed with the '
-        'background frequencies (BLOSUM62, pseudocount weight 20), over the background frequency, summed over the columns where '
+        'background frequencies (BLOSUM62, pseudocount weight 80), over the background frequency, summed over the columns where '
         'the target and the group both have a residue (the group\'s own aligned region). '
         'For each candidate, the measurement in one more test, msa, is that score times a constant (it can be below 0). An alignment is one test and its search is its '
         'dataset: the alignments of one search earn together the largest test credit among them, so a later alignment of the '

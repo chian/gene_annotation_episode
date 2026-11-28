@@ -70,8 +70,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.similarit
 #   profile_scan     0.8198338046876612  the cold-shock-domain family's value in the Pfam hmmscan (the same in all three runs)
 #   msa              1.0                 the leading group's value in the first alignment of run 15 (direct read, 2026-11-28, of
 #                                        runs/root_dna_20261127_j/workspace: the ``polyprotein`` group of 20 sequences against the
-#                                        2260-residue target scores 1772.38 bits) = ``msa_alignment_sheet.PSSM_SCALE`` (1 / 1772.38)
-#                                        x 1772.38. One alignment of one target: re-derive as runs accumulate. The MetaCATS tests
+#                                        2260-residue target scores 719.78 bits at pseudocount weight 80) =
+#                                        ``msa_alignment_sheet.PSSM_SCALE`` (1 / 719.78) x 719.78. One alignment of one target:
+#                                        re-derive as runs accumulate. The MetaCATS tests
 #                                        are of this family and share the weight
 #   cluster          1.0                 the leading candidate's (the CspA product's) share of its sequences in the target's cluster,
 #                                        the median over the 21 committed clusterings of the stored real runs (direct read, 2026-11-21,

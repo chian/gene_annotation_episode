@@ -50,11 +50,13 @@ SCHEMA = 'msa_alignment_sheet'
 # The owner (2026-11-28): "a constant multiplier that we can tune for the annotation score". The alignment test's value of a
 # group is PSSM_SCALE x its score in bits. Derived so that the typical strong result is worth 1 (``differential_credit.
 # TYPICAL_STRONG_VALUE['msa']``): the first alignment of run 15 (runs/root_dna_20261127_j/workspace; target of 2260 residues, 35
-# function groups, 101 sequences): the leading group ``polyprotein`` (20 sequences, N_eff 4.861) scores 1772.38 bits (B = 20,
+# function groups, 101 sequences): the leading group ``polyprotein`` (20 sequences, N_eff 4.861) scores 719.78 bits (B = 80,
 # over the columns where the target and the group both have a residue).
-PSSM_SCALE = 1 / 1772.38
-# B of the pseudocounts ``p = (N_eff f + B bg) / (N_eff + B)``.
-PSEUDOCOUNT_WEIGHT = 20
+PSSM_SCALE = 1 / 719.78
+# B of the pseudocounts ``p = (N_eff f + B bg) / (N_eff + B)``. 80: the lowest weight at which run 15's subsets of its 20-sequence
+# groups score no higher than the full group (the owner, 2026-11-28: "remove the award for smaller groups"). Derived on that one
+# target (a 2260-residue polyprotein of near-identical groups); re-derive as runs of other targets accumulate.
+PSEUDOCOUNT_WEIGHT = 80
 # BLOSUM62 background frequencies of the residues (Robinson & Robinson 1991, PNAS 88:8880; the values NCBI BLAST uses).
 BACKGROUND = {'A': 0.07805, 'R': 0.05129, 'N': 0.04487, 'D': 0.05364, 'C': 0.01925, 'Q': 0.04264, 'E': 0.06295,
               'G': 0.07377, 'H': 0.02199, 'I': 0.05142, 'L': 0.09019, 'K': 0.05744, 'M': 0.02243, 'F': 0.03856,
