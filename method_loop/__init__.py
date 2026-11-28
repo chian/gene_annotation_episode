@@ -46,7 +46,7 @@ from .episode import (
 from .forms import (FIELD_TYPES, ChoiceField, Commission, DeclaredField, Field, FormError, RecordForm,
                     SubsetField)
 from .episode_type import (ALWAYS_RETURNED, SIGNATURES, SUPPLIED_BY_FILE, YIELD_CONTROLLERS, ChildCall, ChildMessage,
-                           EpisodeBinding, ModelRequest, ToolCall, UNBOUNDED, checked_members, closing_credit,
+                           EpisodeBinding, FixRequest, ModelRequest, ToolCall, UNBOUNDED, checked_members, closing_credit,
                            controller_input_schema)
 
 __all__ = [
@@ -57,6 +57,7 @@ __all__ = [
     "ChildCall",
     "ChildMessage",
     "EpisodeBinding",
+    "FixRequest",
     "ModelRequest",
     "ToolCall",
     "UNBOUNDED",
