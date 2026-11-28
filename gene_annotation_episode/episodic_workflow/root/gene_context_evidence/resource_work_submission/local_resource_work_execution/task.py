@@ -215,13 +215,13 @@ def _branch(properties):
     return {'type': 'object', 'additionalProperties': False, 'required': list(properties), 'properties': properties}
 
 
-def _schema(catalog):
+def _schema(summary, ctx):
     branches = [_branch({'kind': {'type': 'string', 'const': 'tool'},
                          'tool': {'type': 'string', 'const': item['name']}, 'arguments': item['input_schema']})
-                for item in catalog]
+                for item in _catalog(summary, ctx)]
     branches.append(_branch({'kind': {'type': 'string', 'const': 'reason'}, 'commit': OPEN_RECORD}))
-    branches[-1]['properties']['evidence_processing'] = {'type': 'object', 'properties': {'kind': {'type': 'string'}}}
-    branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
+    if ctx.services[EVENTS].read('targets', summary['assignment']):
+        branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
     for name, library in (('knowledge_lookup', knowledge_catalog), ('launch_instruction_lookup', launch_catalog)):
         branches.append(_branch({'kind': {'type': 'string', 'const': 'tool'},
                                  'tool': {'type': 'string', 'const': name},
@@ -264,7 +264,7 @@ def decide(summary, ctx):
         return ToolCall('prepare_resource_assignment', {'assignment': summary['assignment'],
                                                         'scope': summary['scope']})
     return ModelRequest('REASONING', _instructions(), _context(summary, ctx),
-                        generation_schema(_schema(_catalog(summary, ctx))))
+                        generation_schema(_schema(summary, ctx)))
 
 
 def _named_refs(value):
@@ -288,7 +288,7 @@ def _named_refs(value):
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix: the same command again in a valid form."""
-    schema = _schema(_catalog(summary, ctx))
+    schema = _schema(summary, ctx)
 
     def problems(answer):
         try:

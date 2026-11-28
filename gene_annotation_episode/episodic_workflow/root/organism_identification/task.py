@@ -78,10 +78,11 @@ DESCRIPTIONS = {
 
 
 def bound_resources(ctx):
-    """The resources bound to the job service, each with its kind, which a tool may name (read through the service's read
-    handle, so the read is recorded with the decision)."""
+    """The local resources bound to the job service, each with its kind, which a tool may name (read through the service's
+    read handle, so the read is recorded with the decision). Only a local resource can run a tool."""
     access = ctx.services['job_access']
-    return {resource['resource_id']: resource['kind'] for resource in access.read('resources')}
+    return {resource['resource_id']: resource['kind'] for resource in access.read('resources')
+            if resource['kind'] == 'local'}
 
 
 def configured(ctx):
@@ -152,7 +153,7 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call. An answer that cannot be made into a command (it does not fit the
-    schema, or names a resource the tool cannot run on) gets a validity fix."""
+    schema) gets a validity fix."""
     resources = bound_resources(ctx)
     schema = selection_schema(summary, resources, configured(ctx))
 
@@ -161,11 +162,7 @@ def action(response, summary, records, ctx):
             decoded = decode_response(answer, schema)
         except ModelOutputError:
             return [{'at': [], 'rule': 'answer_does_not_parse'}]
-        invalid = form_problems(decoded, schema)
-        if not invalid and resources[decoded['selection']['arguments']['resource_id']] != 'local':
-            invalid = [{'at': ['selection', 'arguments', 'resource_id'], 'rule': 'resource_is_not_local',
-                        'choose_from': [name for name, kind in resources.items() if kind == 'local']}]
-        return invalid
+        return form_problems(decoded, schema)
 
     response = valid_answer('decide', response, generation_schema(schema), problems)
     answer = decode_response(response, schema)

@@ -196,7 +196,7 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The one action the answer selects: the tool it names with the operands it gives. An answer that cannot be made
     into a command gets a validity fix."""
-    _operations(ctx.settings, summary['assignment'])
+    operations = _operations(ctx.settings, summary['assignment'])
 
     def problems(answer):
         invalid = []
@@ -212,6 +212,11 @@ def action(response, summary, records, ctx):
             if arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
                 inner.append({'at': ['target'], 'rule': 'coordinator_target_unavailable',
                               'choose_from': ['resource']})
+            if not inner:
+                try:
+                    operations.validate_action(summary['assignment'], 'exec_command', arguments)
+                except ValueError as error:
+                    inner.append({'at': [], 'rule': str(error)})
         else:
             lookups = KNOWLEDGE_LOOKUPS if answer['tool'] == 'knowledge_lookup' else LAUNCH_LOOKUPS
             inner = form_problems(arguments, {'type': 'object', 'additionalProperties': False,

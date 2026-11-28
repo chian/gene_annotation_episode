@@ -75,7 +75,7 @@ CHILD_SLOTS = {
 }
 SERVICES = ()
 # How the action schema travels to the model: the model endpoint takes no open object, so a record whose fields the
-# schema leaves open (a child's ``scope``, the ``constraints`` of its assignment) travels as JSON text and is decoded
+# schema leaves open travels as JSON text and is decoded
 # in ``action``.
 TRANSPORT = {'open_records_as_text': True, 'argument_transport_error': 'a105_tool_argument_transport_unsupported'}
 
@@ -129,7 +129,7 @@ REVISION_ARGUMENTS = obj({'thought_pattern': OPTION_REF,
 CHILD_DESCRIPTIONS = {
     'experimental_activity_evidence': (
         'Commission a narrower A105 experimental-activity investigation over a sub-scope of this scope with its own '
-        'selection (the evidence axis, a thought pattern and tools) and its own typed return; it returns its credit '
+        'selection (the evidence axis, a thought pattern and tools); it returns its credit '
         'and the typed findings it retained.'),
     'literature': (
         'Commission an A105 published-evidence assessment of one proposed annotation: it proposes searches, has them '
@@ -156,7 +156,7 @@ INSTRUCTION_ENTRY_GOAL = (
     "target. Preserve the measured subject, conditions, controls, native measurements, uncertainty and limits of "
     "inference when interpreting evidence. Missing information remains unknown.\n\n"
     "Choose an available tool action, commit a scientific interpretation through the reasoning action, or "
-    "commission a scoped child with its own typed return form. Use only the selected actual tools and their "
+    "commission a scoped child. Use only the selected actual tools and their "
     "supplied resource instructions; choose callable operands through the declared response contract. Preserve the "
     "parent's exact requested result meanings and allowed values. Recorded facts come from actual records. Keep "
     "inherited information distinct from new findings and completed work distinct from attempts. Return valid "
@@ -164,7 +164,7 @@ INSTRUCTION_ENTRY_GOAL = (
     "Keep the assigned evidence axis, thought pattern and selected tools for this episode. process_revise prepares "
     "a different thought pattern and/or tool selection for a new child; it does not change this episode or start "
     "that child. To commission that alternative, copy its selection and revision_origin into a separately selected "
-    "child assignment with the child's scope, constraints and typed return. Children own their iterative choices. "
+    "child assignment with the child's scope and constraints. Children own their iterative choices. "
     "The configured controller owns continuation. Unchanged observations do not manufacture progress.")
 EVIDENCE_AXIS_ENTRY_GOAL = (
     "Investigate the parent's assigned scientific problem iteratively in the shared Episode loop. The selected "
@@ -181,22 +181,22 @@ EVIDENCE_AXIS_ENTRY_GOAL = (
     "or scoring axes. Use common reasoning to commit scientific interpretations. Keep the originally assigned "
     "scientific support, thought pattern and selected tool set throughout this episode. Explicit process_revise "
     "prepares a selection for a new child; a separately selected child commission commissions that child with its "
-    "own scope, constraints and typed return form. Preparation changes no current process and starts no child. Copy "
+    "own scope and constraints. Preparation changes no current process and starts no child. Copy "
     "both result.selection and revision_origin into that child's assignment to identify it as an alternative "
     "approach. Only retrieved actual tools "
     "are available; their descriptions do not grant execution. The configured controller owns continuation.")
 CHILD_GUIDANCE = ('\nSelect a child when a narrower question warrants '
                   'iteration; what it returns is shown to you as child_returns. A child earns credit in this '
                   'episode only through the records it returns.\n'
-                  'What earns credit here: a retained finding from a committed reasoning assessment with its grading '
-                  'sheet (reason), and the credit a child returns. Your own reads of held records and lookups '
-                  '(state_query, process_search, process_entry, process_sources, process_revise) earn no credit; '
-                  'they can only prepare a commission or a commit. You run no provider search and read no paper '
+                  'What earns credit here: only the credit a child returns (the rise of the strongest graded evidence '
+                  'on the sheet). Your own units (reason, state_query, process_search, process_entry, '
+                  'process_sources, process_revise) earn no credit; they can only prepare a commission or record '
+                  'your interpretation. You run no provider search and read no paper '
                   'yourself: the literature child does. For a claim with no graded evidence yet, commission the '
                   'literature child; it does the searching, page reading and grading.')
 REVISE_DESCRIPTION = ('Prepare a different thought pattern and/or selected actual tools for a new child investigating '
                       'the same evidence axis. Return its selection for a separately selected child commission with '
-                      "the child's scope, constraints and typed return. Copy result.selection and revision_origin "
+                      "the child's scope and constraints. Copy result.selection and revision_origin "
                       'into that assignment. Changes no current process, starts no child and records no '
                       'biological observation. Select the actual tools from those offered for the desired '
                       'investigation.')

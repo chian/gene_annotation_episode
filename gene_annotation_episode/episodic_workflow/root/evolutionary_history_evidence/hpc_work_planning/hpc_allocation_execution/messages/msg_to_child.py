@@ -31,10 +31,12 @@ MONITOR_FORM = obj({
     'known_progress_refs': {'type': 'array', 'uniqueItems': True, 'items': TEXT},
     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
                                          'items': {'enum': sorted(RECORD_SCHEMAS)}}})
-_SELECTOR = {'type': 'object', 'additionalProperties': False, 'required': ['paths', 'path', 'offset', 'limit'],
-             'properties': {'paths': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': TEXT},
-                            'path': TEXT, 'offset': {'type': 'integer', 'minimum': 0},
-                            'limit': {'type': 'integer', 'minimum': 1}}}
+_OFFSET = {'type': 'integer', 'minimum': 0}
+_LIMIT = {'type': 'integer', 'minimum': 1}
+_SELECTOR = {'anyOf': [
+    obj({'paths': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': TEXT}}),
+    obj({'path': TEXT, 'offset': _OFFSET}),
+    obj({'path': TEXT, 'offset': _OFFSET, 'limit': _LIMIT})]}
 RESULTS_FORM = {'type': 'object', 'additionalProperties': False, 'required': ['selector', 'initial_result_refs', 'initial_result_artifact_refs'],
                 'properties': {'selector': _SELECTOR,
                                'initial_result_refs': {'type': 'array', 'uniqueItems': True, 'items': TEXT},
@@ -59,7 +61,7 @@ def msg_to_child(slot, arguments, summary):
         commission = summary['state']['hpc_commission']
         assignment = {**plan['launch_assignment'], 'handoff_unit': summary['handoff_unit'],
                       'acquired_record_unit': summary['acquired_record_unit']}
-        if 'launch_instructions' in arguments:
+        if arguments['launch_instructions'] is not None:
             assignment['launch_instructions'] = arguments['launch_instructions']
         job = {'plan_id': plan['plan_id'], 'objective': commission['objective'],
                'scientific_manifest': plan['manifest'], 'scientific_acceptance': commission['obligations'],

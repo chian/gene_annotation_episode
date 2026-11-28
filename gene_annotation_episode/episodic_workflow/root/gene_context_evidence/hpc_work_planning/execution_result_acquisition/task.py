@@ -146,10 +146,11 @@ ANSWER_INSTRUCTION = (
 
 
 def _catalog(summary):
-    """The operations offered now: a status request always, the fetch while the job is not closed, and a further
-    window once files are fetched."""
+    """The operations offered now: a status request always, the fetch while the job is not closed and was not last
+    observed queued or running (the only step then is the status request), and a further window once files are
+    fetched."""
     catalog = [STATUS]
-    if not summary['job']['closed']:
+    if not summary['job']['closed'] and summary['job']['last_observed_state'] not in ('queued', 'running'):
         catalog.append(COLLECT)
     if summary['fetched_files']:
         catalog.append({'name': 'execution_results_read',

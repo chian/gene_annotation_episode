@@ -169,9 +169,16 @@ def action(response, summary, records, ctx):
             call = decoded['selection']['arguments']
             if call.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
                 invalid.append(missing(['selection', 'arguments', 'target'], 'coordinator', ['resource']))
+            root = (ctx.settings['coordinator_workspace'] if call.get('target') == 'coordinator'
+                    else summary['assignment']['workspace'])
+            path = PurePosixPath(call['workdir'])
+            if root is not None and (not path.is_absolute() or '..' in path.parts
+                                     or not path.is_relative_to(root)):
+                invalid.append({'at': ['selection', 'arguments', 'workdir'], 'rule': 'workdir_inside_workspace',
+                                'workspace': str(root)})
             command = call['cmd'] if isinstance(call['cmd'], list) else [call['cmd']]
-            if any('\x00' in part for part in command):
-                invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'nul_in_command_text'})
+            if (isinstance(call['cmd'], str) and not call['cmd'].strip()) or any('\x00' in part for part in command):
+                invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'invalid_command_text'})
             if any(not name or '=' in name or '\x00' in name or '\x00' in value for name, value in call['env'].items()):
                 invalid.append({'at': ['selection', 'arguments', 'env'], 'rule': 'invalid_environment_entry'})
         return invalid

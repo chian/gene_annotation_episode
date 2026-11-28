@@ -218,6 +218,30 @@ def site_test_rows(records):
     return rows
 
 
+from ..credit import OBTAIN
+
+
+def _commission(outcome, units):
+    """The commission of a child unit as made: the arguments when they hold it (the resume of a parked job), else the arguments
+    with the fields the message to the child filled, read from the assignment sent (a continued search has the model of the
+    earlier unit of the same query and database)."""
+    arguments, assignment = outcome['arguments'], outcome['message']['assignment']
+    if 'query_ref' in arguments:
+        return arguments
+    (query,) = assignment['query_refs']
+    if outcome['slot'] == 'partner_cofolding':
+        return {**arguments, 'query_ref': query, 'ligands': assignment['ligands'], 'until': assignment['until']}
+    if 'model_refs' in assignment:
+        (model,) = assignment['model_refs']
+    elif 'handoff_refs' in assignment:
+        model = next(unit['arguments']['model_ref'] for unit in reversed(units) if unit['kind'] == 'child'
+                     and unit['slot'] == outcome['slot'] and unit['arguments']['query_ref'] == query
+                     and unit['arguments']['database'] == assignment['database'])
+    else:
+        model = OBTAIN
+    return {**arguments, 'query_ref': query, 'database': assignment['database'], 'model_ref': model, 'until': assignment['until']}
+
+
 def internal_summary(view):
     records, parent = view.records, view.parent_input
     units, child_reports, handoff_refs, check_refs, closure_refs, graded = [], [], [], [], [], []
@@ -231,7 +255,7 @@ def internal_summary(view):
             continue
         report = outcome['report']
         units.append({'position': position, 'kind': 'child', 'slot': outcome['slot'], 'status': 'completed',
-                      'arguments': outcome['arguments'], 'child_state': report['finding'].get('state'),
+                      'arguments': _commission(outcome, units), 'child_state': report['finding'].get('state'),
                       'credit': report['credit'], 'record_refs': list(report['record_refs']),
                       # the child returned parked (its job launched, not extracted: the job children set ``parked`` true
                       # then and only then): the unit's outcome is pending (``credit.outcome_pending``)

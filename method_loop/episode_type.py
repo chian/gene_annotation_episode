@@ -636,15 +636,11 @@ class _SystemSource:
                 context['items_remaining'] = remaining
         return JsonRecord({'credit': self._binding._credit_of(summary, self._bound), 'estimation_context': context})
 
-    def _unit_seconds(self, position):
-        """The measured seconds of unit ``position``: from the progress receipt of the unit before it (the Episode's
-        origin for the first) to its own, so the model's decision time is in it."""
-        progress = self._bound.progress
-        now = progress.receipt(position)
-        before = progress.receipt(position - 1) if position else {'elapsed_seconds': 0.0, 'status': 'available'}
-        if now['status'] != 'available' or before['status'] != 'available':
-            raise ValueError('forecast_requires_measured_unit_seconds:' + self._binding.binding_path)
-        return now['elapsed_seconds'] - before['elapsed_seconds']
+    def _unit_seconds(self):
+        """The measured seconds of the unit being completed: from the moment the Episode began choosing it, so the model's
+        decision time is in it. Measured in this process, so it needs no progress receipt: the receipts of an Episode
+        whose origin was captured on another boot are unavailable."""
+        return time.monotonic() - self._began
 
     def _pending(self, summary, position):
         """Whether unit ``position``'s outcome is pending, from the episode's ``outcome_pending`` (``summary`` after the
@@ -670,7 +666,7 @@ class _SystemSource:
         resume = self._resume(summary, context, forecast=True)
         offered = self._offered_ceilings(summary, context, resume)
         facts = {'action_type': chosen['action_type'], 'ceiling': _written(chosen['ceiling']),
-                 'unit_seconds': self._unit_seconds(position), 'decision_seconds': chosen['decision_seconds'],
+                 'unit_seconds': self._unit_seconds(), 'decision_seconds': chosen['decision_seconds'],
                  'pending': self._pending(summary, position), 'must_continue': resume is not None,
                  'next_offered': {name: _written(ceiling) for name, ceiling in offered.items()}}
         situations = self._situations(summary, {name: None for name in offered}, context, forecast=True)

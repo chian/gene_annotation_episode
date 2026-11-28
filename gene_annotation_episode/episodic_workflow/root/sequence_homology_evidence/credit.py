@@ -353,7 +353,7 @@ def unsearched_databases(summary, query):
     """The BV-BRC databases that hold no graded search of ``query``: the databases a new search of it can still be
     sent to. The databases hold different proteins (``bacteria-archaea``, ``viral-reference``), so a graded search of one
     says nothing of what the other holds."""
-    graded = {row['database'] for row in summary['bvbrc_searches'] if row['query_ref'] == query and row['closed']}
+    graded = {row['database'] for row in summary['bvbrc_searches'] if row['query_ref'] == query and row['graded']}
     return [database for database in BVBRC_DATABASES if database not in graded]
 
 
@@ -535,7 +535,7 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
 
     A repeat of a step whose result is held earns nothing, so its ceiling is 0: a pairwise
     comparison already held (``held_comparisons``), a profile scan of the same query and database already held
-    (``held_profile_scans``), a search of the same query, program and database already graded (a closed search of
+    (``held_profile_scans``), a search of the same query, program and database already graded (a graded search of
     ``bvbrc_searches``; with no arguments the ceiling stands while a database holds no graded search of the query; an
     outstanding one can still be continued and keeps its ceiling: the continuation, ``until``
     ``extracted``, extracts what the launch started, so its ceiling is the search's, and ``best_arguments`` names it)."""
@@ -554,7 +554,7 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
         every database holds a graded search of it (``unsearched_databases``)."""
         if arguments is None:
             return not unsearched_databases(summary, query)
-        return any(row['query_ref'] == query and row['closed']
+        return any(row['query_ref'] == query and row['graded']
                    and (row.get('program'), row.get('database')) == (arguments.get('program'), arguments.get('database'))
                    for row in summary[view])
 

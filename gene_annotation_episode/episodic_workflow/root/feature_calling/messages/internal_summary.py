@@ -3,7 +3,7 @@
 From the system's view: the parent input (the scope and the information given with it), one row per unit (a commission
 of the search child: its arguments, the state the child returned, its credit, whether it came back with the search still
 running; or a run of a tool: its arguments and status), the Prodigal runs and the cmscan runs held (``gene_findings``,
-``rna_scans``: what their checks refuse to run again), the records held, the sequences held with their letters and length (the query of the run and any sequence
+``rna_scans``: the runs whose result is held), the records held, the sequences held with their letters and length (the query of the run and any sequence
 derived from it), the searches sent (read from their job records: the searched sequence, program, database, state, and
 whether still running), the feature records given with the commission (``given_features``: what already existed, each
 with its kind, positions and strand), the sheet of the scope (``credit.held_table``: per sequence the candidate feature

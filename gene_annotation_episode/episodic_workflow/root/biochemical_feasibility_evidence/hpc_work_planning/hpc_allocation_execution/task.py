@@ -1102,11 +1102,21 @@ TOOLS = {'hpc_read': hpc_read, 'hpc_compare': hpc_compare, 'hpc_history_refresh'
 
 # -------------------------------------------------------------------------------------- deciding and choosing
 
-def offered(ctx):
-    """The actions this decision offers: every tool (the history refresh only with the shared memory) and the
-    three child commissions."""
+def launchable(summary):
+    """The plans a launch can be commissioned for: open and not yet launched."""
+    launched = [item['plan_ref'] for item in summary['launches']]
+    return [plan['plan_ref'] for plan in summary['ledger_view']['plans']
+            if not plan['closed'] and plan['plan_ref'] not in launched]
+
+
+def offered(summary, ctx):
+    """The actions this decision offers: every tool (the history refresh only with the shared memory) and the child
+    commissions that can run now: a launch while a plan can be launched, a monitor once a plan is launched and
+    results once a handoff is held."""
     names = [name for name in TOOL_CATALOG if name != 'hpc_history_refresh' or memory_enabled(ctx)]
-    return names + list(CHILD_CATALOG)
+    children = [('launch', launchable(summary)), ('monitor', summary['launches']),
+                ('results', [ref for item in summary['launches'] for ref in item['handoff_refs']])]
+    return names + [name for name, available in children if available]
 
 
 def argument_schema(name):
@@ -1133,7 +1143,7 @@ def decide(summary, ctx):
         # The first part of the task: the owner commission, read through the episode's own tool.
         return ToolCall('hpc_read', owner_arguments(summary, {'reference': 'commission'}))
     settings = ctx.settings
-    names = offered(ctx)
+    names = offered(summary, ctx)
     commission = view['commission']
     context = {
         'hpc_commission': commission, 'hpc_owner_episode_id': view['owner_episode_id'],
@@ -1174,10 +1184,11 @@ def action(response, summary, records, ctx):
     validity fix.
     A tool is called with its arguments and what the commission fixes; a commission is called with the model's
     arguments and the credit units of its child from the settings."""
-    schema = output_schema(offered(ctx))
+    schema = output_schema(offered(summary, ctx))
     view = summary['ledger_view']
     existing = {'plan_ref': [plan['plan_ref'] for plan in view['plans']], 'queue_ref': view['queue_refs'],
                 'candidate_id': [row['id'] for row in view['candidates']]}
+    to_launch = launchable(summary)
 
     def problems(answer):
         try:
@@ -1190,6 +1201,8 @@ def action(response, summary, records, ctx):
             return invalid
         invalid = [missing(['arguments_json', name], arguments[name], values) for name, values in existing.items()
                    if name in arguments and arguments[name] not in values]
+        if answer['selection'] == 'launch' and arguments['plan_ref'] not in to_launch:
+            invalid.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], to_launch))
         if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
             invalid.append({'at': ['arguments_json', 'handoff_ref'], 'rule': 'record_not_held'})
         return invalid

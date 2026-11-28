@@ -209,6 +209,11 @@ def _task_text(summary):
     return '\n'.join(parts)
 
 
+def offered_actions(summary, ctx):
+    """The action types this decision offers, by the name a unit is recorded under: the one tool."""
+    return [EXEC_COMMAND['name']]
+
+
 def decide(summary, ctx):
     """Ask the model for the next command, shown the assignment, the resource, the practical progress and
     completion, its commands so far, the tool, the measured time, the yield table and the library listings (the old

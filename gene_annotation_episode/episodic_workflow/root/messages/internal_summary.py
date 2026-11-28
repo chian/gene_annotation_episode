@@ -342,14 +342,22 @@ def annotation_score(axis_scores, organism_score, feature_score):
     return over_axes * gain * feature_score
 
 
-def feature_call_of(features, feature_ref):
+def feature_call_of(records, features, feature_ref):
     """The feature call of feature calling's return that the feature record ``feature_ref`` states, as a line carries
-    it: the record, the type, strand, positions and score of the feature call."""
-    (call,) = [row for target in features['targets'] for row in target['features'] if feature_ref in row['feature_refs']]
-    return {'feature_ref': feature_ref, **{name: call[name] for name in ('kind', 'strand', 'start', 'end', 'score')}}
+    it: the record, the type, strand, positions and score of the feature call. A record that feature calling joined
+    into another (``joined_ref``) is followed to the record it became. ``None`` when feature calling's latest return
+    calls neither: the record was dropped, it is not part of the genome annotation (what was claimed on it stays
+    recorded)."""
+    while 'joined_ref' in records.get(feature_ref):
+        feature_ref = records.get(feature_ref)['joined_ref']
+    for target in features['targets']:
+        for row in target['features']:
+            if feature_ref in row['feature_refs']:
+                return {'feature_ref': feature_ref, **{name: row[name] for name in ('kind', 'strand', 'start', 'end', 'score')}}
+    return None
 
 
-def scoring_sheet(axes, claims, organism, features):
+def scoring_sheet(records, axes, claims, organism, features):
     """The root's scoring sheet from the rows of the axes, the claims, what the root holds of the organism and the
     feature calls (see the module text). A line belongs to one feature call."""
     sheet = []
@@ -358,6 +366,9 @@ def scoring_sheet(axes, claims, organism, features):
     placed = set()
     for line in lines:
         leader = line[0][1]
+        call = feature_call_of(records, features, leader['feature_ref'])
+        if call is None:
+            continue
         by_axis = {}
         for slot, row in line:
             if slot not in by_axis or row['score'] > by_axis[slot]['score']:
@@ -377,22 +388,23 @@ def scoring_sheet(axes, claims, organism, features):
         placed.update(claim['claim_ref'] for claim in claims if on_line(claim, line))
         sheet.append(_line(identity_of(leader), by_axis,
                            [{**{name: row[name] for name in ('vocabulary', 'name', 'identifier') if name in row},
-                             'axis': slot, 'score': row['score']} for slot, row in line], entry,
-                           feature_call_of(features, leader['feature_ref'])))
+                             'axis': slot, 'score': row['score']} for slot, row in line], entry, call))
     # a claim whose annotation no axis names any more still has its line (the annotation it was made from)
     orphans = {}
     for claim in claims:
         if claim['claim_ref'] not in placed:
             orphans.setdefault((claim['feature_ref'], annotation_key(claim['annotation'])), []).append(claim)
     for group in orphans.values():
+        call = feature_call_of(records, features, group[0]['feature_ref'])
+        if call is None:
+            continue
         by_axis = {}
         for slot, axis in axes.items():
             rows = [axis['claim_rows'][claim['claim_ref']] for claim in group if claim['claim_ref'] in axis['claim_rows']]
             if rows:
                 by_axis[slot] = claim_axis_row(rows)
         if by_axis:
-            sheet.append(_line(identity_of(group[0]['annotation']), by_axis, [], entry,
-                               feature_call_of(features, group[0]['feature_ref'])))
+            sheet.append(_line(identity_of(group[0]['annotation']), by_axis, [], entry, call))
     return sorted(sheet, key=lambda annotation: (annotation['status'] == 'unknown', -annotation.get('score', 0.0)))
 
 
@@ -413,7 +425,7 @@ def _line(identity, by_axis, members, entry, call):
     return {**line, 'rows': [{'axis': slot, **row} for slot, row in by_axis.items()], 'members': members}
 
 
-def genome_annotation(features, annotations, axes, organism):
+def genome_annotation(records, features, annotations, axes, organism):
     """The genome annotation and its score: ``organism factor x set coherence x`` the sum over the chosen feature calls
     of the term ``feature call score x (1 + annotation score) x agreement x part coherence``. The annotation score is a
     line's hypervolume over its axis scores alone. The agreement is ``TAXA_FLOOR + (1 - TAXA_FLOOR) x`` the share of the
@@ -435,7 +447,7 @@ def genome_annotation(features, annotations, axes, organism):
                        line) for line in annotations if line['feature_call']['feature_ref'] in call['feature_refs']]
             for over_axes, line in sorted(scored, key=lambda item: -item[0])[:2]:
                 hits = [hit for member in line['members'] for row in axes[member['axis']]['annotation_rows']
-                        if row['feature_ref'] == line['feature_call']['feature_ref'] and 'hit_organisms' in row
+                        if feature_call_of(records, features, row['feature_ref']) == line['feature_call'] and 'hit_organisms' in row
                         and member_identity(row) == member_identity(member) for hit in row['hit_organisms']]
                 counted = sum(hit['hit_count'] for hit in hits)
                 share = sum(hit['hit_count'] for hit in hits if leader_family is not None
@@ -549,17 +561,18 @@ def internal_summary(view):
         axis['outstanding_job_refs'] = [ref for item in returns for ref in item['outstanding_job_refs']]
         axis['outstanding_jobs'] = sum(item['outstanding_jobs'] for item in returns)
     features['custody'] = {ref: custody(view.records, ref) for ref in feature_records({'features': features})}
+    features['protein_refs'] = [ref for ref in features['custody'] if 'protein_ref' in view.records.get(ref)]
     lines = function_lines(axes)
     claims = [claim for axis in axes.values() for claim in axis['claims']]
     organism.update(organism_table(view.records, view.parent_input['scope'],
                                    taxon_sources(view.records, organism['record_refs'],
                                                  [*features['record_refs'],
                                                   *axes['sequence_homology_evidence']['record_refs']])))
-    annotations = scoring_sheet(axes, claims, organism, features)
+    annotations = scoring_sheet(view.records, axes, claims, organism, features)
     return {**view.parent_input, 'axes': axes, 'claims': claims,
             'features': features, 'feature_calls': feature_lines(features),
             'annotations': annotations,
-            'genome_annotation': genome_annotation(features, annotations, axes, organism),
+            'genome_annotation': genome_annotation(view.records, features, annotations, axes, organism),
             'groups': {slot: groups_of(slot, lines) for slot in axes},
             'commissions': commissions, 'units': units,
             'organism': {**organism, 'passed_down': passed_down(organism)}}

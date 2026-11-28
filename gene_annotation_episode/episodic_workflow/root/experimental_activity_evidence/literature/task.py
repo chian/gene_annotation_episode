@@ -37,8 +37,8 @@ STATE_QUERY_DEFINITION = access_library._DEFINITIONS[STATE_QUERY]
 TOOL_NAME = 'state_query'
 
 CHILD_DESCRIPTION = (
-    'Investigate which searches are productive for the claim. You hand the strategy your objective only; it writes '
-    'the searches itself and has them run, one at a time. Below it each search returns papers, a paper is picked and '
+    'Investigate which searches are productive for the claim. The strategy writes the searches itself and has them '
+    'run, one at a time. Below it each search returns papers, a paper is picked and '
     'opened as a page, the page has its passages and tables measured and the leaves below it extract what they '
     'find and grade it automatically; the sheet states and the credit come back to you. You run no search and read no '
     'paper yourself.')

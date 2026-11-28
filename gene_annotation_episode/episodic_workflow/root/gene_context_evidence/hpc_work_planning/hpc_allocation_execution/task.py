@@ -68,7 +68,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.hpc_queu
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    form_problems, missing, valid_answer)
+    form_problems, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     obj, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -173,7 +173,26 @@ CHILD_SPECS = {
 }
 
 
-def selection_options(settings):
+def child_plan_refs(summary):
+    """The plans each plan-bound child can run now: Launch needs a plan that is open, has its staged launch input
+    and was not launched; results need the plan's attached handoff."""
+    hpc = summary['hpc']
+    launched = {row['plan_ref'] for row in summary['launches']}
+    return {'launch': [ref for ref, plan in hpc['plans'].items()
+                       if plan['plan_id'] not in hpc['closed'] and plan['plan_id'] in hpc['launch_inputs']
+                       and ref not in launched],
+            'results': [ref for ref, plan in hpc['plans'].items() if plan['plan_id'] in hpc['handoffs']]}
+
+
+def child_specs(summary):
+    """``CHILD_SPECS`` less the plan-bound children that have no plan they can run now, the others limited to the
+    plans they can run."""
+    refs = child_plan_refs(summary)
+    return {slot: (description, obj({'plan_ref': {'type': 'string', 'enum': refs[slot]}}) if slot in refs else schema)
+            for slot, (description, schema) in CHILD_SPECS.items() if refs.get(slot, True)}
+
+
+def selection_options(settings, summary):
     """The selections this decision offers, one schema each (the old ``action_schema`` of tools and children)."""
     options = []
     for name, (description, schema) in TOOL_SPECS.items():
@@ -181,23 +200,23 @@ def selection_options(settings):
             continue
         options.append(obj({'kind': {'type': 'string', 'const': 'tool'}, 'tool': {'type': 'string', 'const': name},
                             'arguments': schema}))
-    for slot, (description, schema) in CHILD_SPECS.items():
+    for slot, (description, schema) in child_specs(summary).items():
         options.append(obj({'kind': {'type': 'string', 'const': 'child'}, 'slot': {'type': 'string', 'const': slot},
                             'arguments': schema}))
     return options
 
 
-def action_schema(settings):
-    return obj({'selection': {'anyOf': selection_options(settings)}})
+def action_schema(settings, summary):
+    return obj({'selection': {'anyOf': selection_options(settings, summary)}})
 
 
-def catalog(settings):
+def catalog(settings, summary):
     """The tool and child descriptions the model reads (the old ``HPCWorkOperations.catalog``)."""
     entries = [{'kind': 'tool', 'name': name, 'description': description, 'input_schema': schema}
                for name, (description, schema) in TOOL_SPECS.items()
                if not (name == 'hpc_history_refresh' and not settings.get('shared_execution_memory'))]
     return entries + [{'kind': 'child', 'name': slot, 'description': description, 'input_schema': schema}
-                      for slot, (description, schema) in CHILD_SPECS.items()]
+                      for slot, (description, schema) in child_specs(summary).items()]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1066,7 +1085,7 @@ def decision_context(summary, ctx):
         'received_progress': {'refs': summary['received_progress_refs'],
                               'snapshots': summary['received_progress_snapshots']},
         'time_accounting': time_accounting(ctx.clock.progress_time), 'actions': summary['actions'],
-        'last_local_outcome': summary['last_outcome'], 'tools': catalog(settings),
+        'last_local_outcome': summary['last_outcome'], 'tools': catalog(settings, summary),
         # BLOCKED-ON-JOB-SERVICE: estimate_table; wanted call: the read below. No such service exists yet.
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates', 'hpc_execution')}
     if settings.get('shared_execution_memory'):
@@ -1105,12 +1124,12 @@ def decide(summary, ctx):
                                      'ledger': summary['ledger'],
                                      'owner_episode_id': summary['owner_episode_id']})
     context = decision_context(summary, ctx)
-    return ModelRequest('REASONING', instructions(ctx.settings), context, generation_schema(action_schema(ctx.settings)))
+    return ModelRequest('REASONING', instructions(ctx.settings), context, generation_schema(action_schema(ctx.settings, summary)))
 
 
 def action(response, summary, records, ctx):
     """The one tool or child the model chose. An answer that cannot be made into a command gets a validity fix."""
-    schema = action_schema(ctx.settings)
+    schema = action_schema(ctx.settings, summary)
 
     def problems(answer):
         try:
@@ -1124,10 +1143,6 @@ def action(response, summary, records, ctx):
             if selection['kind'] == 'tool' and selection['tool'] == 'hpc_handoff' and not records.holds(
                     arguments['handoff_ref']):
                 invalid.append({'at': ['selection', 'arguments', 'handoff_ref'], 'rule': 'handoff_not_received'})
-            if selection['kind'] == 'child' and selection['slot'] in ('launch', 'results') and (
-                    arguments['plan_ref'] not in summary['hpc']['plans']):
-                invalid.append(missing(['selection', 'arguments', 'plan_ref'], arguments['plan_ref'],
-                                       summary['hpc']['plans']))
         return invalid
 
     response = valid_answer('decide', response, generation_schema(schema), problems)

@@ -8,8 +8,8 @@ the wait and the report redelivery are not carried (README 3a, 3b R2, 3e). The t
 ends the Episode: ``action`` accepts a progress tool at every decision; the commissioned monitor is offered only while the target exposes direct dependencies.
 
 A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``) returns
-an ``invalid`` outcome, which is a unit with its credit like any other; a progress ref that was not received or a log
-window that does not exist gets a validity fix before the call is made. ``action`` copies what a tool needs of the assignment and of the received
+an ``invalid`` outcome, which is a unit with its credit like any other; a log window that does not exist gets a validity fix before the call is made (a progress ref
+is offered only from those received). ``action`` copies what a tool needs of the assignment and of the received
 progress into the tool's arguments (a tool is handed no summary).
 
 Settings this episode reads (``ctx.settings``): ``launch_instructions_directory`` and ``knowledge_library_directory``
@@ -59,8 +59,10 @@ def _object(properties):
 _TEXT = {'type': 'string', 'minLength': 1}
 
 
-def catalog(descriptor):
-    """The tools offered (old ``ProgressOperations.catalog``). ``descriptor`` is the target's description."""
+def catalog(descriptor, summary):
+    """The tools offered (old ``ProgressOperations.catalog``). ``descriptor`` is the target's description; reading a
+    delivered observation or one of its log windows is offered only once a progress observation was received."""
+    held = summary['monitor_received_progress_refs']
     properties = {'requested_fields': {'type': 'array', 'items': {'enum': list(FIELDS)}, 'uniqueItems': True}}
     selected = (descriptor or {}).get('selected_observation_schema')
     if selected is not None:
@@ -69,18 +71,21 @@ def catalog(descriptor):
                 or selected.get('required') != ['native_operation']):
             raise ValueError('progress_selected_observation_schema_invalid')
         properties.update(selected['properties'])
-    return [
-        {'name': 'progress_observe',
-         'description': 'Observe selected exposed fields of your assigned target. Retain the original observation '
-                        'identity when facts are unchanged. This operation never traverses dependent work.',
-         'input_schema': _object(properties)},
-        {'name': 'progress_read', 'description': 'Read an already delivered exact progress observation.',
-         'input_schema': _object({'progress_ref': _TEXT})},
-        {'name': 'progress_log',
-         'description': 'Read one exact retained log window from an already delivered progress observation, '
-                        'preserving source/artifact byte custody.',
-         'input_schema': _object({'progress_ref': _TEXT, 'log_index': {'type': 'integer', 'minimum': 0}})},
-    ]
+    tools = [{'name': 'progress_observe',
+              'description': 'Observe selected exposed fields of your assigned target. Retain the original '
+                             'observation identity when facts are unchanged. This operation never traverses '
+                             'dependent work.',
+              'input_schema': _object(properties)}]
+    if held:
+        reference = {'enum': list(held)}
+        tools += [
+            {'name': 'progress_read', 'description': 'Read an already delivered exact progress observation.',
+             'input_schema': _object({'progress_ref': reference})},
+            {'name': 'progress_log',
+             'description': 'Read one exact retained log window from an already delivered progress observation, '
+                            'preserving source/artifact byte custody.',
+             'input_schema': _object({'progress_ref': reference, 'log_index': {'type': 'integer', 'minimum': 0}})}]
+    return tools
 
 
 def _invalid(code, detail=None):
@@ -148,7 +153,7 @@ TOOLS = {'progress_observe': progress_observe, 'progress_read': progress_read, '
 def selection_schema(summary, descriptor):
     """The closed decision form: one progress tool with its arguments, or one dependency monitor commission."""
     options = [_object({'kind': {'const': 'tool'}, 'tool': {'const': entry['name']},
-                        'arguments': entry['input_schema']}) for entry in catalog(descriptor)]
+                        'arguments': entry['input_schema']}) for entry in catalog(descriptor, summary)]
     handles = [row['handle'] for row in summary['monitor_direct_dependencies']]
     if handles:
         options.append(_object({'kind': {'const': 'monitor_dependency'}, 'dependency_handle': {'enum': handles}}))
@@ -177,7 +182,7 @@ def decide(summary, ctx):
         'monitor_direct_dependencies': summary['monitor_direct_dependencies'],
         'monitor_received_progress_refs': summary['monitor_received_progress_refs'],
         'monitor_information_meaning': summary['monitor_information_meaning'],
-        'tools': catalog(descriptor),
+        'tools': catalog(descriptor, summary),
         'last_local_outcome': summary['last_local_outcome'],
         'current_credit': summary['monitoring_information_credit'],
         'monitoring_information_credit': summary['monitoring_information_credit'],
@@ -207,9 +212,7 @@ def _tool_call(name, selected, summary):
     if name == 'progress_observe':
         return ToolCall(name, {**arguments, 'target_handle': summary['target_handle'],
                                'permitted_fields': list(summary['requested_fields'])})
-    reference = selected['progress_ref']
-    return ToolCall(name, {**arguments, 'snapshot': summary['progress_snapshots'].get(reference)
-                           if reference in summary['monitor_received_progress_refs'] else None})
+    return ToolCall(name, {**arguments, 'snapshot': summary['progress_snapshots'].get(selected['progress_ref'])})
 
 
 def action(response, summary, records, ctx):
@@ -226,10 +229,7 @@ def action(response, summary, records, ctx):
             selected = decoded['selection']
             if selected['kind'] == 'tool' and selected['tool'] in ('progress_read', 'progress_log'):
                 reference = selected['arguments']['progress_ref']
-                held = summary['monitor_received_progress_refs']
-                if reference not in held:
-                    invalid.append(missing(['selection', 'arguments', 'progress_ref'], reference, held))
-                elif selected['tool'] == 'progress_log' and summary['progress_snapshots'].get(reference) is not None:
+                if selected['tool'] == 'progress_log' and summary['progress_snapshots'].get(reference) is not None:
                     windows = summary['progress_snapshots'][reference]['log_windows']
                     if selected['arguments']['log_index'] >= len(windows):
                         invalid.append(missing(['selection', 'arguments', 'log_index'],

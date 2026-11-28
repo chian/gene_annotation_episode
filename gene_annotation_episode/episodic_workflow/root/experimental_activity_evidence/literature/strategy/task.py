@@ -39,8 +39,7 @@ CHILD_DESCRIPTION = (
 # The tool the model writes a query with. Code keeps it as a record of this episode and the web search child runs it.
 WRITE_SEARCH = 'write_search'
 WRITE_SEARCH_DESCRIPTION = (
-    'Write one literature query (the arguments of the provider literature search: the query, optionally the page '
-    'size and cursor). Nothing is searched here: the query is kept as a record of yours and appears in input_list '
+    'Write one literature query (the query text of the provider literature search). Nothing is searched here: the query is kept as a record of yours and appears in input_list '
     'with its reference; hand its reference to the search child, which runs it.')
 SEARCH_DEFINITION = access_library._DEFINITIONS['public.literature.search']
 SEARCH_REQUEST_PROVIDER = 'europepmc_search_request'
@@ -63,7 +62,8 @@ def valid_slots(input_list):
 
 def write_search_entry():
     """The query-writing tool the model is shown: the arguments of ``public.literature.search``."""
-    return {'name': WRITE_SEARCH, 'description': WRITE_SEARCH_DESCRIPTION, 'input_schema': SEARCH_DEFINITION[1]}
+    return {'name': WRITE_SEARCH, 'description': WRITE_SEARCH_DESCRIPTION,
+            'input_schema': obj({'query': SEARCH_DEFINITION[1]['properties']['query']})}
 
 
 # Static form (the declared shape of each child's arguments, without the input list), kept for the binding test.

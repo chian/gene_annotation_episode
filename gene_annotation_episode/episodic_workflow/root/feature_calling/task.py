@@ -7,7 +7,8 @@ can be left running and come back to). The model chooses the sequence to search,
 and whether to wait for the result now. What a hit says about the features of the sequence is not the model's to judge:
 the child's extract step grades the result and keeps the claims in the same unit, and this head's credit reads them.
 
-The schema offers each field only from its fixed set, and the model's choice runs as given.
+The schema offers only the selections that can run now (a program with a database it can search, a genetic code the
+length can take, a search left running only as its continuation), a repeat included, and the model's choice runs as given.
 
 The model is the router: it chooses what to ask next from what is held so far (the feature calls, the claims that wait
 for one, what each search found and what each costs). It never ends the episode: the forecast yield controller does, when
@@ -96,7 +97,7 @@ SEARCH_FIELDS = ('searched_ref', 'program', 'database', 'resource_id', 'until')
 
 INSTRUCTIONS = """You are finding out which features a sequence holds: what type of thing lies where on it, and on which strand. Nothing about the sequence is known beforehand.
 
-Each step you choose one thing, as `selection`: a database search (the child `bvbrc_blast` with a `searched_ref` (a sequence you hold), a `program`, a `database`, a `resource_id` (a BV-BRC service of `bound_resources`) and `until`), or one run of one of the `tools` with its fields.
+Each step you choose one thing, as `selection`, from the options offered: a database search (the child `bvbrc_blast` with a `searched_ref` (a sequence you hold), a `program`, a `database`, a `resource_id` (a BV-BRC service of `bound_resources`) and `until`), or one run of one of the `tools` with its fields.
 
 Two kinds of statement come back. A feature call says a feature of a type lies from here to there on a strand: the tools make these. A claim says only that some letters lie inside a feature of a type, read a certain way: a search makes these. A claim that lies wholly inside a feature call of its type, strand and reading frame sits in that call and adds to its score; a claim with no call to sit in waits.
 
@@ -104,11 +105,11 @@ What a search gives. A search compares the sequence with known sequences and ret
 
 What you are shown:
 - `held_sequences`: the sequences you can search, with their length and letters.
-- `programs` and `databases`: each program with the letters it takes and the letters it searches, each database with the letters it holds and its type: `faa` the proteins of its genomes, `ffn` their genes as DNA. A program must take the letters of the searched sequence and the database must hold what the program searches.
-- `searches`: the searches already sent, each with its state. A search that is still running is continued by commissioning it again with the same program, database and service and `until` `extracted`; it is not sent a second time. A search already extracted would return the same result, so its forecast is zero.
-- `until`: `extracted` follows the search to its graded result. `launched` sends the search and returns at once; the service runs one search of a sequence at a time, so while it runs no other search of that sequence can be sent, and the only thing left to do with it is to continue it.
+- `programs` and `databases`: each program with the letters it takes and the letters it searches, each database with the letters it holds and its type: `faa` the proteins of its genomes, `ffn` their genes as DNA. The selections offered are only those that can run: a program that takes the letters of the searched sequence, a database that holds what the program searches. An exact repeat of a search or run whose result is held is offered too and earns nothing; a run that failed holds no result and can earn.
+- `searches`: the searches already sent, each with its state. A search that is still running is offered as its own commission again with `until` `extracted`, which continues it and waits for its result; it is not sent a second time, and no other search of that sequence is offered while it runs.
+- `until`: `extracted` follows the search to its graded result. `launched` sends the search and returns at once; the service runs one search of a sequence at a time, so while it runs the only thing left to do with that sequence is to continue it.
 - `feature_calls`: the candidate feature calls found so far for each sequence, the highest score first: type, positions, strand, score, and the calls that compete with it for the same letters. `waiting_claims`: the claims that no feature call includes yet: type, strand, positions, which end they claim, and their support. A waiting claim is real evidence that has no feature call to sit in yet.
-- `action_yields`: what each offered action is forecast to earn against its cost in time. You do not set these numbers and you do not end the episode; it ends when nothing left is worth its cost.
+- `action_forecasts` and `action_yields`: what each offered action is forecast to earn against its cost in time (for `action_forecasts`, per action: its ceiling, forecast gain, expected seconds and whether it is worth its cost). They only inform your choice; nothing refuses it. You do not set these numbers and you do not end the episode; it ends when nothing left is worth its cost.
 
 Choose what will tell you most for its cost given what is held: a database not yet searched, a program that reads the sequence another way, a tool that could give waiting claims a feature call to sit in, a search that could support a call or tell two competing calls apart. Answer with the selection only."""
 
@@ -119,51 +120,59 @@ def bound_resources(ctx):
     return {resource['resource_id']: resource['kind'] for resource in ctx.services['job_access'].read('resources')}
 
 
-def search_fields(summary, resources):
-    """The commission of ``bvbrc_blast`` as ``(properties, required)``: the sequence to search among the held sequences,
-    the program, the database and the BV-BRC service, each from a fixed set. ``None`` while this episode holds no sequence
-    or no BV-BRC service is bound: the search is then not offered."""
+def search_options(summary, resources):
+    """The commissions of ``bvbrc_blast`` that can run now, each from fixed sets: the continuation of every search left
+    running (its own commission again, followed to its result), and, for each held sequence with no search running, each
+    program that takes its letters with the databases that hold what the program searches, a repeat included. Nothing
+    while no BV-BRC service is bound."""
     services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
-    # the sequences a program of the service can take (the search library's own table of letters)
-    searchable = [ref for ref, letters in summary['held_sequences'].items() if letters in bvbrc.MOLECULE_UNITS]
-    if not searchable or not services:
-        return None
-    properties = {'searched_ref': {'enum': searchable}, 'program': {'enum': list(PROGRAMS)},
-                  'database': {'enum': list(DATABASES)}, 'resource_id': {'enum': services},
-                  'until': {'enum': list(bvbrc.UNTIL)}}
-    return properties, list(properties)
+    if not services:
+        return []
+    running = [search for search in summary['searches'] if search['outstanding']]
+    found = [obj({'kind': {'const': 'episode_child'}, 'slot': {'const': SEARCH},
+                  **{name: {'const': value} for name, value in resume_commission(search).items()}})
+             for search in running]
+    busy = {search['query_ref'] for search in running}
+    for ref, letters in summary['held_sequences'].items():
+        if letters not in bvbrc.MOLECULE_UNITS or ref in busy:
+            continue
+        for program in PROGRAMS:
+            if PROGRAM_UNITS[program][0] != bvbrc.MOLECULE_UNITS[letters]:
+                continue
+            databases = [name for name, entry in DATABASES.items()
+                         if entry['unit'] == PROGRAM_UNITS[program][1]]
+            if databases:
+                found.append(obj({'kind': {'const': 'episode_child'}, 'slot': {'const': SEARCH},
+                                  'searched_ref': {'const': ref}, 'program': {'const': program},
+                                  'database': {'enum': databases}, 'resource_id': {'enum': services},
+                                  'until': {'enum': list(bvbrc.UNTIL)}}))
+    return found
 
 
 def tool_options(summary, resources, settings):
-    """The requests of the tools the model can fill, one per offered tool, each field from a fixed set. Prodigal while a
-    sequence of its letters is held; cmscan while a sequence of its letters is held, a local resource is bound and the
-    run's settings name a covariance database."""
+    """The requests of the tools the model can fill, each field from a fixed set, one per sequence and tool, a
+    repeat included. Prodigal for a sequence of its letters with the genetic codes its length can take; cmscan for a
+    sequence of its letters while a local resource is bound, with the covariance databases of the run's settings."""
     options = []
-    for_prodigal = [ref for ref, letters in summary['held_sequences'].items() if letters in PRODIGAL_LETTERS]
-    if for_prodigal:
-        options.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': PRODIGAL},
-                            'arguments': obj({'searched_ref': {'enum': for_prodigal},
-                                              'code': {'enum': list(GENETIC_CODES)}})}))
-    for_cmscan = [ref for ref, letters in summary['held_sequences'].items() if letters in CMSCAN_LETTERS]
+    for ref, letters in summary['held_sequences'].items():
+        if letters in PRODIGAL_LETTERS:
+            options.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': PRODIGAL},
+                                'arguments': obj({'searched_ref': {'const': ref},
+                                                  'code': {'enum': offered_codes(summary, ref)}})}))
     local = [name for name, kind in resources.items() if kind == 'local']
-    if for_cmscan and local and 'covariance_databases' in settings:
-        options.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': CMSCAN},
-                            'arguments': obj({'searched_ref': {'enum': for_cmscan},
-                                              'database': {'enum': list(settings['covariance_databases'])},
-                                              'resource_id': {'enum': local}})}))
+    for ref, letters in summary['held_sequences'].items():
+        if letters in CMSCAN_LETTERS and local and 'covariance_databases' in settings:
+            options.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': CMSCAN},
+                                'arguments': obj({'searched_ref': {'const': ref},
+                                                  'database': {'enum': list(settings['covariance_databases'])},
+                                                  'resource_id': {'enum': local}})}))
     return options
 
 
 def options(summary, resources, settings):
-    """Everything the model can choose at this decision: the commission of the search child while it can be stated, and
-    the tools."""
-    found = []
-    fields = search_fields(summary, resources)
-    if fields is not None:
-        properties, required = fields
-        found.append(obj({'kind': {'const': 'episode_child'}, 'slot': {'const': SEARCH}, **properties},
-                         required=['kind', 'slot', *required]))
-    return [*found, *tool_options(summary, resources, settings)]
+    """Everything the model can choose at this decision: the commissions of the search child that can run, and the
+    tools."""
+    return [*search_options(summary, resources), *tool_options(summary, resources, settings)]
 
 
 def selection_schema(summary, resources, settings):
@@ -174,24 +183,21 @@ def selection_schema(summary, resources, settings):
 def offered_actions(summary, ctx):
     """The action types this decision offers, by the names a unit is recorded under: the search child's slot and each
     offered tool's name."""
-    return [option['properties']['slot']['const'] if 'slot' in option['properties'] else option['properties']['tool']['const']
-            for option in options(summary, bound_resources(ctx), ctx.settings)]
+    return list(dict.fromkeys(
+        option['properties']['slot']['const'] if 'slot' in option['properties'] else option['properties']['tool']['const']
+        for option in options(summary, bound_resources(ctx), ctx.settings)))
 
 
 def gene_findings_made(summary):
-    """The Prodigal runs this episode holds (``completed``) or saw fail (``failed``), by (searched sequence, genetic
-    code)."""
-    made = {(row['arguments']['searched_ref'], row['arguments']['code']): 'failed' for row in summary['units']
-            if row['kind'] == 'tool' and row['tool'] == PRODIGAL and row['status'] != 'completed'}
-    made.update({(row['searched_ref'], row['code']): 'completed' for row in summary['gene_findings']})
-    return made
+    """The Prodigal runs this episode holds a result of, by (searched sequence, genetic code). A run that failed holds
+    none and can be made again."""
+    return {(row['searched_ref'], row['code']) for row in summary['gene_findings']}
 
 
 def rna_scans_made(summary):
-    """The cmscan runs this episode holds or saw fail, by (searched sequence, database)."""
-    return [*((row['searched_ref'], row['database']) for row in summary['rna_scans']),
-            *((row['arguments']['searched_ref'], row['arguments']['database']) for row in summary['units']
-              if row['kind'] == 'tool' and row['tool'] == CMSCAN and row['status'] != 'completed')]
+    """The cmscan runs this episode holds a result of, by (searched sequence, database). A run that failed holds none
+    and can be made again."""
+    return {(row['searched_ref'], row['database']) for row in summary['rna_scans']}
 
 
 def searches_view(searches, now):
@@ -202,7 +208,7 @@ def searches_view(searches, now):
     for search in searches:
         row = {'searched_ref': search['query_ref'],
                **{key: search[key] for key in ('handoff_ref', 'program', 'database', 'resource_id', 'latest_state',
-                                               'outstanding', 'closed', 'estimated_seconds')}}
+                                               'outstanding', 'graded', 'estimated_seconds')}}
         if search['outstanding']:
             elapsed = seconds_between(search['launched_at'], now)
             row.update(seconds_since_launch=elapsed,
@@ -249,9 +255,8 @@ def decide(summary, ctx):
         'databases': [{'database': name, 'holds': entry['unit'], 'type': entry['db_type']}
                       for name, entry in DATABASES.items()],
         'bound_resources': resources,
-        'tools': [{'name': option['properties']['tool']['const'],
-                   'description': DESCRIPTIONS[option['properties']['tool']['const']]}
-                  for option in tool_options(summary, resources, ctx.settings)],
+        'tools': [{'name': name, 'description': DESCRIPTIONS[name]} for name in dict.fromkeys(
+            option['properties']['tool']['const'] for option in tool_options(summary, resources, ctx.settings))],
         'genetic_codes': {'default': DEFAULT_GENETIC_CODE, 'under_20000_letters': MODE_CODES['meta'],
                           'from_20000_letters': MODE_CODES['single'], 'held': summary['held_readings']},
         'gene_findings': summary['gene_findings'], 'rna_scans': summary['rna_scans'],
@@ -273,9 +278,8 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's answer into the commission of the search child or the run of a tool, as given. An answer that
-    cannot be made into a command (it does not fit the schema, or the program cannot take the sequence's letters, the
-    database does not hold what the program searches, or the genetic code is not taken at the sequence's length) gets
-    a validity fix: the model is asked for the same command in a valid form."""
+    cannot be made into a command (it does not fit the schema, which offers only what can run) gets a validity fix: the
+    model is asked for the same command in a valid form."""
     resources = bound_resources(ctx)
     schema = selection_schema(summary, resources, ctx.settings)
 
@@ -284,26 +288,7 @@ def action(response, summary, records, ctx):
             decoded = decode_response(answer, schema)
         except ModelOutputError:
             return [{'at': [], 'rule': 'answer_does_not_parse'}]
-        invalid = form_problems(decoded, schema)
-        if invalid:
-            return invalid
-        selection = decoded['selection']
-        if selection['kind'] == 'tool' and selection['tool'] == PRODIGAL:
-            codes = offered_codes(summary, selection['arguments']['searched_ref'])
-            if selection['arguments']['code'] not in codes:
-                invalid.append({'at': ['selection', 'arguments', 'code'],
-                                'rule': 'genetic_code_not_taken_in_the_mode_of_this_length', 'choose_from': codes})
-        if selection['kind'] == 'episode_child':
-            letters = bvbrc.MOLECULE_UNITS[summary['held_sequences'][selection['searched_ref']]]
-            program_takes, program_searches = PROGRAM_UNITS[selection['program']][:2]
-            if program_takes != letters:
-                invalid.append({'at': ['selection', 'program'], 'rule': 'program_does_not_take_the_searched_molecule',
-                                'choose_from': [name for name in PROGRAMS if PROGRAM_UNITS[name][0] == letters]})
-            if DATABASES[selection['database']]['unit'] != program_searches:
-                invalid.append({'at': ['selection', 'database'], 'rule': 'database_does_not_hold_what_the_program_searches',
-                                'choose_from': [name for name, entry in DATABASES.items()
-                                                if entry['unit'] == program_searches]})
-        return invalid
+        return form_problems(decoded, schema)
 
     response = valid_answer('decide', response, generation_schema(schema), problems)
     selection = decode_response(response, schema)['selection']

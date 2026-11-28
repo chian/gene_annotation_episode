@@ -10,6 +10,9 @@ from jsonschema import Draft202012Validator
 
 from method_loop import episode_model
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
+    decode_strict_output, strict_output_schema)
+
 FIX_INSTRUCTIONS = (
     'Your answer could not be made into a command. `your_answers` are the answers you gave, the latest last; `invalid` '
     'lists what is wrong with the form of the latest (`at`: where in the answer, `rule`: what it must satisfy, `choose_from`: the values that exist, when '
@@ -37,18 +40,17 @@ FORM_FIX_INSTRUCTIONS = (
     'a valid form: repair only what `invalid` names.')
 
 
+TRANSPORT = {'open_records_as_text': True, 'argument_transport_error': 'tool_argument_transport_unsupported'}
+
+
 def _provider_form(schema):
-    """``schema`` as the provider's strict output takes it: no ``uniqueItems`` (``form_problems`` checks it on the
-    answer) and a type beside every bare ``enum``."""
-    if isinstance(schema, list):
-        return [_provider_form(item) for item in schema]
-    if not isinstance(schema, dict):
-        return schema
-    sent = {key: ({name: _provider_form(item) for name, item in value.items()} if key == 'properties'
-                  else _provider_form(value)) for key, value in schema.items() if key != 'uniqueItems'}
-    if 'enum' in sent and 'type' not in sent:
-        sent['type'] = 'integer' if all(type(value) is int for value in sent['enum']) else 'string'
-    return sent
+    """``schema`` as the decision call's transport sends it to the provider's strict output."""
+    return strict_output_schema(schema, **TRANSPORT)
+
+
+def _asked(model, use, instructions, context, schema):
+    """The model's answer to ``schema`` decoded back to the shape of the original ``schema``."""
+    return decode_strict_output(model.ask(use, instructions, context, _provider_form(schema)), schema, **TRANSPORT)
 
 
 def filled_form(use, instructions, context, schema, problems):
@@ -58,15 +60,16 @@ def filled_form(use, instructions, context, schema, problems):
     the message's own rows for what a form that fits the schema names that does not exist or cannot be (rows as
     ``missing`` makes them). While the answer does not fit, the same model is asked for a valid form of the same
     content, shown every answer it gave so far. The check judges the form only, never what was chosen."""
-    model, sent, tried = episode_model(), _provider_form(schema), []
-    answer = model.ask(use, instructions, context, sent)
+    model, tried = episode_model(), []
+    answer = _asked(model, use, instructions, context, schema)
     while True:
         invalid = form_problems(answer, schema) or problems(answer)
         if not invalid:
             return answer
         tried.append(answer)
-        answer = model.ask(use, FORM_FIX_INSTRUCTIONS, {'asked': {'instructions': instructions, 'context': context},
-                                                       'your_answers': list(tried), 'invalid': invalid}, sent)
+        answer = _asked(model, use, FORM_FIX_INSTRUCTIONS,
+                        {'asked': {'instructions': instructions, 'context': context},
+                         'your_answers': list(tried), 'invalid': invalid}, schema)
 
 
 def valid_answer(use, answer, schema, problems):
@@ -74,10 +77,10 @@ def valid_answer(use, answer, schema, problems):
     ``schema`` or ``problems(answer)`` gives rows (what it names that does not exist or cannot be, rows as ``missing``
     makes them), the Episode's model is asked for the SAME command in a valid form, shown every answer it gave so far.
     Called by the task's ``action`` itself; the check judges the form only, never what was chosen."""
-    model, sent, tried = episode_model(), _provider_form(schema), []
+    model, tried = episode_model(), []
     while True:
         invalid = form_problems(answer, schema) or problems(answer)
         if not invalid:
             return answer
         tried.append(answer)
-        answer = model.ask(use, FIX_INSTRUCTIONS, {'your_answers': list(tried), 'invalid': invalid}, sent)
+        answer = _asked(model, use, FIX_INSTRUCTIONS, {'your_answers': list(tried), 'invalid': invalid}, schema)

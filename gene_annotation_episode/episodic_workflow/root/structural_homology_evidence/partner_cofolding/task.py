@@ -68,8 +68,18 @@ def _trend(summary, ctx, ligands):
     return learned(ctx.services['estimate_table'], APPLICATION, {'ligands': ligands}, _size(summary))
 
 
+STEPS_OF_STATE = {'ready': ('estimate',), 'estimated': ('estimate', 'launch'), 'launched': ('monitor',),
+                  'finished': ('extract',), 'extracted': ('estimate',), 'failed': ('fix',)}
+
+
 def _schema(summary):
-    return output_schema(APPLICATION, summary['state'], [])
+    """The answer schema with only the steps the state allows: a running job offers only monitor, a finished one only
+    extract, a failed one only fix."""
+    schema = output_schema(APPLICATION, summary['state'], [])
+    allowed = STEPS_OF_STATE[summary['state']]
+    schema['properties']['action']['anyOf'] = [option for option in schema['properties']['action']['anyOf']
+                                               if option['properties']['name']['enum'][0] in allowed]
+    return schema
 
 
 def decide(summary, ctx):

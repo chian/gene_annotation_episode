@@ -217,7 +217,6 @@ def _schema(catalog):
                          'tool': {'type': 'string', 'const': item['name']}, 'arguments': item['input_schema']})
                 for item in catalog]
     branches.append(_branch({'kind': {'type': 'string', 'const': 'reason'}, 'commit': OPEN_RECORD}))
-    branches[-1]['properties']['evidence_processing'] = {'type': 'object', 'properties': {'kind': {'type': 'string'}}}
     branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
     for name, library in (('knowledge_lookup', knowledge_catalog), ('launch_instruction_lookup', launch_catalog)):
         branches.append(_branch({'kind': {'type': 'string', 'const': 'tool'},

@@ -1,7 +1,6 @@
-"""Continuation: the completion controller over the leaf's credit (half the share of the commission's windows read plus
-half the share of the asked fields the held records newly state, ``credit.credit``), target 1.0; it stops the Episode when
-the forecast of the credit still to come is at or below its cost. Each new window earns its share of the coverage, so the
-Episode reads on while windows remain. Not the forecast controller: see chunk/yield_estimator.py. The owner's one more stopping condition: when no item remains on the leaf's input
+"""Continuation: the completion controller over the leaf's credit (the share of the asked fields the held records newly state, ``credit.credit``; reading a window
+earns nothing by itself), target 1.0; it stops the Episode when the forecast of the credit still to come is at or below
+its cost. Not the forecast controller: see chunk/yield_estimator.py. The owner's one more stopping condition: when no item remains on the leaf's input
 list, stop. The list is the commissioned windows (``read_from_parent``'s ``windows``), each extraction consumes one, so
 the Episode stops at the latest after the extraction of the last window (``ListBoundCompletionYieldController``: the
 completion controller, unchanged, plus that condition)."""

@@ -7,6 +7,16 @@ Credit is not bounded here. It may pass the commissioned target when the operati
 handoff (the completion controller then raises)."""
 
 
+from method_loop import UNBOUNDED
+
+
+def ceiling(summary, records, action_type, arguments, ctx):
+    """The capabilities and the lookups earn nothing; an operation or a wait can acquire any number of records."""
+    if action_type in ('api_operation', 'wait_for_service_job'):
+        return UNBOUNDED
+    return 0.0
+
+
 def credit(summary, records):
     units = summary['credit_units']
     if units is None:

@@ -21,12 +21,14 @@ are ``handoff_ref`` (the held handoff row of the job), ``requested_fields``, ``i
 ``return_fields``."""
 from episode_runtime import ChildMessage
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
+    decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.construction_records import (
     REVISION_ORIGIN_VERSION, SELECTION_VERSION)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import obj
 
-from ..task import _TEXT, _THOUGHT_REF, _TOOL_SELECTOR, CHILD_PURPOSE, OFFERED_CHILDREN, _ref_schema
+from ..task import _TEXT, _THOUGHT_REF, _TOOL_SELECTOR, CHILD_PURPOSE, OFFERED_CHILDREN, TRANSPORT, _ref_schema
 
 OWN = 'evolutionary_history_evidence'
 # What a head asks of a child of its own kind: the records its interpretations committed.
@@ -85,8 +87,10 @@ def _context(slot, summary):
 def _commission(slot, summary):
     """The sender's model fills the commission form of the child; an answer that does not fit the form gets the
     validity fix."""
-    return filled_form(USE, CHILD_PURPOSE[slot], _context(slot, summary), commission_schema(slot, summary),
+    schema = commission_schema(slot, summary)
+    form = filled_form(USE, CHILD_PURPOSE[slot], _context(slot, summary), strict_output_schema(schema, **TRANSPORT),
                        lambda answer: [])
+    return decode_strict_output(form, schema, **TRANSPORT)
 
 
 def _unique(refs):

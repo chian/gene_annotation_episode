@@ -17,18 +17,18 @@ def ceiling(summary, records, action_type, arguments, ctx):
 
     The credit (``structure_search_child.bounded_credit``) is four terms, each earned once and only for what is new in this commission:
     an estimate held (information_unit), the job launched (handoff_unit), the job known ended (information_unit) and the graded result
-    held (graded_unit; only when ``until`` is ``extracted``). A unit can add at most the terms it can still newly earn; each action's
-    check refuses it outside one state, and a refused action has ceiling 0.
+    held (graded_unit; only when ``until`` is ``extracted``). A unit can add at most the terms it can still newly earn; each action is
+    offered only in the states that allow it, and an action that can earn nothing has ceiling 0.
 
     * ``estimate``: the estimate term, once: information_unit, unless the commission resumes a job (nothing of it is new), an estimate
-      was already completed (the term is held for good), or a job is launched, finished or failed (refused).
-    * ``launch``: the handoff term, once: handoff_unit, only in state ``estimated`` (the gate: an estimate held, no job running,
+      was already completed (the term is held for good), or a job is launched, finished or failed.
+    * ``launch``: the handoff term, once: handoff_unit, only in state ``estimated`` (an estimate held, no job running,
       finished or extracted, no failure waiting), not resumed, and not when a launch already completed.
-    * ``monitor``: the ended term: information_unit, only when ``until`` is ``extracted``, the state is ``launched`` (the only state the
-      check accepts), the job was not already known ended and no status already showed it ended.
+    * ``monitor``: the ended term: information_unit, only when ``until`` is ``extracted``, the state is ``launched`` (the only state it
+      is offered in), the job was not already known ended and no status already showed it ended.
     * ``extract``: only in state ``finished`` with ``until`` ``extracted``: graded_unit unless a graded source of the provider is
       already held, plus information_unit for the ended term only when it could still be unearned (not known ended and no own status
-      row showing the end; the extract's check requires a finished status, so this is normally 0).
+      row showing the end; extract is offered only with a finished status, so this is normally 0).
     * ``fix``: 0. It records the model's choice and creates no record the credit reads.
     """
     if action_type not in ('estimate', 'launch', 'monitor', 'extract', 'fix'):

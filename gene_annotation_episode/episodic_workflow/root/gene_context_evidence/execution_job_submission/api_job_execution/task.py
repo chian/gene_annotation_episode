@@ -146,15 +146,16 @@ def selected_execution_task(summary, resource):
 
 # -- instructions, offered actions, the output schema ---------------------------------------------------------------
 
-def wait_permitted(summary):
-    """Old ``permitted_common_actions``: ``tool`` always; ``wait`` only for ``api_service_assignment``."""
-    return summary['version'] == WAIT_VERSION
+def job_running(summary):
+    """A service job that continues remotely has been handed off and is not yet complete."""
+    return summary['version'] == WAIT_VERSION and bool(summary['handoff_refs']) and not summary['completed']
 
 
 def offered_actions(summary, settings):
+    """Once the service job is running only the wait is offered; before that, the operations and the lookups."""
+    if job_running(summary):
+        return ['wait']
     names = ['service_operation', 'capabilities']
-    if wait_permitted(summary):
-        names.append('wait')
     if 'launch_instructions_directory' in settings:
         names.append('launch_instructions')
     if 'tool_knowledge_directory' in settings:
@@ -167,10 +168,10 @@ def instructions(summary, settings):
     their text. The text of the old decision exchange, of pending child delivery and of the in-process child wait
     describes actions that no longer exist and is not carried."""
     offered = offered_actions(summary, settings)
-    text = GOAL_TEXT.format(service=summary['service']) + ACTION_TEXT
-    text += '; tool=wait with the condition, only when a wait is offered.' if 'wait' in offered else '.'
+    text = GOAL_TEXT.format(service=summary['service'])
     if 'wait' in offered:
-        text += WAIT_TEXT
+        return text + '\nEach answer selects tool=wait with the condition.' + WAIT_TEXT
+    text += ACTION_TEXT + '.'
     if 'tool_knowledge' in offered:
         text += KNOWLEDGE_INSTRUCTIONS
     if 'launch_instructions' in offered:
@@ -189,12 +190,12 @@ def _branch(tool, arguments):
 
 
 def output_schema(summary, settings, catalog):
+    if job_running(summary):
+        return _closed({'selection': _branch('wait', _closed({'condition': OPEN_RECORD}))})
     branches = [_branch('service_operation', _closed({'operation': {'type': 'string', 'const': name},
                                                       'arguments': copy.deepcopy(contract['input_schema'])}))
                 for name, contract in sorted(catalog.items())]
     branches.append(_branch('capabilities', _closed({})))
-    if wait_permitted(summary):
-        branches.append(_branch('wait', _closed({'condition': OPEN_RECORD})))
     if 'launch_instructions_directory' in settings:
         branches.append(_branch('launch_instructions', _closed({
             'operation': {'type': 'string', 'enum': [item['name'] for item in launch_catalog()]},
@@ -374,7 +375,8 @@ def decide(summary, ctx):
     resource = resource_information(settings, summary['resource_id'], entries)
     state = {'assigned_job': summary['message'], 'scientific_question': summary['scientific_question'],
              'scope': summary['scope'], 'execution_assignment': assignment_of(summary),
-             'execution_resource': resource, 'tools': catalog, 'selected_launch_instructions': None,
+             'execution_resource': resource, 'tools': {} if job_running(summary) else catalog,
+             'selected_launch_instructions': None,
              'selected_execution_task': selected_execution_task(summary, resource),
              'current_credit': summary['credit']}
     if 'launch_instructions_directory' in settings:
@@ -388,9 +390,9 @@ def decide(summary, ctx):
                'api_decision_context': job_read(ctx, 'api_decision_context', summary['resource_id'],
                                                 assignment_of(summary)),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    if 'launch_instructions_directory' in settings:
+    if 'launch_instructions' in offered_actions(summary, settings):
         context['launch_instruction_library'] = LaunchInstructions(settings['launch_instructions_directory']).context()
-    if 'tool_knowledge_directory' in settings:
+    if 'tool_knowledge' in offered_actions(summary, settings):
         context['tool_knowledge'] = ToolKnowledge(settings['tool_knowledge_directory']).context()
     return ModelRequest('REASONING', text, context,
                         generation_schema(output_schema(summary, settings, catalog)))

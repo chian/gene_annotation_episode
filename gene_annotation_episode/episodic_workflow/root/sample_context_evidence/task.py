@@ -306,9 +306,7 @@ def instructions(process, knowledge):
         text = GOAL
     else:
         text = replace_span(INSTRUCTIONS, HISTORY_START, HISTORY_END, HISTORY_GUIDANCE) + '\n' + EVIDENCE_AXIS_INSTRUCTIONS
-    text += '\n' + REASONING_COMMIT_REQUIREMENT.replace(
-        ' Where the supplied action schema explicitly permits evidence_processing.kind=no_applicable_evidence, its '
-        'source-grounded declaration is the existing exception.', '')
+    text += '\n' + REASONING_COMMIT_REQUIREMENT
     if knowledge is not None:
         text += KNOWLEDGE_INSTRUCTIONS
     return text + LITERATURE_GUIDANCE + RETURN_GUIDANCE

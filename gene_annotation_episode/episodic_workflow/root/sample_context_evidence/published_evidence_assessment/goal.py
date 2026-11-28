@@ -14,10 +14,11 @@ ROLE_INSTRUCTION = (
     "temperature, pH, oxygen, growth conditions), availability (the relevant substrates and cofactors) and "
     "localization (whether the protein and the required molecules can occur in compatible cellular locations). The "
     "supplied organism, strain and sample context is a job operand, not evidence; the question context records name "
-    "it. You do not search for papers, fetch them or read them. Commission the search strategy investigation with "
-    "its objective; it proposes the searches, a search level runs each one and picks a paper, a page level examines "
-    "that paper, and what is found in it is graded automatically where it is found. Choose the next objective from "
-    "what the strategy returned (its credit and the features of its findings). The configured controller alone "
+    "it. You do not search for papers, fetch them or read them. Commission the search strategy investigation; its "
+    "objective is written for you from what it returned before; it proposes the searches, a search level runs each "
+    "one and picks a paper, a page level examines that paper, and what is found in it is graded automatically "
+    "where it is found. Decide when to commission it from what the strategy returned (its credit and the features "
+    "of its findings). The configured controller alone "
     "decides when this episode stops.")
 GOAL = ROLE_INSTRUCTION
 UNIT = ('one model-selected read of the records this episode holds, or one child commission (the strategy '

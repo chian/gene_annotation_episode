@@ -513,6 +513,7 @@ def prompt_sections(summary, names):
         sections.append(('Selected tool: ' + tool['name'] + ' (' + tool['resources'] + ')',
                          {'description': tool['description'], 'instructions': tool['instructions']}))
     sections.append(('Permitted child roles', [name for name in names if name in CHILD_SLOTS]))
+    sections.append(('Callable selection operands for process_revise (copy exact values)', summary['selection']))
     return [{'title': title, 'content': content} for title, content in sections]
 
 
@@ -578,7 +579,8 @@ def action(response, summary, records, ctx):
         invalid = [{**row, 'at': ['arguments_json', *row['at']]}
                    for row in form_problems(arguments, argument_schema(answer['selection'], jobs))]
         if not invalid:
-            named = {'results': (('handoff_ref',),), 'hpc': (('commission_source_ref',),)}
+            named = {'results': (('handoff_ref',),), 'hpc': (('commission_source_ref',),),
+                     'write_interpretation': (('source_refs',),)}
             for path in named.get(answer['selection'], ()):
                 value = arguments
                 for key in path:

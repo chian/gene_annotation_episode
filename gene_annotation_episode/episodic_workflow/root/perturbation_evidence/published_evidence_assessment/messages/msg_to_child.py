@@ -15,10 +15,8 @@ annotation, the scope and every record this episode names for the child: the que
 annotation. No prior search and no source is passed: a strategy writes its searches itself, and a paper reaches the
 chain only through a search. The answer the parent counts is the dispositions of the leads."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange import validity_fix
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import REF, obj
 
 LEADS = 'literature_source_lead_dispositions'
@@ -36,16 +34,10 @@ def filled_form(summary):
     context = {'literature_assignment': summary['literature_assignment'],
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'held_record_refs': summary['held_record_refs']}
-    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, SCHEMA)
-    while True:
-        invalid = form_problems(answer, SCHEMA) or [
-            missing(['question_context_refs', str(index)], reference, summary['held_record_refs'])
-            for index, reference in enumerate(answer['question_context_refs'])
-            if reference not in summary['held_record_refs']]
-        if not invalid:
-            return answer
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, SCHEMA)
+    return validity_fix.filled_form('message_to_child', INSTRUCTIONS, context, SCHEMA, lambda answer: [
+        validity_fix.missing(['question_context_refs', str(index)], reference, summary['held_record_refs'])
+        for index, reference in enumerate(answer['question_context_refs'])
+        if reference not in summary['held_record_refs']])
 
 
 def strategy(arguments, summary):

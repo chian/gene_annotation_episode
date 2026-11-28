@@ -28,8 +28,8 @@ kind of the resource (``hpc``: the resource of this episode is a ``pbs_ssh`` res
 results child declares no ``known_result_refs``, so none is sent. The old report-contract declaration, the receipt
 inheritance (``assemble_request``) and the comparison of the launch with the plan's ledger rows
 (``authenticate_launch``: one reservation per plan, none after the plan is closed) are old-runner machinery or moved:
-``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the system's unit journal
-is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a wrong commission fails."""
+``task.py`` ``offered`` offers a launch only for a plan that is open and not launched before, and the system's unit
+journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a wrong commission fails."""
 from episode_runtime import ChildMessage
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
@@ -53,7 +53,9 @@ MONITOR_FORM = obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
                                                          'items': {'type': 'string',
                                                                    'enum': sorted(RECORD_SCHEMAS)}}})
-RESULTS_FORM = obj({'selector': {'type': 'object'}})
+RESULTS_FORM = obj({'paths': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': _TEXT},
+                    'offset': {'type': 'integer', 'minimum': 0},
+                    'limit': {'type': ['integer', 'null'], 'minimum': 1}})
 MONITOR_INSTRUCTIONS = (
     'Fill the commission form of the monitor child for the execution target given: the exposed fields it may observe, '
     'the progress observations you already hold of that same target, and the record types whose committed records it '
@@ -135,7 +137,9 @@ def msg_to_child(slot, arguments, summary):
                                       for plan in summary['ledger_view']['plans']]}, RESULTS_FORM,
                            lambda answer: [])
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [arguments['handoff_ref']],
-                      'selector': form['selector'], 'resource_kind': RESULTS_RESOURCE_KIND,
+                      'selector': {'paths': form['paths'], 'offset': form['offset'],
+                                   **({} if form['limit'] is None else {'limit': form['limit']})},
+                      'resource_kind': RESULTS_RESOURCE_KIND,
                       'acquired_record_unit': arguments['acquired_record_unit']}
         return ChildMessage(objective='Acquire the requested results of the handed-off execution',
                             message={'initial_report': INITIAL_REPORT}, assignment=assignment,

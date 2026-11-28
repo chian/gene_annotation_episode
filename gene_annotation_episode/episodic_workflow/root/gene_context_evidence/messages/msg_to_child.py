@@ -24,10 +24,12 @@ assignment text: the canonical record, never a model copy of it), and inherits t
 of the return are selected in addition to what the model selected: for the recursive head ``committed_record_refs``.
 The old condition ``annotation_task_required``
 holds here always: the proposed annotation of the commission is required (``read_from_parent``)."""
+import json
+
 from episode_runtime import ChildMessage
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    filled_form, missing)
+    filled_form, form_problems, missing)
 
 SLOTS = ('gene_context_evidence', 'execution_job_submission',
          'execution_progress_assessment', 'execution_result_acquisition', 'hpc_work_planning',
@@ -86,17 +88,18 @@ CHILD_ASSIGNMENTS = {
 }
 CHILD_INSTRUCTION = (
     'A child operation takes {"objective": <what the child should do, as text>, "purpose": <what you use its return '
-    'for>, "assignment": <the typed assignment of that child, below>, "select": [<the optional fact sources you want '
-    'returned>]}. Name every record a child will read in its assignment: a passed record does not bring the records '
+    'for>, "assignment_json": <the typed assignment of that child, below, as one JSON object in text>, "select": '
+    '[<the optional fact sources you want returned>]}. Name every record a child will read in its assignment: a passed record does not bring the records '
     'it names.')
 MONITOR_INSTRUCTION = (
     'execution_progress_assessment takes its own operands, given with it: {"requested_fields": [<what the monitor '
     'may observe: execution_status, result_available, measurements, log_windows>], "select": [<the measurements you '
     'want returned: job_returncode, job_duration_seconds, job_elapsed_seconds, stdout_bytes, stderr_bytes, '
     'log_window_refs, event_receipt_refs>]}; the job is the one the decision named.')
-CHILD_FORM = {'type': 'object', 'required': ['objective', 'purpose', 'assignment', 'select'],
+CHILD_FORM = {'type': 'object', 'additionalProperties': False,
+              'required': ['objective', 'purpose', 'assignment_json', 'select'],
               'properties': {'objective': {'type': 'string', 'minLength': 1},
-                             'purpose': {'type': 'string', 'minLength': 1}, 'assignment': {'type': 'object'},
+                             'purpose': {'type': 'string', 'minLength': 1}, 'assignment_json': {'type': 'string'},
                              'select': {'type': 'array', 'items': {'type': 'string'}}}}
 MONITOR_FORM = {'type': 'object', 'additionalProperties': False, 'required': ['requested_fields', 'select'],
                 'properties': {'requested_fields': {'type': 'array', 'uniqueItems': True, 'minItems': 1,
@@ -109,10 +112,16 @@ def filled(instructions, context, schema, held=(), slot=None):
     """The model's answer in ``schema``, asked again with the validity fix while it does not fit the schema or names a
     record this episode does not hold."""
     def problems(answer):
-        rows = []
-        for field in REFERENCE_FIELDS.get(slot, ()):
-            if field in answer['assignment']:
-                value = answer['assignment'][field]
+        if 'assignment_json' not in answer:
+            return []
+        try:
+            assignment = json.loads(answer['assignment_json'])
+        except json.JSONDecodeError:
+            return [{'at': ['assignment_json'], 'rule': 'answer_does_not_parse'}]
+        rows = form_problems(assignment, {'type': 'object'})
+        for field in REFERENCE_FIELDS.get(slot, ()) if not rows else ():
+            if field in assignment:
+                value = assignment[field]
                 rows += [missing(['assignment', field], reference, held)
                          for reference in (value if isinstance(value, list) else [value])
                          if type(reference) is not str or reference not in held]
@@ -158,7 +167,7 @@ def msg_to_child(slot, arguments, summary):
                                       'revisions': summary['revisions'], 'own_outcomes': summary['own_outcomes'],
                                       'child_reports': summary['child_reports']},
                   CHILD_FORM, summary['held_record_refs'], slot)
-    assignment = {**form['assignment'], **arguments['child_values']}
+    assignment = {**json.loads(form['assignment_json']), **arguments['child_values']}
     if slot == 'gene_context_evidence' and assignment.get('selection') == 'own':
         # "or your own" (CHILD_ASSIGNMENTS): the parent's own canonical selection, not a model copy of it.
         assignment['selection'] = summary['assignment']['selection']

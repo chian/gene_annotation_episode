@@ -65,7 +65,7 @@ INSTRUCTIONS = (
     'You do not write a request. You answer with one action as JSON; code runs the job from it as you give it.\n'
     '- estimate: before anything is launched, the program and database you will search, and the seconds the search is '
     'expected to take (expected_seconds) and their basis, both exactly as learned_durations gives them for that '
-    'program:database in ledger_estimate: the estimate comes from the ledger. With measured searches of that kind '
+    'program:database: the estimate comes from what the estimate table has learned. With measured searches of that kind '
     '(measured is how many, typical_seconds their median, latest_seconds the newest first, duration_curve, when present, '
     'the curve of seconds against the length of the searched sequence they make, with its seconds for this sequence) the '
     'basis is duration_curve_of_earlier_jobs and the seconds are duration_curve.seconds when the curve is present, else '

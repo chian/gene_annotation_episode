@@ -21,8 +21,8 @@ request the job service refuses (the job has not ended: ``results_not_available`
 leave: ``result_not_in_catalog``; the transport is down) is the ``failed`` outcome the service returns: it is an
 outcome of the unit and earns what the summary earns, nothing.
 
-The task always offers a unit and never ends the Episode; the yield controller stops it. This episode does not wait
-for a job: a status request stays available when nothing else is.
+The task always offers a unit and never ends the Episode; the yield controller stops it. A status request stays
+available when nothing else is; the fetch is offered once the last observed state of the job is an ended one.
 
 Settings (``ctx.settings``): ``log_window_bytes`` (the bound of the first window ``execution_results_collect``
 retains of each requested path) and the yield profiles (``yield_estimator.py``)."""
@@ -46,6 +46,7 @@ SERVICES = ('job_access',)
 RESULT_PROVIDER = 'episode.execution_result'
 RESULT_VERSION = 'execution_result_information'
 FILE_LIMIT_BYTES = 1024 * 1024
+ENDED_STATES = ('finished', 'failed', 'cancelled')
 
 STATUS = {'name': 'execution_results_status',
           'description': 'Ask the job service once for the state of the handed-off job (queued, running, finished, '
@@ -55,8 +56,7 @@ STATUS = {'name': 'execution_results_status',
 COLLECT = {'name': 'execution_results_collect',
            'description': 'Fetch the requested result files of the job through the job service. Each fetched file '
                           'is kept whole, the job is closed, and the first window of each requested path (at most '
-                          'first_window_bytes) is retained. The job service refuses while the job has not ended '
-                          '(failure code results_not_available).',
+                          'first_window_bytes) is retained.',
            'input_schema': obj({})}
 
 
@@ -129,16 +129,14 @@ TOOLS = {'execution_results_status': execution_results_status,
 RESULT_INSTRUCTIONS = (
     '\n\nThe context shows the job (its last observed state and whether its results were fetched), the requested '
     'paths with their byte intervals, and the outcome of every operation so far. The job service fetches the result '
-    'files of a job only once the job has ended: before that it refuses with the failure code '
-    'results_not_available, nothing is acquired and the job stays open for a later acquisition. This episode does '
-    'not wait for a job. A fetched file is the file of the job\'s directory as it stood at the fetch, kept whole '
+    'files of a job only once the job has ended: the fetch is offered only when the last observed state of the job '
+    'is finished, failed or cancelled, and a status request is how the state is observed again. A fetched file is the file of the job\'s directory as it stood at the fetch, kept whole '
     'with its digest; a window is a part of that one fetched file. The state of the job does not establish that '
     'the bytes are the output of that attempt.'
     '\n\nCredit. The credit is the credit unit times the fraction of the requested bytes that the retained windows '
     'cover, each byte position counted once, averaged over the requested paths. Bytes an earlier acquisition of '
-    'this job already retained, a status request, a refused fetch and a window of bytes already retained earn '
-    'nothing. When the results are not available, or when every requested byte is retained, select '
-    'execution_results_status.')
+    'this job already retained, a status request and a window of bytes already retained earn nothing. When the '
+    'job has not ended, or when every requested byte is retained, select execution_results_status.')
 ANSWER_INSTRUCTION = (
     '\n\nAnswer with one selection: kind "tool", the name of one of these operations in tool and its operands in '
     'arguments (an empty object for an operation without operands). You select the operation; code carries it out. '
@@ -146,10 +144,10 @@ ANSWER_INSTRUCTION = (
 
 
 def _catalog(summary):
-    """The operations offered now: a status request always, the fetch while the job is not closed, and a further
-    window once files are fetched."""
+    """The operations offered now: a status request always, the fetch while the job is not closed and its last
+    observed state is an ended one, and a further window once files are fetched."""
     catalog = [STATUS]
-    if not summary['job']['closed']:
+    if not summary['job']['closed'] and summary['job']['last_observed_state'] in ENDED_STATES:
         catalog.append(COLLECT)
     if summary['fetched_files']:
         catalog.append({'name': 'execution_results_read',

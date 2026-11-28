@@ -93,16 +93,15 @@ def _searched(arguments):
 def extracted_searches(summary):
     """The (searched sequence, program, database) of the searches whose result this episode holds."""
     return [(search['query_ref'], search['program'], search['database']) for search in summary['searches']
-            if search['closed']]
+            if search['graded']]
 
 
 def open_searches(summary):
     """The searches that can still be sent, as (searched sequence, program, database): every held sequence, with every
     program that takes its letters and every database of this head that holds what that program searches, that has not
-    been sent yet (no commission of it and no search of it held). Which program takes which letters is the search
-    library's own table."""
-    sent = {_searched(row['arguments']) for row in summary['units'] if row['kind'] == 'child'}
-    sent |= {(search['query_ref'], search['program'], search['database']) for search in summary['searches']}
+    been sent yet (no search of it held; a commission that failed holds none). Which program takes which letters is the
+    search library's own table."""
+    sent = {(search['query_ref'], search['program'], search['database']) for search in summary['searches']}
     return [(ref, program, database)
             for ref, letters in summary['held_sequences'].items() if letters in bvbrc.MOLECULE_UNITS
             for program in PROGRAMS if PROGRAM_UNITS[program][0] == bvbrc.MOLECULE_UNITS[letters]
@@ -118,8 +117,8 @@ CEILINGS = {SEARCH: 'feature_calling_ceiling', PRODIGAL: 'feature_calling_ceilin
 
 def open_gene_findings(summary):
     """The Prodigal runs that can still be made, as (searched sequence, genetic code): every held sequence of its
-    letters with every code the mode of its length can take (``task.offered_codes``), that is neither held nor
-    failed."""
+    letters with every code the mode of its length can take (``task.offered_codes``), that is not held (a run that
+    failed holds none and can earn)."""
     made = gene_findings_made(summary)
     return [(ref, code) for ref, letters in summary['held_sequences'].items() if letters in PRODIGAL_LETTERS
             for code in offered_codes(summary, ref) if (ref, code) not in made]
@@ -127,7 +126,8 @@ def open_gene_findings(summary):
 
 def open_rna_scans(summary, ctx):
     """The cmscan runs that can still be made, as (searched sequence, database): every held sequence of its letters
-    with every covariance database of the run's settings, that is neither held nor failed."""
+    with every covariance database of the run's settings, that is not held (a run that failed holds none and can
+    earn)."""
     made = rna_scans_made(summary)
     return [(ref, database) for ref, letters in summary['held_sequences'].items() if letters in CMSCAN_LETTERS
             for database in ctx.settings.get('covariance_databases', {}) if (ref, database) not in made]

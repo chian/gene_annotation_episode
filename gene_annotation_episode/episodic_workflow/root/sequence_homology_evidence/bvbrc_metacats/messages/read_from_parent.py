@@ -4,7 +4,7 @@ only place the assignment is read. A wrong commission raises and the run fails; 
 ``query_refs``: exactly one protein subject record of the parent's scope (the target), ``input_refs``: every record the
 child reads, passed in custody (the target's sequence, the alignment's source with its sheet and alignment artifact and the
 data-product rows). ``alignment_refs``: exactly one record, the held data-product row of kind ``multiple_sequence_alignment``
-(the requirement: the child's checks refuse a record that is not one); ``resource_id``: the bound
+(the requirement: a record that is not one is a wrong commission and the run fails); ``resource_id``: the bound
 BV-BRC resource; ``until`` and the three credit units and, on a resuming commission, the handoff, status and closure records
 passed back with ``known_ended`` (the shared ``bvbrc_job_child.read_common``). The groups are not a field: code builds them; the p-value is not a field: it is one fixed value (``P_VALUE``)."""
 from method_loop import ChoiceField, Field, RecordForm

@@ -57,7 +57,7 @@ READING = ('You are shown one {text} of one source, cut into segments, each with
            'segments and their contextual meaning; you give no quotation. Every anchor lies in the {text}.\n'
            'You answer once for this {text} with one extract action: the typed commit of what the {text} reports. Its '
            'grading is not part of your answer. Do not manufacture target support.')
-COMMIT_REQUIREMENT = 'A common scientific reason action needs at least one proposed commit row. A request with every commit section empty is rejected before acquisition and creates no completed-action observation. A return-form update alone does not make that request executable. Keep current report references when the interpretation is unchanged; existing saved results require no empty reasoning action.'
+COMMIT_REQUIREMENT = 'A common scientific reason action needs at least one proposed commit row. A return-form update alone does not make that request executable. Keep current report references when the interpretation is unchanged; existing saved results require no empty reasoning action.'
 LEAD_GUIDANCE = ('\nThe verified_source_leads commission: the extract action also carries source_lead, the inspected '
                  'source, its anchored reference subject, whether it is a useful lead for the original question and the '
                  'exact witnessed byte interval. A title alone verifies nothing.')

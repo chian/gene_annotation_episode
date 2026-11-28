@@ -31,7 +31,7 @@ workspace of the plan's manifest, the kind of the resource and the acquired-reco
 ``execution_result_refs`` and ``execution_completed`` are required: nothing is selected. The old report-contract
 declaration, the receipt inheritance and the comparison of the launch with the plan's ledger rows
 (``authenticate_launch``: one reservation per plan, none after the plan is closed) are old-runner machinery or moved:
-``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the system's unit journal
+``task.py`` ``decide`` offers a launch only for a plan that is open and not yet launched, and the system's unit journal
 is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a wrong commission fails."""
 from episode_runtime import ChildMessage
 
@@ -59,12 +59,15 @@ MONITOR_FORM = obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
 MONITOR_INSTRUCTIONS = (
     'Commission the monitor child to report the state of one execution target (a handoff handle). This parent '
     'requests information; it never polls here. Fill the commission form for the target in `target_handle`.')
-RESULTS_FORM = obj({'selector': {'type': 'object'}, 'initial_result_refs': {'type': 'array', 'items': _TEXT},
+RESULTS_FORM = obj({'paths': {'type': 'array', 'uniqueItems': True, 'items': _TEXT},
+                    'path': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0},
+                    'limit': {'type': 'integer', 'minimum': 0}, 'initial_result_refs': {'type': 'array', 'items': _TEXT},
                     'initial_result_artifact_refs': {'type': 'array', 'items': _TEXT}})
 RESULTS_INSTRUCTIONS = (
     'Commission the result-acquisition child for actual investigation of result files of the handoff attached to a '
     'frozen plan; known parsing is done directly with hpc_results. Fill the commission form for the plan in '
-    '`plan`.')
+    '`plan`: the requested result files are `paths` (whole files) and/or one `path` with its `offset` and `limit` '
+    '(a limit of 0 reads to the end of the file); leave `paths` empty or `path` empty when unused.')
 
 
 def filled(instructions, context, schema):
@@ -159,8 +162,16 @@ def msg_to_child(slot, arguments, summary):
                                 'workspace': plan['manifest']['workspace'], 'units': plan['manifest']['units']},
                        'hpc_result_refs': summary['result_refs'], 'acquisitions': summary['acquisitions']},
                       RESULTS_FORM)
+        selector = {}
+        if form['paths']:
+            selector['paths'] = list(form['paths'])
+        if form['path']:
+            selector['path'] = form['path']
+            selector['offset'] = form['offset']
+            if form['limit']:
+                selector['limit'] = form['limit']
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [plan['handoff_ref']],
-                      'selector': form['selector'], 'resource_kind': 'hpc',
+                      'selector': selector, 'resource_kind': 'hpc',
                       'workspace': plan['manifest']['workspace'],
                       'acquired_record_unit': arguments['acquired_record_unit']}
         for name in ('initial_result_refs', 'initial_result_artifact_refs'):

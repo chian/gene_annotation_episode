@@ -17,6 +17,7 @@ recorded inventory by resource id), ``coordinator_workspace``, ``launch_instruct
 ``tool_knowledge_directory``."""
 import inspect
 import json
+from pathlib import PurePosixPath
 
 from episode_runtime import ModelRequest, ToolCall
 
@@ -228,6 +229,13 @@ def action(response, summary, records, ctx):
             if arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
                 invalid.append({'at': ['arguments_json', 'target'], 'rule': 'coordinator_not_available',
                                 'choose_from': ['resource']})
+            else:
+                workspace = (ctx.settings['coordinator_workspace'] if arguments.get('target') == 'coordinator'
+                             else _resource_configuration(ctx.settings, summary['assignment'])['workspace'])
+                path = PurePosixPath(arguments['workdir'])
+                if not path.is_absolute() or '..' in path.parts or not path.is_relative_to(workspace):
+                    invalid.append({'at': ['arguments_json', 'workdir'], 'rule': 'workdir_outside_workspace',
+                                    'choose_from': [workspace]})
         return invalid
 
     response = valid_answer('decide', response, _output_schema(), problems)

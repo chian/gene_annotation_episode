@@ -2,10 +2,9 @@
 ``task_decision.py``, ``task_instructions.py``, ``decision_inputs.py``, ``decision_state.py``,
 ``internal_summary.py``, ``execution_operations.py``, ``execution_state.py`` and ``waiting.py``).
 
-Each decision the model selects one of: ``service_operation`` (one operation of the API service's catalog),
-``capabilities`` (the caller-bound resource configuration), ``wait`` (only for a service job that continues
-remotely: always, for an AppService job), and, when the settings name the libraries,
-``launch_instructions`` and ``tool_knowledge`` lookups. This episode has no ``reason`` action (the old launch loop
+Before a job is running the model selects one of: ``service_operation`` (one operation of the API service's
+catalog), ``capabilities`` (the caller-bound resource configuration) and, when the settings name the libraries,
+``launch_instructions`` and ``tool_knowledge`` lookups. Once a handoff is recorded the only action is ``wait``. This episode has no ``reason`` action (the old launch loop
 without the reasoning path). The task offers a
 unit at every decision and never ends the Episode: the yield controller does. The old goal text replaced the default
 instructions (``replaces_default_instructions``); it is the instruction text here.
@@ -53,24 +52,23 @@ GOAL_TEXT = (
 ACTION_TEXT = (
     ' Each answer selects one action: action=service_operation with operation (a name of the catalog) and '
     'arguments_json (the operation arguments as JSON text); action=capabilities to read the caller-bound resource '
-    'configuration and recorded inventory (no discovery, no selection); action=wait with arguments_json naming the '
-    'service job and condition, only when a wait is offered.')
-WAIT_TEXT = (' A wait is offered because this assignment is a service job that continues remotely: use it to let '
-             'the job run; it does not establish the job state.')
+    'configuration and recorded inventory (no discovery, no selection).')
+WAIT_TEXT = (' A job is running remotely: the only action offered is action=wait with arguments_json naming the '
+             'service job and condition, to let the job run; it does not establish the job state.')
 LOOKUP_ACTIONS = {'launch_instructions': ('launch_instructions_directory', LAUNCH_INSTRUCTIONS, LaunchInstructions),
                   'tool_knowledge': ('tool_knowledge_directory', KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)}
 
 
 def wait_permitted(summary):
-    """Old ``permitted_common_actions``: ``tool`` and ``wait``; an AppService job always continues remotely."""
-    return True
+    """A wait is possible once a job is running: its handoff is recorded (an AppService job continues remotely)."""
+    return bool(summary['handoff_refs'])
 
 
 def offered_actions(summary, settings):
-    names = ['service_operation', 'capabilities']
     if wait_permitted(summary):
-        names.append('wait')
-    return names + [name for name, (key, _text, _library) in LOOKUP_ACTIONS.items() if key in settings]
+        return ['wait']
+    return ['service_operation', 'capabilities'] + [
+        name for name, (key, _text, _library) in LOOKUP_ACTIONS.items() if key in settings]
 
 
 def resource_capabilities(settings, resource_id, service):
@@ -90,9 +88,10 @@ def output_schema(actions):
 
 def instructions(summary, settings):
     """Old ``task_instructions.instructions`` for this role: the goal text replaces the default instructions."""
-    text = GOAL_TEXT.format(service=summary['service']) + ACTION_TEXT
+    text = GOAL_TEXT.format(service=summary['service'])
     if wait_permitted(summary):
-        text += WAIT_TEXT
+        return text + WAIT_TEXT
+    text += ACTION_TEXT
     for name, (key, library_text, _library) in LOOKUP_ACTIONS.items():
         if key in settings:
             text += library_text

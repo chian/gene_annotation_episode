@@ -225,8 +225,8 @@ CHILD_DESCRIPTIONS = {
         '(minutes on a local resource). What comes back: the state of the work (nothing_done, database_ready, matrix_ready, tried or '
         'clustered), the sequences and letters of the set, the pairs of the matrix, the number of tries, the committed clustering '
         '(inflation, contrast, cluster count, size of the target\'s cluster), the last failure code and the credit. The set, '
-        'database, matrix and clusters are kept as labelled data products. A set already commissioned is not '
-        'commissioned again.'),
+        'database, matrix and clusters are kept as labelled data products. A set already commissioned earns '
+        'nothing again.'),
     'bvbrc_metacats': (
         'Test the alignment you hold with MetaCATS through the BV-BRC application service (the MetaCATS application, protein, '
         'run on the owner\'s account). The alignment must be a labelled data product of kind multiple_sequence_alignment that '
@@ -241,7 +241,7 @@ CHILD_DESCRIPTIONS = {
         'measured by the regions of the target (windows of consecutive residues) in which this analysis confirms a site and no '
         'earlier analysis did: an analysis of another alignment that confirms sites in the same regions adds nothing. '
         'A second analysis of the same '
-        'alignment is not made. ' + CREDIT_TEXT +' Its commission has four fields, filled when the message to the child is made, not in your answer: query_ref (the alignment\'s target), '
+        'alignment earns nothing. ' + CREDIT_TEXT +' Its commission has four fields, filled when the message to the child is made, not in your answer: query_ref (the alignment\'s target), '
         'alignment_ref (a row_ref of metacats_options), resource_id (a bvbrc resource of '
         'bound_resources) and until. While a child runs, you do nothing '
         'else: your next decision comes after it returns. What until means: with until launched the child estimates the '
@@ -306,28 +306,32 @@ def bound_resources(ctx):
 
 
 def pairwise_options(summary, resources):
-    """The request of the ``pairwise_blast`` tool, as the model fills it out: each field from a fixed set (the held
-    sequence records, the programs, the bound resources). Not offered while fewer than two sequence records are held or no
+    """The request of the ``pairwise_blast`` tool, as the model fills it out: one option per program that can compare two
+    held sequence records (the query of a molecule it takes, the reference of one it searches against) on a local
+    resource, each field from a fixed set. Not offered while fewer than two sequence records are held or no local
     resource is bound."""
-    held = list(summary['held_sequences'])
-    if len(held) < 2 or not resources:
+    held, local = summary['held_sequences'], [name for name, kind in resources.items() if kind == 'local']
+    if len(held) < 2 or not local:
         return []
     return [obj({'kind': {'const': 'tool'}, 'tool': {'const': PAIRWISE_TOOL},
-                 'arguments': obj({'query_ref': {'enum': held}, 'reference_ref': {'enum': held},
-                                   'program': {'enum': list(PROGRAM_MOLECULES)},
-                                   'resource_id': {'enum': list(resources)}})})]
+                 'arguments': obj({'query_ref': {'enum': [ref for ref, molecule in held.items() if molecule in queries]},
+                                   'reference_ref': {'enum': [ref for ref, molecule in held.items() if molecule in references]},
+                                   'program': {'const': program}, 'resource_id': {'enum': local}})})
+            for program, (queries, references) in PROGRAM_MOLECULES.items()
+            if any(molecule in queries for molecule in held.values()) and any(molecule in references for molecule in held.values())]
 
 
 def profile_scan_options(summary, resources, databases):
     """The request of the ``hmmer_profile_scan`` tool, as the model fills it out: each field from a fixed set (the
-    held sequence records, the configured profile databases, the bound resources). Not offered while no profile database is
-    configured, no sequence record is held or no resource is bound."""
-    held = list(summary['held_sequences'])
-    if not databases or not held or not resources:
+    held protein sequence records, the configured profile databases, the local resources). Not offered while no profile
+    database is configured, no protein sequence record is held or no local resource is bound."""
+    proteins = [ref for ref, molecule in summary['held_sequences'].items() if molecule == 'protein']
+    local = [name for name, kind in resources.items() if kind == 'local']
+    if not databases or not proteins or not local:
         return []
     return [obj({'kind': {'const': 'tool'}, 'tool': {'const': PROFILE_TOOL},
-                 'arguments': obj({'query_ref': {'enum': held}, 'database': {'enum': list(databases)},
-                                   'resource_id': {'enum': list(resources)}})})]
+                 'arguments': obj({'query_ref': {'enum': proteins}, 'database': {'enum': list(databases)},
+                                   'resource_id': {'enum': local}})})]
 
 
 def bvbrc_searches_view(searches, now, msa=False):
@@ -338,7 +342,7 @@ def bvbrc_searches_view(searches, now, msa=False):
     for search in searches:
         keys = (('handoff_ref', 'resource_id', 'latest_state', 'outstanding', 'closed', 'estimated_seconds') if msa else
                 ('handoff_ref', 'query_ref', 'program', 'database', 'resource_id', 'latest_state', 'outstanding',
-                 'closed', 'estimated_seconds'))
+                 'graded', 'estimated_seconds'))
         row = {key: search[key] for key in keys}
         if msa:
             row['identity'] = search['identity']
@@ -406,8 +410,8 @@ def resume_commission(slot, job, summary):
     """The commission that resumes the parked ``job`` of ``slot``: the job's own commission again with ``until``
     ``extracted`` (it submits nothing): for
     ``bvbrc_blast`` the search's query, program, database and resource; for ``bvbrc_msa`` the job's identity (target,
-    search, candidates, sequences per candidate) and resource; for ``bvbrc_metacats`` the held alignment whose candidate
-    groups the job was given (``metacats_options``' ``groups_ref``), its target and the resource."""
+    search, candidates, sequences per candidate) and resource; for ``bvbrc_metacats`` the held
+    alignment the job was launched from (its identity's ``alignment_ref``), its target and the resource."""
     if slot == 'bvbrc_blast':
         return {'query_ref': job['query_ref'], 'program': job['program'], 'database': job['database'],
                 'resource_id': job['resource_id'], 'until': 'extracted'}
@@ -416,7 +420,7 @@ def resume_commission(slot, job, summary):
         return {'query_ref': identity['query_ref'], 'search_ref': identity['search_ref'],
                 'candidates': list(identity['candidates']), 'per_candidate': identity['per_candidate'],
                 'resource_id': job['resource_id'], 'until': 'extracted'}
-    (option,) = [item for item in summary['metacats_options'] if item['groups_ref'] == job['identity']['groups_ref']]
+    (option,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == job['identity']['alignment_ref']]
     return {'query_ref': option['query_ref'], 'alignment_ref': option['alignment_ref'], 'resource_id': job['resource_id'],
             'until': 'extracted'}
 
@@ -516,32 +520,13 @@ def action(response, summary, records, ctx):
     tools = selected_tools(ctx.settings, summary['selection'])
     resources = bound_resources(ctx)
     schema = selection_schema(summary, tools, resources, ctx.settings.get('profile_databases', {}))
-    held = summary['held_sequences']
 
     def problems(raw):
         try:
             decoded = decode_response(raw, schema)
         except ModelOutputError:
             return [{'at': [], 'rule': 'answer_does_not_parse'}]
-        invalid = form_problems(decoded, schema)
-        if not invalid:
-            chosen = decoded['selection']
-            given = chosen.get('arguments', {})
-            at = ['selection', 'arguments']
-            if chosen.get('tool') == PAIRWISE_TOOL:
-                queries, references = PROGRAM_MOLECULES[given['program']]
-                if held[given['query_ref']] not in queries or held[given['reference_ref']] not in references:
-                    invalid.append({'at': [*at, 'program'], 'rule': 'program_does_not_compare_these_molecules',
-                                    'choose_from': [name for name, (takes, against) in PROGRAM_MOLECULES.items()
-                                                    if held[given['query_ref']] in takes
-                                                    and held[given['reference_ref']] in against]})
-            if chosen.get('tool') in (PAIRWISE_TOOL, PROFILE_TOOL) and resources[given['resource_id']] != 'local':
-                invalid.append({'at': [*at, 'resource_id'], 'rule': 'resource_is_not_local',
-                                'choose_from': [name for name, kind in resources.items() if kind == 'local']})
-            if chosen.get('tool') == PROFILE_TOOL and held[given['query_ref']] != 'protein':
-                invalid.append({'at': [*at, 'query_ref'], 'rule': 'profile_scan_takes_a_protein_query',
-                                'choose_from': [ref for ref, molecule in held.items() if molecule == 'protein']})
-        return invalid
+        return form_problems(decoded, schema)
 
     response = valid_answer('decide', response, generation_schema(schema), problems)
     answer = decode_response(response, schema)

@@ -249,13 +249,18 @@ def _child_branch(slot):
     return _branch({'kind': {'type': 'string', 'const': 'child'}, 'slot': {'type': 'string', 'const': slot}})
 
 
-def _schema(slots):
+def _waitable(summary, ctx):
+    return bool(ctx.services[EVENTS].read('targets', summary['assignment']))
+
+
+def _schema(slots, waitable):
+    """A wait is offered only while the episode holds native event targets (a job it can wait on)."""
     branches = [_branch({'kind': {'type': 'string', 'const': 'tool'},
                          'tool': {'type': 'string', 'const': item['name']}, 'arguments': item['input_schema']})
                 for item in CATALOG]
     branches.append(_branch({'kind': {'type': 'string', 'const': 'reason'}, 'commit': OPEN_RECORD}))
-    branches[-1]['properties']['evidence_processing'] = {'type': 'object', 'properties': {'kind': {'type': 'string'}}}
-    branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
+    if waitable:
+        branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
     for name, library in (('knowledge_lookup', knowledge_catalog), ('launch_instruction_lookup', launch_catalog)):
         branches.append(_branch({'kind': {'type': 'string', 'const': 'tool'},
                                  'tool': {'type': 'string', 'const': name},
@@ -304,7 +309,7 @@ def _offered(summary, ctx):
 def decide(summary, ctx):
     capabilities, slots = _offered(summary, ctx)
     return ModelRequest('REASONING', _instructions(), _context(summary, ctx, capabilities, slots),
-                        generation_schema(_schema(slots)))
+                        generation_schema(_schema(slots, _waitable(summary, ctx))))
 
 
 def _named_refs(value):
@@ -328,7 +333,7 @@ def _named_refs(value):
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
     capabilities, slots = _offered(summary, ctx)
-    schema = _schema(slots)
+    schema = _schema(slots, _waitable(summary, ctx))
 
     def problems(answer):
         try:

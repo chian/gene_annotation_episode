@@ -104,7 +104,11 @@ def generation_schema(schema):
                                     for key, item in properties.items()}
             result['required'] = list(properties)
         return result
-    return translate(schema)
+    result = translate(schema)
+    if 'anyOf' in result:
+        return {'type': 'object', 'additionalProperties': False, 'required': ['selection'],
+                'properties': {'selection': result}}
+    return result
 
 
 def _tags(option):
@@ -120,6 +124,13 @@ def _tagged(value, option):
 
 
 def decode_response(value, schema):
+    """Unwrap the selection that generation_schema wrapped around a top-level anyOf."""
+    if 'anyOf' in schema:
+        value = value['selection']
+    return _decode(value, schema)
+
+
+def _decode(value, schema):
     """Undo only the provider's optional-property and JSON-text representation.
 
     A null is removed only where the original contract made that field optional;
@@ -132,8 +143,8 @@ def decode_response(value, schema):
         if isinstance(value, Mapping):
             tagged = [option for option in schema['anyOf'] if _tagged(value, option)]
             if len(tagged) == 1:
-                return decode_response(value, tagged[0])
-        candidates = [decode_response(value, option) for option in schema['anyOf']]
+                return _decode(value, tagged[0])
+        candidates = [_decode(value, option) for option in schema['anyOf']]
         for candidate, option in zip(candidates, schema['anyOf']):
             if Draft202012Validator(option).is_valid(candidate):
                 return candidate
@@ -148,11 +159,11 @@ def decode_response(value, schema):
         encoded, encoded_assignment = _tool_arguments(schema), _episode_assignment(schema)
         return {key: ((parse_json_object(item) if isinstance(item, str) else item)
                       if (encoded and key == 'arguments') or (encoded_assignment and key == 'assignment')
-                      else decode_response(item, properties.get(key, {})))
+                      else _decode(item, properties.get(key, {})))
                 for key, item in value.items()
                 if not (key in properties and key not in required and item is None)}
     if isinstance(value, list) and schema.get('type') == 'array':
-        return [decode_response(item, schema['items']) for item in value]
+        return [_decode(item, schema['items']) for item in value]
     return value
 
 

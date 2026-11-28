@@ -1,8 +1,8 @@
 """The task: one BV-BRC database search of the assigned query, done in one loop.
 
-The model is the router. It answers with one defined action as JSON.
-JSON: ``action`` makes the unit from it and the unit runs, by one library function; a fault is the environment's,
-reported once as failed and not retried.
+The model is the router. It answers with one defined action as JSON, among the actions the state of the search can take.
+``action`` makes the unit from it (an answer that cannot be a command gets a validity fix) and the unit runs, by one
+library function; a fault is the environment's, reported once as failed and not retried.
 
 * ``estimate``: the expected duration of the coming search (seconds) and the basis it rests on, made before anything is
   launched and again to revise it; code records it on the estimate table as the expectation of the launch.
@@ -111,10 +111,21 @@ def output_schema(state):
                                                 if option['properties']['name']['enum'][0] in steps]}}}
 
 
+def _schema(summary):
+    """The answer schema; until a failure was fixed, the request fields of an estimate and of a launch are the commission's."""
+    schema = output_schema(summary['state'])
+    if summary['state_facts']['failed_request'] is None:
+        for option in schema['properties']['action']['anyOf']:
+            for name in REQUEST_FIELDS:
+                if name in option['properties']:
+                    option['properties'][name] = {**option['properties'][name], 'enum': [summary['fields'][name]]}
+    return schema
+
+
 def offered_actions(summary, ctx):
     """The action types offered at this decision: the names of the options of ``output_schema`` (as ``decide`` offers them;
     only the actions the state can take). The names are the tool names."""
-    return [option['properties']['name']['enum'][0] for option in output_schema(summary['state'])['properties']['action']['anyOf']]
+    return [option['properties']['name']['enum'][0] for option in _schema(summary)['properties']['action']['anyOf']]
 
 
 def _resource(summary):
@@ -146,12 +157,12 @@ def decide(summary, ctx):
         context['timing'] = timing(search, ctx.clock.now)
         context['minimum_wait_seconds'] = minimum_wait(description, search, ctx.clock.now)
     return ModelRequest('REASONING', INSTRUCTIONS, {key: value for key, value in context.items() if value is not None},
-                        output_schema(summary['state']))
+                        _schema(summary))
 
 
 def action(response, summary, records, ctx):
     """The model's JSON to a unit. An answer that cannot be made into a command gets a validity fix."""
-    schema = output_schema(summary['state'])
+    schema = _schema(summary)
 
     def problems(answer):
         invalid = []

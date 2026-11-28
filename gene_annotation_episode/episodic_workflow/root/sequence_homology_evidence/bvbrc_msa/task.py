@@ -48,6 +48,17 @@ def _trend(summary, ctx):
     return learned(ctx.services['estimate_table'], APPLICATION, summary['fields'], summary['planned'], ctx.clock.now)
 
 
+def _schema(summary):
+    """The answer schema; until a failure was fixed, the request fields of an estimate and of a launch are the commission's."""
+    schema = output_schema(APPLICATION, summary['state'])
+    if summary['state_facts']['failed_request'] is None:
+        for option in schema['properties']['action']['anyOf']:
+            for name in APPLICATION.request_fields:
+                if name in option['properties']:
+                    option['properties'][name] = {**option['properties'][name], 'enum': [summary['fields'][name]]}
+    return schema
+
+
 def decide(summary, ctx):
     fields, job, facts = summary['fields'], summary['job'], summary['state_facts']
     description = ctx.services['job_access'].read('describe', _resource(summary))
@@ -69,18 +80,18 @@ def decide(summary, ctx):
         context['timing'] = timing(job, ctx.clock.now)
         context['minimum_wait_seconds'] = minimum_wait(description, job, ctx.clock.now)
     return ModelRequest('REASONING', INSTRUCTIONS, {key: value for key, value in context.items() if value is not None},
-                        output_schema(APPLICATION, summary['state']))
+                        _schema(summary))
 
 
 def offered_actions(summary, ctx):
     """The action types offered at this decision: the names of the options of the schema ``decide`` asks the model with."""
-    schema = output_schema(APPLICATION, summary['state'])
+    schema = _schema(summary)
     return [option['properties']['name']['enum'][0] for option in schema['properties']['action']['anyOf']]
 
 
 def action(response, summary, records, ctx):
     """The model's JSON to a unit; an answer that cannot be made into a command gets a validity fix."""
-    schema = output_schema(APPLICATION, summary['state'])
+    schema = _schema(summary)
 
     def problems(answer):
         invalid = []

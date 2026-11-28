@@ -158,12 +158,15 @@ def prepare(ctx, request, commission):
     return {'job': {'application': 'MetaCATS', 'p_value': P_VALUE, 'alignment_file': ALIGNMENT_FILE,
                     'group_file': GROUP_FILE},
             'inputs': {ALIGNMENT_FILE: alignment_ref, GROUP_FILE: groups_ref},
-            'job_facts': {'sequences': size['sequences'], 'groups': size['groups'], 'columns': size['columns']}}
+            'job_facts': {'sequences': size['sequences'], 'groups': size['groups'], 'columns': size['columns']},
+            'identity': {'groups_ref': groups_ref, 'alignment_ref': commission['alignment_ref']}}
 
 
 def describe_identity(reader, handoff):
-    """The controlled identity of a held MetaCATS job: the group file it was given."""
-    return {'groups_ref': handoff['detail']['input_refs'][GROUP_FILE]}
+    """The controlled identity of a held MetaCATS job, kept by ``prepare`` in the handoff row's estimates: the group file
+    it was given and the alignment it was made from (two held alignments of the same groups are two alignments with one
+    ``groups_ref``; the job continues for either, and is resumed with the alignment it was launched from)."""
+    return handoff['detail']['estimates']['identity']
 
 
 def extract(ctx, handoff_ref, request, commission):

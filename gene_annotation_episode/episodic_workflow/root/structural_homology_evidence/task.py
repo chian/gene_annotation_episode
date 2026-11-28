@@ -69,6 +69,7 @@ from .credit import (COFOLDING_SLOT, PARTNER_TOOL, RNA_AGREEMENT_TOOL, RNA_SCAN_
                      offered_site_pairs, offered_transplant_models, queries, rna_queries, scanned_targets,
                      unscanned_queries)
 from .goal import GOAL
+from .messages.msg_to_child import structure_search_options
 
 CHILD_SLOTS = {'structure_search': 'structural_homology_evidence/structure_search',
                COFOLDING_SLOT: 'structural_homology_evidence/partner_cofolding'}
@@ -312,7 +313,7 @@ def structure_search_fields(summary, resources):
     other fields of the commission are filled in ``messages/msg_to_child.py``). ``None`` while this episode holds nothing the
     commission could be chosen from (no protein sequence in the scope, or no bound Foldseek resource): the slot is then not offered."""
     services = [name for name, kind in resources.items() if kind == ROUTE_KIND]
-    if not queries(summary) or not services:
+    if not structure_search_options(summary) or not services:
         return None
     properties = {'resource_id': {'type': 'string', 'enum': services}}
     return properties, list(properties)

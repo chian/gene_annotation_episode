@@ -6,13 +6,11 @@ action: a tool, a reasoning commit or a child commission) and ``to_parent.py`` (
 
 BINDING_PATH = 'gene_context_evidence'
 GOAL = ('A103 owns gene-context work. Scientific descendants remain A103. '
-        'Use available shared operations to send the immediate parent specific missing operands or '
-        'useful received evidence; that parent chooses within its own options or relays the need upward. '
         'Context measurements are automatically graded at publication/receipt. '
         'Each target/locus, neighboring component, domain and regulatory footprint retains its own attribution. '
         'An identity score, source label or fetched record alone is not an association score. Unknown flanks '
         'and unevaluated detections are not absence. Preserve optional modules, paralogs and related sampling. '
-        'Use one small local job at a time, current resource_context and admission feedback. '
+        'Use one small local job at a time, current resource_context. '
         'Root/owner credit comes from actual measured context, not narrative judgments.\n\n'
         "Determine what the supplied target does within the parent's assigned question, scope and constraints. "
         'Start with the supplied sequence, selected file contents or snippets, preserving their boundaries, '

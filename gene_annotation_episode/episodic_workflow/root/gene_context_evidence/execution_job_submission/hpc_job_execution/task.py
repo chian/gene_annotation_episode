@@ -175,6 +175,13 @@ def action(response, summary, records, ctx):
         if call.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
             invalid.append({'at': ['selection', 'arguments', 'target'], 'rule': 'target_unavailable',
                             'choose_from': ['resource']})
+        else:
+            path = PurePosixPath(call['workdir'])
+            root = (ctx.settings['coordinator_workspace'] if call.get('target') == 'coordinator'
+                    else ctx.settings['resource']['workspace'])
+            if not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root):
+                invalid.append({'at': ['selection', 'arguments', 'workdir'], 'rule': 'workdir_outside_workspace',
+                                'inside': root})
         return invalid
 
     response = valid_answer('decide', response, generation_schema(SELECTION_SCHEMA), problems)

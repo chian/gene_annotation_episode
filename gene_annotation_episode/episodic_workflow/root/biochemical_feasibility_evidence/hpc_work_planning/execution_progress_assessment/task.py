@@ -68,9 +68,10 @@ def _object(properties):
 _TEXT = {'type': 'string', 'minLength': 1}
 
 
-def catalog(descriptor):
+def catalog(descriptor, snapshots):
     """The tools offered for a target (old ``ProgressOperations.catalog``); ``descriptor`` is the target's
-    description, whose ``selected_observation_schema`` may add the ``native_operation`` argument."""
+    description, whose ``selected_observation_schema`` may add the ``native_operation`` argument. Reading a
+    delivered observation or one of its log windows is offered only when one exists to read."""
     properties = {'requested_fields': {'type': 'array', 'items': {'enum': list(FIELDS)}, 'uniqueItems': True}}
     selected = (descriptor or {}).get('selected_observation_schema')
     if selected is not None:
@@ -79,18 +80,22 @@ def catalog(descriptor):
                 or selected.get('required') != ['native_operation']):
             raise ValueError('progress_selected_observation_schema_invalid')
         properties.update(selected['properties'])
-    return [
+    tools = [
         {'name': 'progress_observe',
          'description': 'Observe selected exposed fields of your assigned target. Retain the original observation '
                         'identity when facts are unchanged. This operation never traverses dependent work.',
-         'input_schema': _object(properties)},
-        {'name': 'progress_read', 'description': 'Read an already delivered exact progress observation.',
-         'input_schema': _object({'progress_ref': _TEXT})},
-        {'name': 'progress_log',
-         'description': 'Read one exact retained log window from an already delivered progress observation, '
-                        'preserving source/artifact byte custody.',
-         'input_schema': _object({'progress_ref': _TEXT, 'log_index': {'type': 'integer', 'minimum': 0}})},
-    ]
+         'input_schema': _object(properties)}]
+    if snapshots:
+        tools.append({'name': 'progress_read', 'description': 'Read an already delivered exact progress observation.',
+                      'input_schema': _object({'progress_ref': {'enum': list(snapshots)}})})
+    logged = [reference for reference, snapshot in snapshots.items() if snapshot['log_windows']]
+    if logged:
+        tools.append({'name': 'progress_log',
+                      'description': 'Read one exact retained log window from an already delivered progress '
+                                     'observation, preserving source/artifact byte custody.',
+                      'input_schema': _object({'progress_ref': {'enum': logged},
+                                               'log_index': {'type': 'integer', 'minimum': 0}})})
+    return tools
 
 
 def _invalid(code, detail=None):
@@ -178,7 +183,7 @@ def instructions(summary, settings):
 
 def decide(summary, ctx):
     description = ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
-    tools = catalog(description)
+    tools = catalog(description, summary['progress_snapshots'])
     context = {
         'goal': summary['monitor_goal'],
         'monitor_assignment': summary['monitor_assignment'],
@@ -225,7 +230,7 @@ def action(response, summary, records, ctx):
     """An answer that cannot be made into a command (it does not parse or fit the form, or names a progress
     reference or log window that does not exist) is made valid first by the model."""
     description = ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
-    schema = selection_schema(summary, catalog(description))
+    schema = selection_schema(summary, catalog(description, summary['progress_snapshots']))
 
     def problems(answer):
         try:
@@ -238,10 +243,7 @@ def action(response, summary, records, ctx):
         selected = decoded['selection']
         if selected['kind'] == 'tool' and selected['tool'] in ('progress_read', 'progress_log'):
             arguments = selected['arguments']
-            received = summary['monitor_received_progress_refs']
-            if arguments['progress_ref'] not in received:
-                invalid.append(missing(['selection', 'arguments', 'progress_ref'], arguments['progress_ref'], received))
-            elif selected['tool'] == 'progress_log' and arguments['progress_ref'] in summary['progress_snapshots']:
+            if selected['tool'] == 'progress_log':
                 windows = summary['progress_snapshots'][arguments['progress_ref']]['log_windows']
                 if arguments['log_index'] >= len(windows):
                     invalid.append(missing(['selection', 'arguments', 'log_index'], arguments['log_index'],

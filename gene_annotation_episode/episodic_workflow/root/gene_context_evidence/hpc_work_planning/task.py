@@ -1195,28 +1195,70 @@ def native_event_targets(ctx):
     return ctx.services['job_access'].read('native_event_targets', ctx.key)
 
 
-def offered(ctx):
+def launchable_plans(summary):
+    """The plans a launch can run: open and not launched yet."""
+    launched = [item['plan_ref'] for item in summary['launches']]
+    return [plan['plan_ref'] for plan in summary['ledger_view']['plans']
+            if not plan['closed'] and plan['plan_ref'] not in launched]
+
+
+def parsable_plans(summary):
+    """The plans whose results can be acquired: those with the original handoff attached."""
+    return [plan['plan_ref'] for plan in summary['ledger_view']['plans'] if plan['handoff_ref'] is not None]
+
+
+def controlled_plans(summary):
+    """The plans with the original handoff attached and a monitor controller attached."""
+    controlled = [row['body']['plan_id'] for row in summary['ledger_view']['monitor_controllers']]
+    return [plan['plan_ref'] for plan in summary['ledger_view']['plans']
+            if plan['handoff_ref'] is not None and plan['plan_id'] in controlled]
+
+
+def unattached_plans(summary):
+    """The launched plans whose received handoff is not attached yet."""
+    launched = [item['plan_ref'] for item in summary['launches']]
+    return [plan['plan_ref'] for plan in summary['ledger_view']['plans']
+            if plan['plan_ref'] in launched and plan['handoff_ref'] is None]
+
+
+# The actions that run on one plan, with the plans each can run on now.
+PLAN_CHOICES = {'launch': launchable_plans, 'results': parsable_plans, 'hpc_results': parsable_plans,
+                'hpc_monitor': parsable_plans, 'hpc_monitor_wait': controlled_plans, 'hpc_handoff': unattached_plans}
+
+
+def offered(ctx, summary):
     """The actions this decision offers: every model-facing tool (the history refresh only with the shared memory)
-    and the five child commissions."""
-    names = [name for name in TOOL_CATALOG if name != 'hpc_history_refresh' or memory_enabled(ctx)]
-    return names + list(CHILD_CATALOG)
+    and the child commissions, each action that runs on a plan only while a plan it can run on exists."""
+    names = [name for name in list(TOOL_CATALOG) + list(CHILD_CATALOG)
+             if (name != 'hpc_history_refresh' or memory_enabled(ctx))
+             and (name not in PLAN_CHOICES or PLAN_CHOICES[name](summary))]
+    return names
 
 
-def selection_options(ctx):
+def arguments_schema(name, summary):
+    """The input schema of an offered action; an action that runs on a plan names one of the plans it can run on."""
+    schema = (TOOL_CATALOG.get(name) or CHILD_CATALOG[name])[1]
+    if name in PLAN_CHOICES:
+        return {**schema, 'properties': {**schema['properties'],
+                                         'plan_ref': {'type': 'string', 'enum': PLAN_CHOICES[name](summary)}}}
+    return schema
+
+
+def selection_options(ctx, summary):
     """One schema per offered action (the old ``action_schema`` of tools and children)."""
     options = []
-    for name in offered(ctx):
+    for name in offered(ctx, summary):
         if name in TOOL_CATALOG:
             options.append(obj({'kind': {'type': 'string', 'const': 'tool'},
-                                'tool': {'type': 'string', 'const': name}, 'arguments': TOOL_CATALOG[name][1]}))
+                                'tool': {'type': 'string', 'const': name}, 'arguments': arguments_schema(name, summary)}))
         else:
             options.append(obj({'kind': {'type': 'string', 'const': 'child'},
-                                'slot': {'type': 'string', 'const': name}, 'arguments': CHILD_CATALOG[name][1]}))
+                                'slot': {'type': 'string', 'const': name}, 'arguments': arguments_schema(name, summary)}))
     return options
 
 
-def action_schema(ctx):
-    return obj({'selection': {'anyOf': selection_options(ctx)}})
+def action_schema(ctx, summary):
+    return obj({'selection': {'anyOf': selection_options(ctx, summary)}})
 
 
 def decide(summary, ctx):
@@ -1231,7 +1273,7 @@ def decide(summary, ctx):
         # The last unit was a sister that writes this ledger: read it again (the old decision context read it live).
         return ToolCall('hpc_read', {'reference': 'commission', 'scope': summary['scope'], 'ledger': view['ledger']})
     settings = ctx.settings
-    names = offered(ctx)
+    names = offered(ctx, summary)
     commission = view['commission']
     context = {
         'hpc_commission': commission, 'hpc_owner_episode_id': view['owner_episode_id'],
@@ -1251,7 +1293,7 @@ def decide(summary, ctx):
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates',
                                                                       'hpc_work_planning'),
         'actions': [{'selection': name, 'description': (TOOL_CATALOG.get(name) or CHILD_CATALOG[name])[0],
-                     'input_schema': (TOOL_CATALOG.get(name) or CHILD_CATALOG[name])[1]} for name in names]}
+                     'input_schema': arguments_schema(name, summary)} for name in names]}
     if memory_enabled(ctx):
         context['hpc_shared_history_refs'] = view['shared_history_refs']
         # BLOCKED-ON-JOB-SERVICE: estimate_table; wanted call: the read below.
@@ -1271,7 +1313,7 @@ def decide(summary, ctx):
         instructions += KNOWLEDGE_INSTRUCTIONS
     if summary['action_yields'] is not None:
         context['action_yields'] = summary['action_yields']
-    return ModelRequest(MODEL_ROLE, instructions, context, generation_schema(action_schema(ctx)))
+    return ModelRequest(MODEL_ROLE, instructions, context, generation_schema(action_schema(ctx, summary)))
 
 
 def action(response, summary, records, ctx):
@@ -1279,7 +1321,7 @@ def action(response, summary, records, ctx):
     commission fixes; a commission is called with the model's arguments and, for the three job children, the credit unit of that child from the settings.
     An answer that cannot be made into a command (it does not fit the schema, or names a plan or record that does not
     exist) gets a validity fix: the same command asked for again in a valid form."""
-    schema = action_schema(ctx)
+    schema = action_schema(ctx, summary)
 
     def problems(answer):
         try:

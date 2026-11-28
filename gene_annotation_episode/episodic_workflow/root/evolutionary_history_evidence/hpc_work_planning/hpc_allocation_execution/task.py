@@ -47,7 +47,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionar
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.evolutionary_history_evidence.execution_guidance import (
     resource_identity)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
-    INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
+    INSTRUCTIONS as LAUNCH_INSTRUCTIONS, SELECTION_SCHEMA, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc import hpc_queue
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.evolutionary_history_evidence import (
     hpc_prediction as prediction)
@@ -978,27 +978,38 @@ TOOLS = {'hpc_state': hpc_state, 'hpc_read': hpc_read, 'hpc_compare': hpc_compar
 # -- the decision ---------------------------------------------------------------------------------------------------
 
 _TOOL_NAMES = {dotted: name for name, dotted in LEDGER_NAMES.items()}
-CHILD_ARGUMENTS = {
-    'launch': {'type': 'object', 'additionalProperties': False, 'required': ['plan_ref'],
-               'properties': {'plan_ref': TEXT, 'launch_instructions': {'type': 'object'}}},
-    'monitor': obj({'target_handle': TEXT}),
-    'results': obj({'plan_ref': TEXT})}
 CHILD_DESCRIPTIONS = {
     'launch': 'Commission the launch of one frozen plan (plan_ref): the child submits the original job and returns '
               'its original handoff, which you then attach with hpc_handoff. One launch per plan.',
     'monitor': 'Commission one monitor of an execution target: it reports which further exposed progress '
-               'information is useful and returns the delivered observations you selected.',
-    'results': 'Commission the acquisition of the requested original result windows (selector) of a frozen plan '
-               'whose handoff is attached.'}
+               'information is useful and returns the delivered observations.',
+    'results': 'Commission the acquisition of the original result windows of a frozen plan (plan_ref) whose '
+               'handoff is attached.'}
 
 
-def _selection_schema(settings):
+def _child_arguments(summary):
+    """The child commissions the state allows: a launch for a frozen plan of this episode without a launch or
+    handoff, results for a plan whose handoff is attached."""
+    launched = {entry['plan_ref'] for entry in summary['launches']}
+    launchable = [ref for ref, plan in summary['plans'].items()
+                  if not plan['closed'] and plan['handoff_ref'] is None and ref not in launched
+                  and ref in summary['staged_inputs']]
+    resulting = [ref for ref, plan in summary['plans'].items() if plan['handoff_ref'] is not None]
+    arguments = {'monitor': obj({'target_handle': TEXT})}
+    if launchable:
+        arguments['launch'] = obj({'plan_ref': {'enum': launchable}, 'launch_instructions': SELECTION_SCHEMA})
+    if resulting:
+        arguments['results'] = obj({'plan_ref': {'enum': resulting}})
+    return arguments
+
+
+def _selection_schema(settings, summary):
     options = [{'type': 'object', 'additionalProperties': False, 'required': ['kind', 'tool', 'arguments'],
                 'properties': {'kind': {'const': 'tool'}, 'tool': {'const': _TOOL_NAMES[entry['name']]},
                                'arguments': entry['input_schema']}} for entry in catalog(settings)]
     options += [{'type': 'object', 'additionalProperties': False, 'required': ['kind', 'role', 'assignment'],
                  'properties': {'kind': {'const': 'episode_child'}, 'role': {'const': slot},
-                                'assignment': schema}} for slot, schema in CHILD_ARGUMENTS.items()]
+                                'assignment': schema}} for slot, schema in _child_arguments(summary).items()]
     return {'type': 'object', 'additionalProperties': False, 'required': ['selection'],
             'properties': {'selection': {'anyOf': options}}}
 
@@ -1021,15 +1032,16 @@ def decide(summary, ctx):
     context = {**state, 'current_credit': state['hpc_credit']['credit'],
                'launches': summary['launches'], 'monitors': summary['monitors'],
                'acquisitions': summary['acquisitions'], 'tools': _tool_catalogue(settings),
-               'child_options': CHILD_DESCRIPTIONS, 'launch_instruction_library': library.context(),
+               'child_options': {slot: CHILD_DESCRIPTIONS[slot] for slot in _child_arguments(summary)},
+               'launch_instruction_library': library.context(),
                'tool_knowledge': knowledge.context(), 'controller': summary['controller'],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    return ModelRequest('REASONING', instructions, context, generation_schema(_selection_schema(settings)))
+    return ModelRequest('REASONING', instructions, context, generation_schema(_selection_schema(settings, summary)))
 
 
 def action(response, summary, records, ctx):
     """The one unit the answer selects; an answer that cannot be made into a command gets a validity fix."""
-    schema = _selection_schema(ctx.settings)
+    schema = _selection_schema(ctx.settings, summary)
 
     def problems(answer):
         try:

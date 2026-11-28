@@ -97,6 +97,7 @@ def internal_summary(view):
            'submitted_at': handoff['at'],
            'last_observed_state': None if observed is None else observed['detail']['state'],
            'last_observed_at': None if observed is None else observed['at'],
+           'results_available': observed is not None and observed['detail']['result_available'],
            'closed': closed is not None, 'closure_ref': None if closed is None else closed['id'],
            'closed_at': None if closed is None else closed['at']}
     results, acquisitions = [], []

@@ -102,7 +102,7 @@ INSTRUCTIONS = """You direct the annotation of one sequence. Nothing about it is
 Each step you take one of the `choices`, by its number. They are options, not a sequence of stages: take the one you expect to raise the credit most for its cost.
 - `feature_calling`: its episode finds the features of the sequence. It searches sequence databases and runs gene and RNA finders, and gives the candidate feature calls of the sequence (type, positions, strand), each with its score and the calls that compete with it for the same letters, the claims that wait for a call, and the genetic code its gene calls are read under. Its searches also keep taxon claims: the organisms of their hits, which add to the candidate taxa of `organism` by themselves.
 - `organism_identification`: its episode classifies the sequence with the tools that can take it and gives the candidate taxa it is from. What it and the taxon claims together say is passed to the sequence homology episode when that is commissioned.
-- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`), `strongest_hit`, and how often that episode was commissioned on it (`commissions`) with its `credit` there. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. On a feature call that names no protein this step can earn nothing, and its forecast is 0.
+- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`), `strongest_hit`, and how often that episode was commissioned on it (`commissions`) with its `credit` there. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein.
 - `experimental_activity_evidence` on one claim: its episode searches the literature for experiments that test that claim. It takes hours. What it finds is its score of the annotation the claim was made from.
 
 Claims are not yours to make: the sequence homology episode makes them for the two leading annotations it finds for a product, turning what each says the product does into claims an experiment could check ("binds", "catalyzes" or "transports" a named molecule), and returns them. An annotation that states no function gives no claims.
@@ -170,7 +170,7 @@ def claim_view(claim, summary):
 
 def choices(summary):
     """The steps the model is offered, at every decision: a commission of feature calling and of the organism
-    identification head, of the annotation finder on each feature record of the sheet (the feature call's type,
+    identification head, of the annotation finder on each feature record of the sheet that names a protein (the feature call's type,
     positions, score and strongest database hit, and what that head has done on it), and of each claim-checking head on
     each claim it can check. Listed in a fixed order so that a number names the same step for the model and for
     ``action``; the list is not an order of work. What to take and how often is the model's decision."""
@@ -181,9 +181,7 @@ def choices(summary):
                        if name in row},
                     'commissions': done[ref]['commissions'] if ref in done else 0,
                     'credit': done[ref]['credit'] if ref in done else 0.0}
-                   for ref, row in feature_records(summary).items())
-    if not feature_records(summary):          # no feature record yet: the head stays on offer, at ceiling 0
-        offered.append({'action': ANNOTATION_FINDER})
+                   for ref, row in feature_records(summary).items() if ref in summary['features']['protein_refs'])
     offered.extend({'action': slot, 'claim_ref': claim['claim_ref'], **claim_view(claim, summary)}
                    for claim in summary['claims'] for slot, predicates in CLAIM_CHECKERS.items()
                    if claim['predicate'] in predicates)

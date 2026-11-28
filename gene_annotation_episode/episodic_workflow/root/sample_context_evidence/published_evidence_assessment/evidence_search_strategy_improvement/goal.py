@@ -11,8 +11,8 @@ ROLE_INSTRUCTION = (
     "biology and sample conditions: physiology, environment, availability of substrates and cofactors, and "
     "localization. The supplied organism, strain and sample context is a job operand, not evidence. Write one "
     "literature search at a time (write_search: a literal provider query, written from the information the question "
-    "needs and the context records, never copied from the objective), then hand it to the search child with its "
-    "objective; the child runs it, picks a paper and has the paper examined. A search you handed out is done: write "
+    "needs and the context records, never copied from the objective), then hand it to the search child; the "
+    "child runs it, picks a paper and has the paper examined. A search you handed out is done: write "
     "the next one in the light of what the child returned (its credit and the features of its findings). You run no "
     "search, fetch no paper and read no paper yourself, and nothing you write is returned. The configured controller "
     "alone decides when this episode stops.")

@@ -9,7 +9,7 @@ report redelivery are not carried (README 3a, 3b R2, 3e). The task always offers
 Episode: ``action`` accepts a progress tool at every decision, so a selection always names one; the commissioned monitor is offered only while the target exposes direct dependencies.
 
 A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``, a
-progress ref that was not received, a log window that does not exist) returns an ``invalid`` outcome, which is a
+log window whose artifact does not match its source) returns an ``invalid`` outcome, which is a
 unit with its credit like any other (the old ``ContractError`` -> ``invalid`` outcome). ``action`` copies what a
 tool needs of the assignment and of the received progress into the tool's arguments (a tool is handed no summary).
 
@@ -72,9 +72,10 @@ def _object(properties):
 _TEXT = {'type': 'string', 'minLength': 1}
 
 
-def catalog(descriptor):
+def catalog(descriptor, received):
     """The tools offered for a target (old ``ProgressOperations.catalog``); ``descriptor`` is the target's
-    description, whose ``selected_observation_schema`` may add the ``native_operation`` argument."""
+    description, whose ``selected_observation_schema`` may add the ``native_operation`` argument. Reading a
+    delivered observation or one of its log windows is offered only once an observation was received."""
     properties = {'requested_fields': {'type': 'array', 'items': {'enum': list(FIELDS)}, 'uniqueItems': True}}
     selected = (descriptor or {}).get('selected_observation_schema')
     if selected is not None:
@@ -83,18 +84,22 @@ def catalog(descriptor):
                 or selected.get('required') != ['native_operation']):
             raise ValueError('progress_selected_observation_schema_invalid')
         properties.update(selected['properties'])
-    return [
-        {'name': 'progress_observe',
-         'description': 'Observe selected exposed fields of your assigned target. Retain the original observation '
-                        'identity when facts are unchanged. This operation never traverses dependent work.',
-         'input_schema': _object(properties)},
-        {'name': 'progress_read', 'description': 'Read an already delivered exact progress observation.',
-         'input_schema': _object({'progress_ref': _TEXT})},
-        {'name': 'progress_log',
-         'description': 'Read one exact retained log window from an already delivered progress observation, '
-                        'preserving source/artifact byte custody.',
-         'input_schema': _object({'progress_ref': _TEXT, 'log_index': {'type': 'integer', 'minimum': 0}})},
-    ]
+    tools = [{'name': 'progress_observe',
+              'description': 'Observe selected exposed fields of your assigned target. Retain the original '
+                             'observation identity when facts are unchanged. This operation never traverses '
+                             'dependent work.',
+              'input_schema': _object(properties)}]
+    if received:
+        reference = {'enum': list(received)}
+        tools += [
+            {'name': 'progress_read', 'description': 'Read an already delivered exact progress observation.',
+             'input_schema': _object({'progress_ref': reference})},
+            {'name': 'progress_log',
+             'description': 'Read one exact retained log window from an already delivered progress observation, '
+                            'preserving source/artifact byte custody.',
+             'input_schema': _object({'progress_ref': reference,
+                                      'log_index': {'type': 'integer', 'minimum': 0}})}]
+    return tools
 
 
 def _invalid(code, detail=None):
@@ -130,15 +135,11 @@ def progress_observe(arguments, ctx):
 
 def progress_read(arguments, ctx):
     snapshot = arguments['snapshot']
-    if snapshot is None:
-        return _invalid('monitor_progress_not_received')
     return _delivered(ctx.store, snapshot, set(arguments['permitted_committed_record_types']))
 
 
 def progress_log(arguments, ctx):
     snapshot = arguments['snapshot']
-    if snapshot is None:
-        return _invalid('monitor_progress_not_received')
     if arguments['log_index'] >= len(snapshot['log_windows']):
         return _invalid('monitor_log_window_unavailable')
     window = snapshot['log_windows'][arguments['log_index']]
@@ -182,7 +183,7 @@ def instructions(summary, settings):
 
 def decide(summary, ctx):
     description = ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
-    tools = catalog(description)
+    tools = catalog(description, list(summary['progress_snapshots']))
     context = {
         'goal': summary['monitor_goal'],
         'monitor_assignment': summary['monitor_assignment'],
@@ -220,15 +221,13 @@ def _tool_call(name, selected, summary):
     if name == 'progress_observe':
         return ToolCall(name, {**arguments, 'target_handle': summary['target_handle'],
                                'permitted_fields': list(summary['requested_fields'])})
-    reference = selected['progress_ref']
-    return ToolCall(name, {**arguments, 'snapshot': summary['progress_snapshots'].get(reference)
-                           if reference in summary['monitor_received_progress_refs'] else None})
+    return ToolCall(name, {**arguments, 'snapshot': summary['progress_snapshots'][selected['progress_ref']]})
 
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix: the same command in a valid form."""
     description = ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
-    schema = selection_schema(summary, catalog(description))
+    schema = selection_schema(summary, catalog(description, list(summary['progress_snapshots'])))
 
     def problems(answer):
         try:
@@ -242,14 +241,10 @@ def action(response, summary, records, ctx):
             for field in arguments.get('requested_fields', []):
                 if field not in summary['requested_fields']:
                     invalid.append(missing(at + ['requested_fields'], field, summary['requested_fields']))
-            if 'progress_ref' in arguments:
-                received = summary['monitor_received_progress_refs']
-                if arguments['progress_ref'] not in received:
-                    invalid.append(missing(at + ['progress_ref'], arguments['progress_ref'], received))
-                elif 'log_index' in arguments and summary['progress_snapshots'].get(arguments['progress_ref']):
-                    windows = summary['progress_snapshots'][arguments['progress_ref']]['log_windows']
-                    if arguments['log_index'] >= len(windows):
-                        invalid.append(missing(at + ['log_index'], arguments['log_index'], range(len(windows))))
+            if 'log_index' in arguments:
+                windows = summary['progress_snapshots'][arguments['progress_ref']]['log_windows']
+                if arguments['log_index'] >= len(windows):
+                    invalid.append(missing(at + ['log_index'], arguments['log_index'], range(len(windows))))
         return invalid
 
     response = valid_answer('decide', response, strict_output_schema(schema, **TRANSPORT), problems)

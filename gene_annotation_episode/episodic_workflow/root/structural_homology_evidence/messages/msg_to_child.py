@@ -30,7 +30,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_s
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
     UNTIL)
 
-from ..credit import COFOLDING_SLOT, OBTAIN, available_ligands, offered_cofolding_queries, queries
+from ..credit import COFOLDING_SLOT, OBTAIN, available_ligands, offered_cofolding_queries, outstanding, queries, refused
 
 OBJECTIVES = {
     'structure_search': 'Search the target sequence against the structure database through a model of the target on the Foldseek '
@@ -140,26 +140,42 @@ INSTRUCTIONS = {
 }
 
 
-def _structure_search_form(summary):
-    targets = queries(summary)
-    models = [row['id'] for row in summary['model_rows'] if row['query_ref'] in targets]
-    if any(all(row['query_ref'] != target for row in summary['model_rows']) for target in targets):
-        models.append(OBTAIN)
-    properties = {'query_ref': {'type': 'string', 'enum': targets}, 'database': {'type': 'string', 'enum': list(DATABASES)},
-                  'model_ref': {'type': 'string', 'enum': models}, 'until': {'type': 'string', 'enum': list(UNTIL)}}
-    return properties
+def structure_search_options(summary):
+    """The commissions of ``structure_search`` that can run now, one option per (target, database) not a repeat: the models held
+    for the target (``obtain_one`` while it has none), or, while a search of the pair is outstanding, only its own model and
+    ``until`` ``extracted`` (the job is continued)."""
+    options = []
+    for query in queries(summary):
+        held = [row['id'] for row in summary['model_rows'] if row['query_ref'] == query]
+        for database in DATABASES:
+            job = outstanding(summary, query, database)
+            if job:
+                models = [row['id'] for row in summary['model_rows'] if row['settings']['sha256'] == job['identity']['model_sha256']]
+                until = ['extracted']
+            else:
+                models = [model for model in held or [OBTAIN] if not refused(summary, query, database, model)]
+                until = list(UNTIL)
+            if models:
+                options.append({'type': 'object', 'additionalProperties': False,
+                                'required': ['query_ref', 'database', 'model_ref', 'until'],
+                                'properties': {'query_ref': {'type': 'string', 'enum': [query]},
+                                               'database': {'type': 'string', 'enum': [database]},
+                                               'model_ref': {'type': 'string', 'enum': models},
+                                               'until': {'type': 'string', 'enum': until}}})
+    return options
 
 
 def _cofolding_form(summary):
-    targets = offered_cofolding_queries(summary)
-    ligands = list(dict.fromkeys(ligand for target in targets for ligand in available_ligands(summary, target)))
-    return {'query_ref': {'type': 'string', 'enum': targets},
-            'ligands': {'type': 'array', 'minItems': cofolding.LIGAND_COUNT[0], 'maxItems': cofolding.LIGAND_COUNT[1],
-                        'items': {'type': 'string', 'enum': ligands}},
-            'until': {'type': 'string', 'enum': list(UNTIL)}}
+    return [{'type': 'object', 'additionalProperties': False, 'required': ['query_ref', 'ligands', 'until'],
+             'properties': {'query_ref': {'type': 'string', 'enum': [query]},
+                            'ligands': {'type': 'array', 'minItems': cofolding.LIGAND_COUNT[0],
+                                        'maxItems': min(cofolding.LIGAND_COUNT[1], len(available_ligands(summary, query))),
+                                        'items': {'type': 'string', 'enum': available_ligands(summary, query)}},
+                            'until': {'type': 'string', 'enum': list(UNTIL)}}}
+            for query in offered_cofolding_queries(summary)]
 
 
-FORMS = {'structure_search': _structure_search_form, COFOLDING_SLOT: _cofolding_form}
+FORMS = {'structure_search': structure_search_options, COFOLDING_SLOT: _cofolding_form}
 
 
 def _context(slot, summary):
@@ -188,11 +204,11 @@ def _commission(slot, arguments, summary):
     else the arguments' resource and the form the model fills."""
     if 'query_ref' in arguments:
         return arguments
-    properties = FORMS[slot](summary)
-    schema = {'type': 'object', 'additionalProperties': False, 'required': list(properties), 'properties': properties}
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['commission'],
+              'properties': {'commission': {'anyOf': FORMS[slot](summary)}}}
     context = {**_context(slot, summary), 'resource_id': arguments['resource_id']}
     answer = filled_form('message_to_child', INSTRUCTIONS[slot], context, schema, lambda answer: [])
-    return {**arguments, **answer}
+    return {**arguments, **answer['commission']}
 
 
 ASSIGNMENTS = {'structure_search': _structure_search, COFOLDING_SLOT: _partner_cofolding}

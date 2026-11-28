@@ -36,20 +36,20 @@ def ceiling(summary, records, action_type, arguments, ctx):
     already known ended, from the first new status row that shows an ended state) and the graded result (graded unit;
     only for ``until`` ``extracted``, from this episode's own completed ``extract`` unit). An action's ceiling is the sum of the terms it
     can still newly earn: the term is read here exactly as ``credit`` reads it, so a term already earned is
-    not counted again, and an action the episode's checks refuse in the held state earns nothing.
+    not counted again, and an action the held state does not offer earns nothing.
 
     * ``estimate``: the information unit when no estimate unit is counted yet (and not resumed), the state is not
-      launched, finished or failed (``check_estimate`` refuses those) and the commission's alignment is a held
+      launched, finished or failed (those states do not offer it) and the commission's alignment is a held
       alignment product. Otherwise 0. It cannot earn any other term.
-    * ``launch``: the handoff unit when no launch unit is counted yet (and not resumed), an estimate is held (the gate)
+    * ``launch``: the handoff unit when no launch unit is counted yet (and not resumed), an estimate is held
       and the state is not launched, finished, extracted or failed, and the alignment requirement holds. A launch writes
       a handoff row, not a status row or a graded source, so it earns nothing else. Otherwise 0.
     * ``fix``: 0. It runs nothing and records no estimate, handoff, status row or graded source.
     * ``monitor``: the information unit for the job known ended when ``until`` is ``extracted``, the job is not already
       known ended by the parent, no new status row already shows an ended state, and the state is launched
-      (``check_monitor``). One status request adds one status row; the graded result is not touched. Otherwise 0.
+      (the only state that offers ``monitor``). One status request adds one status row; the graded result is not touched. Otherwise 0.
     * ``extract``: the graded unit when ``until`` is ``extracted``, no ``extract`` unit of this episode completed yet and the state
-      is finished (``check_extract``). An extract adds no status row, so the ended term is not touched. Otherwise 0."""
+      is finished (the only state that offers ``extract``). An extract adds no status row, so the ended term is not touched. Otherwise 0."""
     if action_type not in ACTION_TYPES:
         raise ValueError('unknown_action_type:' + repr(action_type))
     units, until, prior = summary['units'], summary['until'], summary['prior']

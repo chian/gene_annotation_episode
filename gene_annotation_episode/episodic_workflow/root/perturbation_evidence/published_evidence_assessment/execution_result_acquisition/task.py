@@ -181,6 +181,8 @@ def _schema(summary):
     branches = []
     for name in OFFERED:
         arguments = deepcopy(ARGUMENTS[name])
+        if name == 'wait_for_service_job' and summary['execution_completed']:
+            continue  # a completed job has nothing to wait for
         if name == 'api_result_operation':
             if not summary['input_list']:
                 continue  # every catalog operation is consumed: nothing left to offer
@@ -208,7 +210,8 @@ def _context(summary, ctx):
         'execution_target_description': summary['target_description'],
         'execution_completed': summary['execution_completed'],
         'callable_operations': [{'name': name, 'description': DESCRIPTIONS[name], 'arguments_schema': ARGUMENTS[name]}
-                                for name in OFFERED if name != 'api_result_operation' or summary['input_list']],
+                                for name in OFFERED if (name != 'api_result_operation' or summary['input_list'])
+                                and (name != 'wait_for_service_job' or not summary['execution_completed'])],
         'result_catalog': summary['catalog'],
         'input_list': summary['input_list'],
         'consumed_inputs': summary['consumed_inputs'],

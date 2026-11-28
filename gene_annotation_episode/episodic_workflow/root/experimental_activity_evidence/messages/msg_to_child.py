@@ -21,6 +21,8 @@ Selection: the head returns ``committed_record_refs`` under an annotation task. 
 typed answer its one task needs: ``literature_source_lead_dispositions``."""
 from episode_runtime import ChildMessage
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import (
+    ModelOutputError, parse_json_object)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
     filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
@@ -38,8 +40,13 @@ REVISION_ORIGIN = obj({'version': {'const': REVISION_ORIGIN_VERSION}, 'parent_in
                        'preparation_operation_ref': TEXT})
 
 
+# Strict provider output has no open object: the constraints, whose fields the contract leaves open, travel as JSON text.
+CONSTRAINTS = {'type': 'string', 'minLength': 1, 'description': 'JSON encoding of one JSON object: the constraints '
+                                                                'the child works under.'}
+
+
 def head_assignment_schema(summary):
-    properties = {'selection': SELECTION, 'evidence_refs': REFS, 'constraints': {'type': 'object'}}
+    properties = {'selection': SELECTION, 'evidence_refs': REFS, 'constraints': CONSTRAINTS}
     if summary['proposed_annotation_ref'] is not None:
         properties['proposed_annotation_ref'] = REF
     if summary['revision_origin'] is not None:
@@ -69,7 +76,7 @@ def literature_assignment_schema():
 
 
 OBJECTIVE = {'type': 'string', 'minLength': 1, 'description': 'The child episode objective.'}
-SCOPE = {'type': 'object', 'description': 'A Store scope within this scope.'}
+SCOPE = obj({'subject_refs': REFS})
 
 
 def commission_form(slot, summary):
@@ -82,7 +89,8 @@ COMMISSION_INSTRUCTIONS = {
     'experimental_activity_evidence': (
         'Fill the commission of a narrower A105 experimental-activity investigation over a sub-scope of this scope with '
         "its own selection (the evidence axis, a thought pattern and tools). Name every record it needs in "
-        "evidence_refs: the records of the sub-scope's subjects and the evidence. Copy both result.selection and revision_origin of a process_revise result "
+        "evidence_refs: the records of the sub-scope's subjects and the evidence. Choose its constraints (a JSON "
+        "object as text) from the constraints you hold. Copy both result.selection and revision_origin of a process_revise result "
         "into the assignment to identify it as an alternative approach."),
     'literature': 'Fill the commission of an A105 published-evidence assessment of one proposed annotation. Name the '
                   'question context it starts from.',
@@ -102,6 +110,11 @@ def commission(slot, summary):
     commission is asked again with the validity fix."""
     def problems(answer):
         invalid = []
+        if slot == 'experimental_activity_evidence':
+            try:
+                parse_json_object(answer['assignment']['constraints'])
+            except ModelOutputError:
+                invalid.append({'at': ['assignment', 'constraints'], 'rule': 'json_object_text'})
         for field in NAMED_REFS[slot]:
             named = answer['assignment'].get(field, [])
             for index, reference in enumerate(named if isinstance(named, list) else [named]):
@@ -116,7 +129,8 @@ def commission(slot, summary):
 def head_message(arguments, summary):
     given, scope = arguments['assignment'], arguments['scope']
     proposed = given.get('proposed_annotation_ref', summary['proposed_annotation_ref'])
-    assignment = {**given, 'context': {'evidence_task': summary['evidence_task']}, 'scope': scope,
+    assignment = {**given, 'constraints': parse_json_object(given['constraints']),
+                  'context': {'evidence_task': summary['evidence_task']}, 'scope': scope,
                   SHEET_STATE_REFS: list(summary['sheet_state_refs']),
                   'evidence_refs': list(dict.fromkeys([*given['evidence_refs'], *scope['subject_refs'],
                                                        *([proposed] if proposed is not None else [])]))}

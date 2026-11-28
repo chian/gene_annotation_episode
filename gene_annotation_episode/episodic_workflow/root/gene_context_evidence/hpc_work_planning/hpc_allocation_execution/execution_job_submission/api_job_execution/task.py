@@ -40,8 +40,8 @@ DESCRIPTIONS = {
     'api_operation': ('Perform one operation of the assigned API service (name starting with api.), over the '
                       'original assignment: a preparation, a service request, an observation or a repair. '
                       'Returns the recorded service facts, the handoff records and the acquired records.'),
-    'wait_for_service_job': ('Give a service job that continues remotely time to change state. Waiting earns no '
-                             'credit by itself; it only reports what the service then records.'),
+    'wait_for_service_job': ('Give the service job that continues remotely time to change state; it is the only '
+                             'operation while the job runs. It returns what the service then records.'),
     'knowledge_lookup': 'Look into the run-frozen tool-instruction library (knowledge.search, entry, read).',
     'launch_instruction_lookup': ('Look into the run-frozen launch instruction library (launch.instructions.search, '
                                   'entry, read, select).'),
@@ -136,10 +136,10 @@ TOOLS = {'api_capabilities': api_capabilities, 'api_operation': api_operation,
 
 
 def _offered(summary, settings):
-    """The operations offered now. The wait only for a remote service job (the old ``permitted_common_actions``)."""
+    """The operations offered now. While a remote service job is running the only one is the wait."""
+    if summary['version'] == SERVICE_JOB and summary['job_identity'] is not None and not summary['execution_completed']:
+        return ['wait_for_service_job']
     names = ['api_operation']
-    if summary['version'] == SERVICE_JOB:
-        names.append('wait_for_service_job')
     if 'tool_knowledge_directory' in settings:
         names.append('knowledge_lookup')
     if 'launch_instructions_directory' in settings:
@@ -155,11 +155,11 @@ def _schema(offered):
             'properties': {'selection': {'anyOf': branches}}}
 
 
-def _instructions(settings):
+def _instructions(offered):
     text = GOAL
-    if 'tool_knowledge_directory' in settings:
+    if 'knowledge_lookup' in offered:
         text += KNOWLEDGE_INSTRUCTIONS
-    if 'launch_instructions_directory' in settings:
+    if 'launch_instruction_lookup' in offered:
         text += LAUNCH_INSTRUCTIONS
     return text
 
@@ -185,18 +185,26 @@ def _context(summary, ctx):
                 'requested_information': summary['lookups'],
                 'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = {'TASK': task, 'STEERING': steering}
-    if 'tool_knowledge_directory' in ctx.settings:
+    if 'knowledge_lookup' in offered:
         context['tool_knowledge'] = ToolKnowledge(ctx.settings['tool_knowledge_directory']).context()
-    if 'launch_instructions_directory' in ctx.settings:
+    if 'launch_instruction_lookup' in offered:
         context['launch_instruction_library'] = LaunchInstructions(ctx.settings['launch_instructions_directory']).context()
     return context
+
+
+def offered_actions(summary, ctx):
+    """The action types this decision offers, by the name a unit is recorded under."""
+    if summary['capabilities'] is None:
+        return ['api_capabilities']
+    return _offered(summary, ctx.settings)
 
 
 def decide(summary, ctx):
     if summary['capabilities'] is None:
         return ToolCall('api_capabilities', {'resource_id': summary['resource_id']})
-    return ModelRequest('REASONING', _instructions(ctx.settings), _context(summary, ctx),
-                        generation_schema(_schema(_offered(summary, ctx.settings))))
+    offered = _offered(summary, ctx.settings)
+    return ModelRequest('REASONING', _instructions(offered), _context(summary, ctx),
+                        generation_schema(_schema(offered)))
 
 
 def _named_refs(value):

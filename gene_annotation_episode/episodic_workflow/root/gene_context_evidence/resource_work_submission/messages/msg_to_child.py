@@ -3,7 +3,7 @@
 only in their docstring).
 
 The old request carried: a child goal refining this goal (``objective`` here, chosen by the model in its child
-action), a message with ``scope`` and ``initial_report``, the ``job_assignment`` and ``episode_assignment`` (the
+action), a message with ``scope``, the ``job_assignment`` and ``episode_assignment`` (the
 launch assignment with this episode's own pinned launch instructions, which the child retains), an optional
 ``gene_context_evidence`` payload (it was evaluated and discarded), the report contract (now the selection of the
 child's declared return fields) and the knowledge inheritance (custody now: every record the child reads is named
@@ -24,16 +24,14 @@ BASE_SELECTION = ('execution_handoff', 'execution_handoffs', 'execution_handoff_
 # What each child declares as selectable beyond the facts every commission selects.
 EXTRA_FACTS = {'launch_api': ('adapter_facts',), 'launch_local': ('adapter_facts',),
                'launch_hpc': ('adapter_facts',)}
-OPEN_RECORD = {'type': 'object'}
-INSTRUCTIONS = ('Fill the commission of the resource child: an objective, the chosen resource_selection taken from '
-                'resource_capabilities, and an initial_report. A commissioned child completes inside that unit; '
+INSTRUCTIONS = ('Fill the commission of the resource child: an objective and the chosen resource_selection taken '
+                'from resource_capabilities. A commissioned child completes inside that unit; '
                 'its finding and execution handoffs are in the outcome. Its execution handoffs are the facts this '
                 'episode returns.\n')
 
 
 def _schema(slot):
-    fields = {'objective': {'type': 'string', 'minLength': 1}, 'resource_selection': SELECTION_SCHEMA,
-              'initial_report': OPEN_RECORD}
+    fields = {'objective': {'type': 'string', 'minLength': 1}, 'resource_selection': SELECTION_SCHEMA}
     if slot in EXTRA_FACTS:
         fields['facts'] = {'type': 'array', 'items': {'type': 'string', 'enum': list(EXTRA_FACTS[slot])}}
     return obj(fields)
@@ -65,5 +63,5 @@ def msg_to_child(slot, arguments, summary):
                       input_refs=list(summary['input_refs']), completion_target=summary['completion_target'])
     selection = tuple(dict.fromkeys([*BASE_SELECTION, *filled.get('facts', ())]))
     return ChildMessage(objective=filled['objective'],
-                        message={'scope': summary['scope'], 'initial_report': filled['initial_report']},
+                        message={'scope': summary['scope']},
                         assignment=commission, selection=selection)

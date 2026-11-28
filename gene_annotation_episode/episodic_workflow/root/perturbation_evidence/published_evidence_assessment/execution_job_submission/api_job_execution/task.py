@@ -82,7 +82,13 @@ ARGUMENTS = {
                                                                'enum': [item['name'] for item in launch_catalog()]},
                                                  'arguments': OPEN_RECORD}},
 }
-OFFERED = ('api_operation', 'wait_for_service_job', 'knowledge_lookup', 'launch_instruction_lookup')
+
+def _offered(summary):
+    """The steps the job's state allows: once a service job is running, only the wait; otherwise the operation and
+    the lookups."""
+    if summary['job_identity'] is not None and not summary['execution_completed']:
+        return ('wait_for_service_job',)
+    return ('api_operation', 'knowledge_lookup', 'launch_instruction_lookup')
 
 
 def _assignment(summary):
@@ -176,7 +182,7 @@ def _arguments_schema(name, summary):
 def _schema(summary):
     branches = [{'type': 'object', 'additionalProperties': False, 'required': ['kind', 'tool', 'arguments'],
                  'properties': {'kind': {'type': 'string', 'const': 'tool'}, 'tool': {'type': 'string', 'const': name},
-                                'arguments': _arguments_schema(name, summary)}} for name in OFFERED]
+                                'arguments': _arguments_schema(name, summary)}} for name in _offered(summary)]
     return {'type': 'object', 'additionalProperties': False, 'required': ['selection'],
             'properties': {'selection': {'anyOf': branches}}}
 
@@ -199,7 +205,7 @@ def _context(summary, ctx):
         'api_received_progress': summary['api_received_progress'],
         'api_execution_completed': summary['execution_completed'],
         'callable_operations': [{'name': name, 'description': DESCRIPTIONS[name], 'arguments_schema': _arguments_schema(name, summary)}
-                                for name in OFFERED],
+                                for name in _offered(summary)],
         'input_list': summary['input_list'],
         'consumed_input_refs': summary['consumed_input_refs'],
         'selected_launch_instructions': summary.get('launch_instructions'),

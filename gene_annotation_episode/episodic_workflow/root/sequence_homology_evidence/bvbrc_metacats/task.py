@@ -49,10 +49,21 @@ def _trend(summary, ctx):
     return learned(ctx.services['estimate_table'], APPLICATION, summary['fields'], summary['planned'], ctx.clock.now)
 
 
+def _schema(summary):
+    """The answer schema; until a failure was fixed, the request fields of a launch are the commission's."""
+    schema = output_schema(APPLICATION, summary['state'])
+    if summary['state_facts']['failed_request'] is None:
+        for option in schema['properties']['action']['anyOf']:
+            for name in APPLICATION.request_fields:
+                if name in option['properties']:
+                    option['properties'][name] = {**option['properties'][name], 'enum': [summary['fields'][name]]}
+    return schema
+
+
 def offered_actions(summary, ctx):
     """The action types offered at this decision: the names in the answer schema ``decide`` sends (``output_schema``), which
     are the tool names: ``fix`` only while a failure waits."""
-    schema = output_schema(APPLICATION, summary['state'])
+    schema = _schema(summary)
     return [option['properties']['name']['enum'][0] for option in schema['properties']['action']['anyOf']]
 
 
@@ -77,7 +88,7 @@ def decide(summary, ctx):
         context['timing'] = timing(job, ctx.clock.now)
         context['minimum_wait_seconds'] = minimum_wait(description, job, ctx.clock.now)
     return ModelRequest('REASONING', INSTRUCTIONS, {key: value for key, value in context.items() if value is not None},
-                        output_schema(APPLICATION, summary['state']))
+                        _schema(summary))
 
 
 def action(response, summary, records, ctx):
@@ -95,7 +106,7 @@ def action(response, summary, records, ctx):
                 invalid.append(missing(['action', 'resource_id'], chosen['resource_id'], services))
         return invalid
 
-    response = valid_answer('decide', response, output_schema(APPLICATION, summary['state']), problems)
+    response = valid_answer('decide', response, _schema(summary), problems)
     chosen = response['action']
     name, facts = chosen['name'], summary['state_facts']
     commission = {'query_ref': summary['commission']['query_ref'], 'alignment_ref': summary['commission']['alignment_ref']}

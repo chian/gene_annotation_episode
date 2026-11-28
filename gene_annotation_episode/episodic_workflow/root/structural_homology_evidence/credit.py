@@ -525,7 +525,7 @@ def ceiling(summary, records, action_type, arguments, ctx):
         return rna_structure_agreement_test_ceiling(len(scans[arguments['scan_ref']]['families']))
     standing = held_standing(summary, records)
     if action_type == COFOLDING_SLOT:
-        if arguments is None:
+        if arguments is None or 'query_ref' not in arguments:
             return max((cofolding_value(summary, standing, query, available_ligands(summary, query)[:LIGAND_COUNT[1]])
                         for query in offered_cofolding_queries(summary)), default=0.0)
         if cofolding_refused(summary, arguments['query_ref'], arguments['ligands']):
@@ -550,7 +550,7 @@ def ceiling(summary, records, action_type, arguments, ctx):
         if (arguments['search_ref'], arguments['site_source']) in graded_site_pairs(summary):
             return 0.0
         return site_value(summary, records, standing, arguments['search_ref'])
-    if arguments is None:
+    if arguments is None or 'query_ref' not in arguments:
         return max((search_value(standing, query) for query, _ in open_pairs(summary)), default=0.0)
     if refused(summary, arguments['query_ref'], arguments['database'], arguments['model_ref']):
         return 0.0

@@ -26,7 +26,7 @@ attached (in custody), the kind of the resource, the workspace of the handoff ta
 had to equal) and the acquired-record unit; sources this episode published and names as known are passed with their
 artifacts. The old report-contract declaration, the receipt inheritance and the comparison of the launch with the
 plan's ledger rows (``authenticate_launch``: one reservation per plan, none after the plan is closed) are old-runner
-machinery or moved: ``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the
+machinery or moved: ``task.py`` offers a launch only for a plan that is open and not launched yet, and the
 system's unit journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
 wrong commission fails."""
 from episode_runtime import ChildMessage
@@ -55,7 +55,10 @@ MONITOR_FORM = obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
 MONITOR_INSTRUCTIONS = (
     'Fill the commission of the monitor child to report the state of one execution target (a handoff handle). This '
     'parent requests information; it never polls here.')
-RESULTS_FORM = obj({'selector': {'type': 'object'}, 'known_result_refs': {'type': 'array', 'items': _TEXT}})
+RESULTS_FORM = obj({'selector': {'anyOf': [
+    obj({'paths': {'type': 'array', 'minItems': 1, 'items': _TEXT}}),
+    obj({'path': _TEXT, 'offset': {'type': 'integer', 'minimum': 0}, 'limit': {'type': 'integer', 'minimum': 1}})]},
+'known_result_refs': {'type': 'array', 'items': _TEXT}})
 RESULTS_INSTRUCTIONS = (
     'Fill the commission of the result-acquisition child for actual investigation of result files of the attached '
     'handoff of one plan. selector is the generic native selector: paths, or one path with offset and limit.')

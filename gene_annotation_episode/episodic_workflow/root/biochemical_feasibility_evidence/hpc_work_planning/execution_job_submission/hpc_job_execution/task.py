@@ -31,7 +31,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.va
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
-    time_accounting, yield_table)
+    time_accounting)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access',)

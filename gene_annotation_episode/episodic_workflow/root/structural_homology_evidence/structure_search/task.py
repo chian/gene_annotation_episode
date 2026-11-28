@@ -15,13 +15,11 @@ name. The task never ends the Episode; the yield controller does. Settings (``ct
 (``yield_estimator.py``)."""
 from episode_runtime import ModelRequest, ToolCall
 
-from gene_annotation_episode.episodic_workflow.episode_support.acquisition.protein_structure.target_model_sources import (
-    ESMFOLD_MAX_LENGTH)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
     missing, valid_answer)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.foldseek_search import (
-    APPLICATION, obtain_model, target_sequence)
+    APPLICATION, obtain_model)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
     ESTIMATE_RANGE, FAILURE_CODES, WAIT_RANGE_MAX, common_instructions, job_view, launch_job, learned, minimum_wait,
     monitor_job, output_schema, record_estimate, timing)
@@ -56,8 +54,18 @@ def _trend(summary, ctx, database):
     return learned(ctx.services['estimate_table'], APPLICATION, {'database': database}, _size(summary))
 
 
+STEPS_OF_STATE = {'no_model': ('get_model', 'estimate'), 'model_held': ('estimate',), 'estimated': ('estimate', 'launch'),
+                  'launched': ('monitor',), 'finished': ('extract',), 'extracted': ('estimate',), 'failed': ('fix',)}
+
+
 def _schema(summary):
-    return output_schema(APPLICATION, summary['state'], summary['sources'])
+    """The answer schema with only the steps the state allows: a running job offers only monitor, a finished one only
+    extract, a failed one only fix."""
+    schema = output_schema(APPLICATION, summary['state'], summary['sources'])
+    allowed = STEPS_OF_STATE[summary['state']]
+    schema['properties']['action']['anyOf'] = [option for option in schema['properties']['action']['anyOf']
+                                               if option['properties']['name']['enum'][0] in allowed]
+    return schema
 
 
 def decide(summary, ctx):
@@ -100,11 +108,6 @@ def action(response, summary, records, ctx):
     def problems(answer):
         invalid = []
         chosen = answer['action']
-        if chosen['name'] == 'get_model' and chosen['source'] == 'esmfold':
-            length = len(target_sequence(records, query_ref))
-            if length > ESMFOLD_MAX_LENGTH:
-                invalid.append({'at': ['action', 'source'], 'rule': 'sequence_longer_than_the_esmfold_limit',
-                                'maximum': ESMFOLD_MAX_LENGTH, 'length': length})
         if chosen['name'] == 'launch':
             resources = [item['resource_id'] for item in ctx.services['job_access'].read('resources')
                          if item['kind'] == APPLICATION.route_kind]

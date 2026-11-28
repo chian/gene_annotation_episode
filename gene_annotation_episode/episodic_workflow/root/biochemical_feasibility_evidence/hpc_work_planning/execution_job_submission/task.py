@@ -1,13 +1,11 @@
 """The task: choose which permitted concrete execution request to commission on an explicit resource_id.
 
-One unit is one route child commission (the child owns the iterative execution) or the one lookup this launch
-offers. The task always offers a unit and never ends the Episode: the old ``redeliver_report``, ``wait`` and
-``reason`` actions are not carried (an hpc launch permitted only ``tool`` and ``child``), and only the yield
-controller stops the Episode.
+One unit is one route child commission (the child owns the iterative execution), offered only for a permitted
+request without a usable handoff. The task never ends the Episode: only the yield controller stops it.
 
 Submitting is the route child's: this episode calls no job service itself (``SERVICES = ()``); the services the
 route children need are theirs."""
-from episode_runtime import ChildCall, ModelRequest, ToolCall
+from episode_runtime import ChildCall, ModelRequest
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
@@ -28,21 +26,16 @@ SERVICES = ()
 
 # The old goal.LaunchGoal.instructions (replaces the default instructions: replaces_default_instructions).
 INSTRUCTIONS = (
-    'Choose which permitted concrete execution request to commission on an explicit resource_id. Capabilities, '
-    'recorded inventory and timing information inform the choice. Preserve the original job, immutable inputs, '
+    'Choose which permitted concrete execution request to commission on an explicit resource_id. Timing '
+    'information informs the choice. Preserve the original job, immutable inputs, '
     'constraints and pinned instructions. A resource child owns iterative execution in the shared loop. Receive '
     'its requested typed handoff; no infrastructure chooses an approach. Actual received usable handoff completes '
     'this launch endpoint with exact zero future credit.')
 ANSWER_INSTRUCTIONS = (
-    '\nAnswer with one selection: kind child with the resource_id of a permitted request (permitted_resource_ids) '
-    'to commission its route child, or kind tool to read the execution capabilities. The route child for a '
+    '\nAnswer with one selection: kind child with the resource_id of a permitted request that has no usable '
+    'handoff yet (permitted_resource_ids) to commission its route child. The route child for a '
     'request is the one of its resource kind (hpc or local).')
 
-TOOL_DESCRIPTIONS = [
-    {'name': 'execution_capabilities',
-     'description': 'Read the actual caller-bound resource configuration and already recorded inventory; no '
-                    'discovery or selection.',
-     'input_schema': {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}}]
 CHILD_OPTIONS = {
     'hpc_job_execution': 'Commission the hpc route child for an hpc request: it executes the job on the PBS '
                          'resource with shell commands and returns the handoff to the actual job.',
@@ -52,16 +45,19 @@ TRANSPORT = {'open_records_as_text': True,
              'argument_transport_error': 'execution_job_submission_argument_transport_unsupported'}
 
 
-def action_schema(eligible):
-    """The one selection the model answers: a permitted request to commission, or the capabilities lookup."""
-    options = [{'type': 'object', 'additionalProperties': False, 'required': ['kind', 'tool'],
-                'properties': {'kind': {'const': 'tool'}, 'tool': {'enum': [item['name'] for item in TOOL_DESCRIPTIONS]}}}]
-    if eligible:
-        options.insert(0, {'type': 'object', 'additionalProperties': False, 'required': ['kind', 'resource_id'],
-                           'properties': {'kind': {'const': 'child'},
-                                          'resource_id': {'type': 'string', 'enum': list(eligible)}}})
+def pending(summary):
+    """The permitted requests without a usable handoff: the ones a commission can still earn credit for."""
+    return [resource_id for resource_id in summary['eligible'] if resource_id not in summary['handed_off_resource_ids']]
+
+
+def action_schema(pending_ids):
+    """The one selection the model answers: a permitted request without a handoff to commission."""
     return {'type': 'object', 'additionalProperties': False, 'required': ['selection'],
-            'properties': {'selection': {'anyOf': options}}}
+            'properties': {'selection': {'type': 'object', 'additionalProperties': False,
+                                         'required': ['kind', 'resource_id'],
+                                         'properties': {'kind': {'const': 'child'},
+                                                        'resource_id': {'type': 'string',
+                                                                        'enum': list(pending_ids)}}}}}
 
 
 def _launch_instruction_context(settings, summary):
@@ -82,44 +78,30 @@ def decide(summary, ctx):
     context = {'goal': GOAL,
                'execution_assignment': {name: summary[name] for name in
                                         ('requests', 'immutable_input_versions', 'constraints')},
-               'permitted_resource_ids': summary['eligible'],
+               'permitted_resource_ids': pending(summary),
                'execution_progress': {'handed_off_resource_ids': summary['handed_off_resource_ids'],
                                       'handoff_refs': summary['handoff_refs'],
                                       'commissioned': summary['commissioned']},
                'current_credit': summary['controller']['current_credit'],
-               'completed_action_reports': [*summary['commissioned'], *summary['lookups']],
+               'completed_action_reports': summary['commissioned'],
                'child_options': CHILD_OPTIONS,
-               'tools': TOOL_DESCRIPTIONS,
                'controller': summary['controller'],
                'time_accounting': time_accounting(ctx.clock.progress_time),
                **_launch_instruction_context(ctx.settings, summary)}
-    for name in ('hpc_execution_job', 'selected_execution_task'):
-        if name in summary:
-            context[name] = summary[name]
+    if 'hpc_execution_job' in summary:
+        context['hpc_execution_job'] = summary['hpc_execution_job']
     if 'launch_instructions' in summary:
         context['launch_instructions'] = summary['launch_instructions']
     return ModelRequest('REASONING', INSTRUCTIONS + ANSWER_INSTRUCTIONS, context,
-                        strict_output_schema(action_schema(summary['eligible']), **TRANSPORT))
+                        strict_output_schema(action_schema(pending(summary)), **TRANSPORT))
 
 
 def action(response, summary, records, ctx):
     """The model's answer is one selection; an answer that cannot be made into a command gets a validity fix."""
-    schema = action_schema(summary['eligible'])
+    schema = action_schema(pending(summary))
     decoded = valid_answer('decide', decode_strict_output(response, schema, **TRANSPORT), schema, lambda answer: [])
-    selection = decoded['selection']
-    if selection['kind'] == 'tool':
-        return ToolCall(selection['tool'], {})
-    resource_id = selection['resource_id']
+    resource_id = decoded['selection']['resource_id']
     return ChildCall(SLOT_OF_KIND[summary['requests'][resource_id]['resource_kind']], {'resource_id': resource_id})
 
 
-def execution_capabilities(arguments, ctx):
-    """The old ``LaunchWorkOperations.execute`` of ``execution.capabilities``.
-
-    The reader ``execution_capability_information(self, context)`` (old ``library.execution_resource_information``)
-    is in the old shared root and has no home in ``episode_support``: the use raises."""
-    raise NotImplementedError('library_not_placed:library.execution_resource_information.'
-                              'execution_capability_information')
-
-
-TOOLS = {'execution_capabilities': execution_capabilities}
+TOOLS = {}

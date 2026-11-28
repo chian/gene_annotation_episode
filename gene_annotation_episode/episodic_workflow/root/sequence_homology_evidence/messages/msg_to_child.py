@@ -77,7 +77,8 @@ FILLING = ('This episode has decided to commission its child. Fill the commissio
            'choice reads. Controlled values only, each from what the form allows. ')
 UNTIL_TEXT = ('until: launched (the child estimates the duration, launches the job and returns at once; the job keeps '
               'running at the service and is collected later) or extracted (the child follows the job to its graded '
-              'result).')
+              'result). Once the other fields are filled, you are asked for until only when they start a new job: a '
+              'commission that continues a running job is always followed to its result, so its until is extracted.')
 FORM_TEXT = {
     'bvbrc_blast': 'The child searches the query against one precomputed BV-BRC database. database: bacteria-archaea holds '
                    'the proteins of the reference and representative bacterial and archaeal genomes; viral-reference '
@@ -103,9 +104,9 @@ FORM_TEXT = {
 
 def bvbrc_blast_fields(summary, resources):
     """The commission of ``bvbrc_blast``: the query among the scope's held sequences, the program, the precomputed BV-BRC
-    database and the BV-BRC resource, each from a fixed set. Not offered while the scope holds no sequence or no BV-BRC
-    resource is bound."""
-    queries = [ref for ref in summary['targets'] if ref in summary['held_sequences']]
+    database and the BV-BRC resource, each from a fixed set. Not offered while the scope holds no protein sequence (the
+    program takes protein queries) or no BV-BRC resource is bound."""
+    queries = [ref for ref in summary['targets'] if summary['held_sequences'].get(ref) == 'protein']
     services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
     if not queries or not services:
         return None
@@ -212,10 +213,7 @@ def _cannot_be(slot, form, summary):
     """The rows for what a form that fits its schema names that cannot be commissioned at all: a query the program does
     not take, a search that is not a held graded search of the query, a candidate not admitted from that search, a target
     that is not the alignment's. Never whether a commission that can run is worth making."""
-    rows, held = [], summary['held_sequences']
-    if slot == 'bvbrc_blast' and held[form['query_ref']] != 'protein':
-        rows.append({'at': ['query_ref'], 'rule': 'program_does_not_take_the_query_molecule',
-                     'choose_from': [ref for ref in summary['targets'] if held.get(ref) == 'protein']})
+    rows = []
     if slot in ('bvbrc_msa', 'all_vs_all'):
         options = [item for item in summary['msa_options'] if item['query_ref'] == form['query_ref']]
         search = [item for item in options if item['search_ref'] == form['search_ref']]
@@ -227,22 +225,22 @@ def _cannot_be(slot, form, summary):
         (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == form['alignment_ref']]
         if alignment['query_ref'] != form['query_ref']:
             rows.append(missing(['query_ref'], form['query_ref'], [alignment['query_ref']]))
+    return rows
+
+
+def _continues(slot, form, summary):
+    """Whether the commission ``form`` (every field but ``until``) continues a job of this episode that is running: its
+    ``until`` is then ``extracted``, the only step a running job can take (the job is already launched)."""
     if slot == 'bvbrc_blast':
-        continues = any(search['query_ref'] == form['query_ref'] and search['outstanding']
-                        for search in summary['bvbrc_searches'])
-    elif slot == 'bvbrc_msa':
-        continues = any(job['outstanding'] and job['identity'] == {
+        return any(search['query_ref'] == form['query_ref'] and search['outstanding']
+                   for search in summary['bvbrc_searches'])
+    if slot == 'bvbrc_msa':
+        return any(job['outstanding'] and job['identity'] == {
             'query_ref': form['query_ref'], 'search_ref': form['search_ref'], 'candidates': sorted(form['candidates']),
             'per_candidate': form['per_candidate']} for job in summary['bvbrc_msa_jobs'])
-    elif slot == 'bvbrc_metacats':
-        continues = any(job['outstanding'] and job['resource_id'] == form['resource_id']
-                        and job['identity']['groups_ref'] == alignment['groups_ref']
-                        for job in summary['bvbrc_metacats_jobs'])
-    else:
-        continues = False
-    if continues and form['until'] != 'extracted':
-        rows.append({'at': ['until'], 'rule': 'a_continuation_follows_the_job_to_its_result', 'choose_from': ['extracted']})
-    return rows
+    (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == form['alignment_ref']]
+    return any(job['outstanding'] and job['resource_id'] == form['resource_id']
+               and job['identity']['groups_ref'] == alignment['groups_ref'] for job in summary['bvbrc_metacats_jobs'])
 
 
 def _filled(slot, arguments, summary):
@@ -253,9 +251,17 @@ def _filled(slot, arguments, summary):
     properties, _ = commission_fields(slot, summary, arguments['resources'])
     settled = {name: field['enum'][0] for name, field in properties.items() if len(field.get('enum', ())) == 1}
     chosen = {name: field for name, field in properties.items() if name not in settled}
-    if chosen:
+    asked = {name: field for name, field in chosen.items() if name != 'until'}
+    if asked:
         settled.update(filled_form('message_to_child', FILLING + FORM_TEXT[slot], _shown(slot, summary, settled, arguments),
-                                   obj(chosen), lambda form: _cannot_be(slot, {**settled, **form}, summary)))
+                                   obj(asked), lambda form: _cannot_be(slot, {**settled, **form}, summary)))
+    if 'until' in chosen:
+        if _continues(slot, settled, summary):
+            settled['until'] = 'extracted'
+        else:
+            settled.update(filled_form('message_to_child', FILLING + FORM_TEXT[slot],
+                                       _shown(slot, summary, settled, arguments), obj({'until': chosen['until']}),
+                                       lambda form: []))
     return {name: settled[name] for name in FIELDS[slot]}
 
 

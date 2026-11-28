@@ -20,8 +20,8 @@ information unit. ``results``: the results assignment as selected, with the one 
 the resource (``hpc``: the resource of this episode is a ``pbs_ssh`` resource) and the acquired-record unit. The old
 report-contract declaration, the receipt inheritance (``assemble_request``) and the comparison of the launch with the
 plan's ledger rows (``authenticate_launch``: one reservation per plan, none after the plan is closed) are old-runner
-machinery or moved: ``task.py`` ``action`` does not check a second launch of a plan or a launch of a closed plan, and the
-system's unit journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
+machinery or moved: ``task.py`` offers a launch only for an open plan not yet launched, and the system's unit journal
+is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
 wrong commission fails."""
 from episode_runtime import ChildMessage
 
@@ -47,7 +47,10 @@ MONITOR_FORM = obj({'target_handle': _TEXT,
                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
                                                          'items': {'type': 'string',
                                                                    'enum': sorted(RECORD_SCHEMAS)}}})
-RESULTS_FORM = obj({'handoff_ref': _TEXT, 'selector': {'type': 'object'}}, required=['handoff_ref', 'selector'])
+RESULTS_FORM = obj({'handoff_ref': _TEXT,
+                    'selector': obj({'paths': {'type': 'array', 'minItems': 1, 'items': _TEXT},
+                                     'offset': {'type': ['integer', 'null'], 'minimum': 0},
+                                     'limit': {'type': ['integer', 'null'], 'minimum': 1}})})
 MONITOR_INSTRUCTIONS = (
     'Commission the monitor child to report the state of one execution target (a handoff handle). This parent '
     'requests information; it never polls here. Answer with the fields of the commission as JSON.')
@@ -108,7 +111,8 @@ def msg_to_child(slot, arguments, summary):
                                        for plan in summary['ledger_view']['plans']],
                          'input_schema': RESULTS_FORM}, RESULTS_FORM, {'handoff_ref': handoffs})
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [fields['handoff_ref']],
-                      'selector': fields['selector'], 'resource_kind': RESULTS_RESOURCE_KIND,
+                      'selector': {name: value for name, value in fields['selector'].items() if value is not None},
+                      'resource_kind': RESULTS_RESOURCE_KIND,
                       'acquired_record_unit': arguments['acquired_record_unit']}
         return ChildMessage(objective='Acquire the requested results of the handed-off execution',
                             message={'initial_report': INITIAL_REPORT}, assignment=assignment,

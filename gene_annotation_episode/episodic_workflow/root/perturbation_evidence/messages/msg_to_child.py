@@ -36,6 +36,8 @@ child reads through them. The closed-commission replay of the old method is the 
 from episode_runtime import ChildMessage
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import (
+    ModelOutputError, parse_json_object)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
     filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import REF, obj
@@ -66,7 +68,8 @@ FACTS = {
 }
 TEXT = {'type': 'string', 'minLength': 1}
 NULL = {'type': 'null'}
-OPEN_RECORD = {'type': 'object'}
+# Strict provider output has no open object: a record whose fields the contract leaves open travels as JSON text.
+OPEN_RECORD = {'type': 'string', 'minLength': 1, 'description': 'JSON encoding of one JSON object.'}
 OPEN_RECORDS = {'type': 'array', 'items': OPEN_RECORD}
 UNIQUE_REFERENCES = {'type': 'array', 'items': REF, 'uniqueItems': True}
 # The one literature task the commission carries (the old ``task_schema`` of the published evidence assessment, its
@@ -125,13 +128,27 @@ NAMED_RECORDS = {'literature': ('question_context_refs',), 'launch': ('record_re
                  'perturbation_evidence': ('evidence_refs',)}
 
 
+OPEN_FIELDS = {'literature': (), 'launch': ('requests', 'immutable_input_versions', 'constraints', 'launch_instructions'),
+               'monitor': (), 'results': ('selector',),
+               'perturbation_evidence': ('selection', 'revision_origin', 'constraints')}
+
+
 def facts(slot):
     return {'type': 'array', 'items': {'enum': list(FACTS[slot])}, 'uniqueItems': True}
 
 
+def decoded(value):
+    """An open record as the JSON text it travelled in (an array of them, or null, as the field is)."""
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return [parse_json_object(item) for item in value]
+    return parse_json_object(value)
+
+
 def filled(slot, arguments, summary):
     """The commission form of the child, filled by the model: asked here, checked against its schema and the records
-    this episode holds, and asked again in a valid form while it does not fit."""
+    this episode holds, and asked again in a valid form while it does not fit. Its open records are decoded."""
     job = None
     if slot == 'monitor':
         job = {item['handoff_ref']: item for item in summary['outstanding_jobs']}[arguments['handoff_ref']]
@@ -142,6 +159,11 @@ def filled(slot, arguments, summary):
 
     def problems(answer):
         invalid = []
+        for field in OPEN_FIELDS[slot]:
+            try:
+                decoded(answer[field])
+            except ModelOutputError:
+                invalid.append({'at': [field], 'rule': 'json_object_text'})
         for field in NAMED_RECORDS.get(slot, ()):
             value = answer[field]
             if value is None:
@@ -151,7 +173,8 @@ def filled(slot, arguments, summary):
                     invalid.append(missing([field] + ([] if index is None else [index]), reference, held))
         return invalid
 
-    return filled_form('message_to_child', INSTRUCTIONS, context, schema, problems)
+    form = filled_form('message_to_child', INSTRUCTIONS, context, schema, problems)
+    return {key: decoded(value) if key in OPEN_FIELDS[slot] else value for key, value in form.items()}
 
 
 def selection(slot, form, *extra):

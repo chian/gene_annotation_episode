@@ -178,9 +178,14 @@ TOOLS = {'result_catalog': result_catalog, 'api_result_operation': api_result_op
          'launch_instruction_lookup': launch_instruction_lookup}
 
 
+def _offered(summary):
+    """Waiting is a step only while the service job has not completed."""
+    return [name for name in OFFERED if name != 'wait_for_service_job' or not summary['execution_completed']]
+
+
 def _schema(summary):
     branches = []
-    for name in OFFERED:
+    for name in _offered(summary):
         arguments = deepcopy(ARGUMENTS[name])
         if name == 'api_result_operation':
             arguments['properties']['operation'] = {'type': 'string',
@@ -208,7 +213,7 @@ def _context(summary, ctx):
         'execution_target_description': summary['target_description'],
         'execution_completed': summary['execution_completed'],
         'callable_operations': [{'name': name, 'description': DESCRIPTIONS[name], 'arguments_schema': ARGUMENTS[name]}
-                                for name in OFFERED],
+                                for name in _offered(summary)],
         'result_catalog': summary['catalog'],
         'action_yields': summary.get('action_yields'),
         'last_local_outcome': summary['last_local_outcome'],

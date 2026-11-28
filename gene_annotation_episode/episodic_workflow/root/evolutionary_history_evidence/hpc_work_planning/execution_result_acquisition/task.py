@@ -21,8 +21,8 @@ request the job service refuses (the job has not ended: ``results_not_available`
 leave: ``result_not_in_catalog``; the transport is down) is the ``failed`` outcome the service returns: it is an
 outcome of the unit and earns what the summary earns, nothing.
 
-The task always offers a unit and never ends the Episode; the yield controller stops it. This episode does not wait
-for a job: a status request stays available when nothing else is.
+The task always offers a unit and never ends the Episode; the yield controller stops it. While the job was last
+observed queued or running only a status request is offered (it is the wait); it stays available when nothing else is.
 
 Settings (``ctx.settings``): ``log_window_bytes`` (the bound of the first window ``execution_results_collect``
 retains of each requested path) and the yield profiles (``yield_estimator.py``)."""
@@ -129,9 +129,9 @@ TOOLS = {'execution_results_status': execution_results_status,
 RESULT_INSTRUCTIONS = (
     '\n\nThe context shows the job (its last observed state and whether its results were fetched), the requested '
     'paths with their byte intervals, and the outcome of every operation so far. The job service fetches the result '
-    'files of a job only once the job has ended: before that it refuses with the failure code '
-    'results_not_available, nothing is acquired and the job stays open for a later acquisition. This episode does '
-    'not wait for a job. A fetched file is the file of the job\'s directory as it stood at the fetch, kept whole '
+    'files of a job only once the job has ended; the fetch is offered only when the job was not last observed queued or running, '
+    'and a fetch the service refuses (failure code results_not_available) acquires nothing and leaves the job open '
+    'for a later acquisition. A fetched file is the file of the job\'s directory as it stood at the fetch, kept whole '
     'with its digest; a window is a part of that one fetched file. The state of the job does not establish that '
     'the bytes are the output of that attempt.'
     '\n\nCredit. The credit is the credit unit times the fraction of the requested bytes that the retained windows '
@@ -146,10 +146,10 @@ ANSWER_INSTRUCTION = (
 
 
 def _catalog(summary):
-    """The operations offered now: a status request always, the fetch while the job is not closed, and a further
-    window once files are fetched."""
+    """The operations offered now: a status request always, the fetch while the job is not closed and was not last
+    observed queued or running, and a further window once files are fetched."""
     catalog = [STATUS]
-    if not summary['job']['closed']:
+    if not summary['job']['closed'] and summary['job']['last_observed_state'] not in ('queued', 'running'):
         catalog.append(COLLECT)
     if summary['fetched_files']:
         catalog.append({'name': 'execution_results_read',

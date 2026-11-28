@@ -36,7 +36,9 @@ MONITOR_SCHEMA = obj({
     'known_progress_refs': STRINGS, 'permitted_committed_record_types': STRINGS})
 MONITOR_INSTRUCTIONS = (
     'Commission the progress monitor for one execution target. This requests information; it never polls here.')
-RESULTS_SCHEMA = obj({'selector': {'type': 'object'}})
+RESULTS_SCHEMA = obj({'selector': {'anyOf': [
+    obj({'paths': STRINGS}),
+    obj({'paths': STRINGS, 'offset': {'type': 'integer', 'minimum': 0}, 'limit': {'type': 'integer', 'minimum': 1}})]}})
 RESULTS_INSTRUCTIONS = (
     'Commission result acquisition for the attached handoff of one plan. selector is the generic native selector: '
     'paths, or one path with offset and limit.')

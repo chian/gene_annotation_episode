@@ -128,7 +128,7 @@ def _own_outcome(value):
 
 def internal_summary(view):
     summary = {**view.parent_input, 'steps': [], 'credit': INITIAL_CREDIT, 'handoff_refs': [], 'result_refs': [],
-               'completed': False, 'facts': {}, 'last_status': None, 'last_outcome': None, 'feedback': None,
+               'completed': False, 'facts': {}, 'last_status': None, 'last_outcome': None,
                'lookups': [], 'api_progress': {}, 'job_identity': None, 'yield_table': None}
     progress = {}
     for unit in view.outcomes:
@@ -138,7 +138,6 @@ def internal_summary(view):
                                  'feedback': outcome.get('feedback')})
         summary['last_status'] = outcome['status']
         summary['last_outcome'] = outcome
-        summary['feedback'] = outcome.get('feedback')
         if unit['tool'] in ('launch_instructions', 'tool_knowledge'):
             summary['lookups'].append(outcome)
             continue

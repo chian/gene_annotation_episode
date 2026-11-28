@@ -1153,15 +1153,29 @@ TOOLS = {'hpc_initialize': hpc_initialize, 'hpc_read': hpc_read, 'hpc_compare': 
 
 # -------------------------------------------------------------------------------------- deciding and choosing
 
-def offered(ctx):
+def plan_choices(name, summary):
+    """The plans a commission of ``launch`` or ``results`` can name now: a launch needs a plan that is not closed and
+    not yet launched; the results need a plan whose original handoff is attached."""
+    plans = summary['ledger_view']['plans']
+    if name == 'launch':
+        launched = {item['plan_ref'] for item in summary['launches']}
+        return [plan['plan_ref'] for plan in plans if not plan['closed'] and plan['plan_ref'] not in launched]
+    return [plan['plan_ref'] for plan in plans if plan['handoff_ref'] is not None]
+
+
+def offered(ctx, summary):
     """The actions this decision offers: every model-facing tool (the history refresh only with the shared memory)
-    and the five child commissions."""
+    and the child commissions the state allows (a launch or the results only while a plan can take them)."""
     names = [name for name in TOOL_CATALOG if name != 'hpc_history_refresh' or memory_enabled(ctx)]
-    return names + list(CHILD_CATALOG)
+    return names + [name for name in CHILD_CATALOG
+                    if name not in ('launch', 'results') or plan_choices(name, summary)]
 
 
-def argument_schema(name):
-    return (TOOL_CATALOG[name] if name in TOOL_CATALOG else CHILD_CATALOG[name])[1]
+def argument_schema(name, summary):
+    schema = (TOOL_CATALOG[name] if name in TOOL_CATALOG else CHILD_CATALOG[name])[1]
+    if name in ('launch', 'results'):
+        return obj({'plan_ref': {**_TEXT, 'enum': plan_choices(name, summary)}})
+    return schema
 
 
 def output_schema(names):
@@ -1185,7 +1199,7 @@ def decide(summary, ctx):
         return ToolCall('hpc_read', {'reference': 'commission', 'ledger': summary['ledger_view']['ledger'],
                                      'scope': summary['scope']})
     settings = ctx.settings
-    names = offered(ctx)
+    names = offered(ctx, summary)
     commission = view['commission']
     context = {
         'hpc_commission': commission, 'hpc_owner_episode_id': view['owner_episode_id'],
@@ -1205,7 +1219,7 @@ def decide(summary, ctx):
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates',
                                                                       'hpc_work_planning'),
         'actions': [{'selection': name, 'description': (TOOL_CATALOG.get(name) or CHILD_CATALOG[name])[0],
-                     'input_schema': argument_schema(name)} for name in names]}
+                     'input_schema': argument_schema(name, summary)} for name in names]}
     if memory_enabled(ctx):
         context['hpc_shared_history_refs'] = view['shared_history_refs']
         # BLOCKED-ON-JOB-SERVICE: estimate_table; wanted call: the read below.
@@ -1238,12 +1252,12 @@ def action(response, summary, records, ctx):
         except json.JSONDecodeError:
             return [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
         rows = [{**row, 'at': ['arguments_json', *row['at']]}
-                for row in form_problems(arguments, argument_schema(answer['selection']))]
+                for row in form_problems(arguments, argument_schema(answer['selection'], summary))]
         if not rows and 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
             rows.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans))
         return rows
 
-    response = valid_answer('decide', response, output_schema(offered(ctx)), problems)
+    response = valid_answer('decide', response, output_schema(offered(ctx, summary)), problems)
     arguments = json.loads(response['arguments_json'])
     selection = response['selection']
     if selection in TOOLS:

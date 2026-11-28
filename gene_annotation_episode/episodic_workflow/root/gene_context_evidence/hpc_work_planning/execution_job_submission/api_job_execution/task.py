@@ -137,9 +137,10 @@ TOOLS = {'api_capabilities': api_capabilities, 'api_operation': api_operation,
 
 
 def _offered(summary, settings):
-    """The operations offered now. The wait only for a remote service job (the old ``permitted_common_actions``)."""
+    """The operations offered now. The wait only for a remote service job that exists (the old
+    ``permitted_common_actions``): it needs the job's handle."""
     names = ['api_operation']
-    if summary['version'] == SERVICE_JOB:
+    if summary['version'] == SERVICE_JOB and summary['job_identity'] is not None:
         names.append('wait_for_service_job')
     if 'tool_knowledge_directory' in settings:
         names.append('knowledge_lookup')

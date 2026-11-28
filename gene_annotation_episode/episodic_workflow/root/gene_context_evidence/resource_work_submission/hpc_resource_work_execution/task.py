@@ -34,7 +34,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting import selected_wait
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.gene_context_evidence.literature_investigation_prompt import (
-    INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
+    INSTRUCTIONS)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
@@ -207,17 +207,22 @@ def _catalog(summary, ctx):
     return [CAPABILITIES_ENTRY, *ctx.services[ADAPTER].read('catalog', summary['assignment'])]
 
 
+def _waitable(summary, ctx):
+    return bool(ctx.services[EVENTS].read('targets', summary['assignment']))
+
+
 def _branch(properties):
     return {'type': 'object', 'additionalProperties': False, 'required': list(properties), 'properties': properties}
 
 
-def _schema(catalog):
+def _schema(catalog, waitable):
+    """A wait is offered only while the episode holds native event targets (a job it can wait on)."""
     branches = [_branch({'kind': {'type': 'string', 'const': 'tool'},
                          'tool': {'type': 'string', 'const': item['name']}, 'arguments': item['input_schema']})
                 for item in catalog]
     branches.append(_branch({'kind': {'type': 'string', 'const': 'reason'}, 'commit': OPEN_RECORD}))
-    branches[-1]['properties']['evidence_processing'] = {'type': 'object', 'properties': {'kind': {'type': 'string'}}}
-    branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
+    if waitable:
+        branches.append(_branch({'kind': {'type': 'string', 'const': 'wait'}, 'condition': OPEN_RECORD}))
     for name, library in (('knowledge_lookup', knowledge_catalog), ('launch_instruction_lookup', launch_catalog)):
         branches.append(_branch({'kind': {'type': 'string', 'const': 'tool'},
                                  'tool': {'type': 'string', 'const': name},
@@ -228,11 +233,11 @@ def _schema(catalog):
             'properties': {'selection': {'anyOf': branches}}}
 
 
-def _instructions():
+def _instructions(waitable):
     text = replace_span(INSTRUCTIONS, 'A commissioned child returns ONLY', 'Do not execute native provider tools.',
                         HISTORY)
-    return (text + '\n' + GOAL + '\n' + REASONING_COMMIT_REQUIREMENT + KNOWLEDGE_INSTRUCTIONS
-            + LAUNCH_INSTRUCTIONS + NATIVE_EVENTS)
+    return (text + '\n' + GOAL + '\n' + KNOWLEDGE_INSTRUCTIONS + LAUNCH_INSTRUCTIONS
+            + (NATIVE_EVENTS if waitable else ''))
 
 
 def _context(summary, ctx):
@@ -259,8 +264,8 @@ def decide(summary, ctx):
     if not summary['prepared']:
         return ToolCall('prepare_resource_assignment', {'assignment': summary['assignment'],
                                                         'scope': summary['scope']})
-    return ModelRequest('REASONING', _instructions(), _context(summary, ctx),
-                        generation_schema(_schema(_catalog(summary, ctx))))
+    return ModelRequest('REASONING', _instructions(_waitable(summary, ctx)), _context(summary, ctx),
+                        generation_schema(_schema(_catalog(summary, ctx), _waitable(summary, ctx))))
 
 
 def _named_refs(value):
@@ -285,7 +290,7 @@ def _named_refs(value):
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command (it does not fit its schema, or names a record not held) gets a
     validity fix: the same command asked for again in a valid form."""
-    schema = _schema(_catalog(summary, ctx))
+    schema = _schema(_catalog(summary, ctx), _waitable(summary, ctx))
 
     def problems(answer):
         try:

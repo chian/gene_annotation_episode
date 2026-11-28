@@ -129,10 +129,7 @@ def named_refs(value):
 def reason(arguments, ctx):
     """Commit the model's typed reasoning (the old ``Store.commit_reasoning`` path of ``execute``; the owner of the
     interpretation accounts is named by the system). A reference the payload names that this Episode does not hold
-    raises and nothing is committed."""
-    unheld = [ref for ref in named_refs(arguments['commit']) if not ctx.store.holds(ref)]
-    if unheld:
-        raise LookupError('record_not_held:' + ','.join(unheld))
+    is made valid before the command (``action``)."""
     return ctx.store.commit_reasoning(arguments['commit'], arguments['scope'], ctx.operation_key)
 
 
@@ -232,7 +229,12 @@ def action(response, summary, records, ctx):
             decoded = decode_response(answer, schema)
         except ModelOutputError:
             return [{'at': [], 'rule': 'answer_does_not_parse'}]
-        return form_problems(decoded, schema)
+        rows = form_problems(decoded, schema)
+        selection = decoded['selection']
+        if not rows and selection['kind'] == 'tool' and selection['tool'] == REASON_TOOL:
+            rows = [{'at': ['selection', 'arguments', 'commit'], 'rule': 'record_not_held', 'named': ref}
+                    for ref in named_refs(selection['arguments']['commit']) if not ctx.store.holds(ref)]
+        return rows
 
     response = valid_answer('decide', response, generation_schema(schema), problems)
     value = decode_response(response, schema)
