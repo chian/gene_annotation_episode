@@ -17,7 +17,7 @@ import math
 from .task import TOOLS
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.experimental_activity_evidence.literature_reasoning import (
-    REASON_DESCRIPTION, reason as reasoning_unit, reason_schema as reasoning_schema, witness_problems)
+    REASON_DESCRIPTION, reason as reasoning_unit, reason_schema as reasoning_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_grading_instructions import (
     grading_section)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_investigation_prompt import (
@@ -62,8 +62,7 @@ def grade_reasoning(store, operation_key, arguments):
     schema = reasoning_schema(arguments['reasoning_schema'], False)
     schema = {**schema, 'required': list(schema['properties'])}
     form = filled_form('credit_assignment', REASON_DESCRIPTION + '\n' + REASONING_COMMIT_REQUIREMENT + grading_section(),
-                       arguments['reasoning_context'], schema,
-                       lambda answer: witness_problems(store, arguments['scope'], None, answer, no_page))
+                       arguments['reasoning_context'], schema, lambda answer: [])
     return reasoning_unit(store, arguments['scope'], None, form, operation_key, arguments['proposed_annotation_ref'],
                           no_page)
 

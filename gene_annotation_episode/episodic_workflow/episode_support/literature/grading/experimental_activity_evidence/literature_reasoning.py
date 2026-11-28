@@ -10,10 +10,7 @@ The other functions read what the episode's units answer for the commissioned li
 references: the relevant lead sources (own validated leads and the lead sources its children returned, merged in
 unit order) and the examined no-applicable-evidence spans with whether they cover the commissioned spans (the old
 ``lead_dispositions`` and ``screening_answers``)."""
-import json
-
 from gene_annotation_episode.domain import ContractError
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import missing
 from gene_annotation_episode.episodic_workflow.episode_support.findings.experimental_activity_evidence.scientific_findings import (
     FindingIdentity)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_experimental_contracts import (
@@ -25,7 +22,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.gradin
 from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.experimental_activity_evidence.literature_assay_grading_inputs import (
     assay_grading_population_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.experimental_activity_evidence.literature_assay_inputs import (
-    _WITNESS_FIELDS, _Sources)
+    _Sources)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.experimental_activity_evidence.literature_assay_grading_storage import (
     LiteratureAssayGradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
@@ -91,48 +88,6 @@ def validate_lead(store, lead, outcome, proposed):
         raise ContractError('literature_lead_subject_outside_witness')
     return {'source_ref': value['source_ref'], 'disposition': value['disposition'],
             'proposed_annotation_ref': value['proposed_annotation_ref']}
-
-
-def witness_problems(store, scope, page_source_ref, form, authorize_source_access):
-    """The validity rows (``validity_fix.missing`` form) of the filled ``reason`` form: every quoted witness of it (in
-    the form and in the JSON text of each grading's ``arguments``) whose source this Episode does not hold, or whose
-    quote is not what the source holds at its span (the row's ``choose_from`` is what the span holds); a grading's
-    ``arguments`` that is not JSON text gives a row too. Empty when every witness is found."""
-    repository = LiteratureAssayGradingRepository(store)
-
-    def read_source(ref, representation):
-        record = repository.source(scope, page_source_ref, ref)
-        authorize_source_access(ref, representation)
-        artifact = record['artifact_ref' if representation == 'original' else 'text_ref']
-        return {'artifact_ref': artifact, 'content': store.get_artifact(artifact)}
-    sources, rows = _Sources(read_source), []
-
-    def walk(value, at):
-        if isinstance(value, list):
-            for index, item in enumerate(value):
-                walk(item, [*at, str(index)])
-        elif isinstance(value, dict) and set(value) == set(_WITNESS_FIELDS):
-            try:
-                sources.witness(value, '')
-            except (ContractError, ExperimentalContractError):
-                try:
-                    content = sources.source(value['source_ref'], value['representation'])['content']
-                except (ContractError, ExperimentalContractError):
-                    rows.append(missing([*at, 'source_ref'], value['source_ref'], []))
-                    return
-                rows.append(missing([*at, 'quote'], value['quote'],
-                                    [content[value['start']:value['end']].decode('utf-8', 'replace')]))
-        elif isinstance(value, dict):
-            for name, item in value.items():
-                if name == 'arguments' and isinstance(item, str):
-                    try:
-                        walk(json.loads(item), [*at, name])
-                    except ValueError:
-                        rows.append({'at': [*at, name], 'rule': 'json_object_text'})
-                else:
-                    walk(item, [*at, name])
-    walk(form, [])
-    return rows
 
 
 def reason(store, scope, page_source_ref, arguments, operation_key, proposed_annotation_ref, authorize_source_access,

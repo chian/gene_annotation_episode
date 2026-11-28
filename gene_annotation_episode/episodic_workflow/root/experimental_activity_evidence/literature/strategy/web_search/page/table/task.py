@@ -19,6 +19,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ex
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import form_problems, valid_answer
 
+from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
+    FORMS, identity)
+
 from .credit import fill_scoring_form
 
 CHILD_SLOTS = {}
@@ -55,8 +58,14 @@ async def extract(arguments, ctx):
     holds it as one record. Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
     2026-11-22: multiple methods per passage allowed; behaviour to be watched)."""
     types = arguments['experiment_types']
-    return {'status': 'completed', 'experiment_types': types,
-            'record_refs': [fill_scoring_form(ctx.store, arguments, kind, text=TEXT, reading=READING) for kind in types]}
+    record_refs = []
+    for kind in types:
+        try:
+            record_refs.append(fill_scoring_form(ctx.store, arguments, kind, text=TEXT, reading=READING))
+        except (FORMS[kind].ExtractionRefused, identity.IdentityRefused) as refusal:   # a quote not found fails the unit; it still enters the iterator
+            return {'status': 'invalid', 'experiment_types': [], 'record_refs': [],
+                    'feedback': {'category': 'quote_not_found', 'code': str(refusal)}}
+    return {'status': 'completed', 'experiment_types': types, 'record_refs': record_refs}
 
 
 TOOLS = {'extract': extract}

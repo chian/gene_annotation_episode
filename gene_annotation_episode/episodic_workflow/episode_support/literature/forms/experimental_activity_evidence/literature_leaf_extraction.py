@@ -95,7 +95,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.gradin
     CLAIM_PREDICATES, EXPERIMENT_TYPE_LINES, experiment_types_of_predicate)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import missing
 
 # The extraction module of each experiment type: the commission's controlled value picks it (code, never the model).
 FORMS = {'spr': literature_spr_extraction, 'itc': literature_itc_extraction, 'bli': literature_bli_extraction, 'gci': literature_gci_extraction, 'fp': literature_fp_extraction, 'fret': literature_fret_extraction, 'mst': literature_mst_extraction, 'trp_quenching': literature_trp_extraction, 'fcs': literature_fcs_extraction, 'elisa': literature_elisa_extraction, 'alphascreen': literature_alpha_extraction, 'radioligand': literature_radioligand_extraction, 'spa': literature_spa_extraction, 'pulldown': literature_pulldown_extraction, 'emsa': literature_emsa_extraction, 'sec': literature_sec_extraction, 'dialysis': literature_dialysis_extraction, 'auc': literature_auc_extraction, 'split_reporter': literature_split_reporter_extraction, 'cetsa': literature_cetsa_extraction, 'y2h': literature_y2h_extraction, 'dsf': literature_dsf_extraction, 'pla': literature_pla_extraction, 'proximity': literature_proximity_extraction, 'bret': literature_bret_extraction, 'colocalization': literature_colocalization_extraction, 'spectro_direct': literature_spectro_direct_extraction, 'coupled_enzyme': literature_coupled_enzyme_extraction, 'redox_mediator': literature_redox_mediator_extraction, 'fluorogenic': literature_fluorogenic_extraction, 'luminescent': literature_luminescent_extraction, 'stopped_flow': literature_stopped_flow_extraction, 'quench_flow': literature_quench_flow_extraction, 'chromatographic': literature_chromatographic_extraction, 'stopped_colorimetric': literature_stopped_colorimetric_extraction, 'radiometric': literature_radiometric_extraction, 'separation_band': literature_separation_band_extraction, 'oxygen_electrode': literature_oxygen_electrode_extraction, 'ph_stat': literature_ph_stat_extraction, 'protein_film_electrochem': literature_protein_film_electrochem_extraction, 'itc_kinetics': literature_itc_kinetics_extraction, 'continuous_ms': literature_continuous_ms_extraction, 'nmr_timecourse': literature_nmr_timecourse_extraction, 'product_immunodetection': literature_product_immunodetection_extraction, 'zymogram': literature_zymogram_extraction, 'transport_cell_tracer_uptake': literature_transport_cell_tracer_uptake_extraction, 'transport_counterflow': literature_transport_counterflow_extraction, 'transport_fluorescent_reporter': literature_transport_fluorescent_reporter_extraction, 'transport_medium_analysis': literature_transport_medium_analysis_extraction, 'transport_oocyte_two_electrode': literature_transport_oocyte_two_electrode_extraction, 'transport_patch_clamp': literature_transport_patch_clamp_extraction, 'transport_planar_bilayer': literature_transport_planar_bilayer_extraction, 'transport_proteoliposome_tracer': literature_transport_proteoliposome_tracer_extraction, 'transport_ssm_electrophysiology': literature_transport_ssm_electrophysiology_extraction, 'transport_vesicle_probe_flux': literature_transport_vesicle_probe_flux_extraction, 'endpoint_colorimetric': literature_endpoint_colorimetric_extraction, 'endpoint_enzymatic_assay': literature_endpoint_enzymatic_assay_extraction, 'endpoint_gas_evolution': literature_endpoint_gas_evolution_extraction, 'endpoint_gel_band': literature_endpoint_gel_band_extraction, 'endpoint_hplc_uv': literature_endpoint_hplc_uv_extraction, 'endpoint_ms_quant': literature_endpoint_ms_quant_extraction, 'endpoint_nmr': literature_endpoint_nmr_extraction, 'endpoint_optical_plateau': literature_endpoint_optical_plateau_extraction, 'endpoint_radiometric': literature_endpoint_radiometric_extraction, 'endpoint_time_course_completion': literature_endpoint_time_course_completion_extraction, 'distribution_chiral': literature_distribution_chiral_extraction, 'distribution_enzymatic_endpoint': literature_distribution_enzymatic_endpoint_extraction, 'distribution_gc': literature_distribution_gc_extraction, 'distribution_gel_bands': literature_distribution_gel_bands_extraction, 'distribution_hplc': literature_distribution_hplc_extraction, 'distribution_lcms': literature_distribution_lcms_extraction, 'distribution_nmr': literature_distribution_nmr_extraction, 'distribution_optical_equilibrium': literature_distribution_optical_equilibrium_extraction, 'distribution_radio_tlc': literature_distribution_radio_tlc_extraction, 'coupling_atp_product': literature_coupling_atp_product_extraction, 'coupling_cofactor_product': literature_coupling_cofactor_product_extraction, 'coupling_electron_balance': literature_coupling_electron_balance_extraction, 'coupling_isotope_label': literature_coupling_isotope_label_extraction, 'coupling_limiting_reagent': literature_coupling_limiting_reagent_extraction, 'coupling_mass_balance': literature_coupling_mass_balance_extraction, 'coupling_oxygen_product': literature_coupling_oxygen_product_extraction, 'coupling_uncoupling_byproduct': literature_coupling_uncoupling_byproduct_extraction}
@@ -3849,35 +3848,13 @@ def extraction_context(experiment_type, content, already_stated, not_yet_stated,
     return context
 
 
-def quote_problems(answer, chunk):
-    """The validity rows (``validity_fix.missing`` form) of the filled form ``answer``: every quote of it that does not
-    occur in ``chunk``, and every quote that occurs more than once (the record takes the quote's one span). Empty when
-    every quote occurs exactly once."""
-    rows = []
-
-    def walk(value, at):
-        if isinstance(value, dict):
-            quote = value.get('quote')
-            if isinstance(quote, str):
-                first = chunk.find(quote) if quote else -1
-                if first < 0:
-                    rows.append(missing([*at, 'quote'], quote, []))
-                elif chunk.find(quote, first + 1) >= 0:
-                    rows.append({'at': [*at, 'quote'], 'rule': 'quote_occurs_exactly_once', 'named': quote})
-            for name, item in value.items():
-                walk(item, [*at, name])
-        elif isinstance(value, list):
-            for index, item in enumerate(value):
-                walk(item, [*at, str(index)])
-    walk(answer, [])
-    return rows
-
-
 def keep_leaf_record(store, arguments, answer):
     """Holds, through the scoped ``store``, the leaf record the filled form ``answer`` (under ``answer_schema``) makes for the
     window in ``arguments`` (``experiment_type``, ``source_ref``, ``chunk``, ``offset``, ``limit``, ``assertion_ref``); returns
-    its record ref."""
+    its record ref; a quote not found once in the window raises the form's ``ExtractionRefused`` (or ``IdentityRefused``)."""
     form, identity_answer = identity.split_answer(answer)
+    FORMS[arguments['experiment_type']].validate_answer(form, arguments['chunk'])
+    identity.validate_identity_answer(identity_answer, arguments['chunk'])
     record = leaf_record({'experiment_type': arguments['experiment_type'], 'answer': form, 'identity': identity_answer,
                           'source_ref': arguments['source_ref'], 'chunk': arguments['chunk'], 'offset': arguments['offset'],
                           'limit': arguments['limit'], 'assertion_ref': arguments['assertion_ref']})

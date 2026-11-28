@@ -8,7 +8,7 @@ to this leaf.
 
 The page's row resolution change stays the authoritative credit; this share is only the leaf's own progress."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    answer_schema, extraction_context, extraction_instructions, keep_leaf_record, newly_stated_share, quote_problems)
+    answer_schema, extraction_context, extraction_instructions, keep_leaf_record, newly_stated_share)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
@@ -26,7 +26,7 @@ def fill_scoring_form(store, arguments):
                          extraction_instructions(experiment_type, text=TEXT, continuing=bool(already_stated)),
                          extraction_context(experiment_type, arguments['chunk'], already_stated,
                                             arguments['not_yet_stated_fields'], text=TEXT),
-                         generation_schema(answer_schema(experiment_type)), lambda answer: quote_problems(answer, arguments['chunk']))
+                         generation_schema(answer_schema(experiment_type)), lambda answer: [])
     return keep_leaf_record(store, arguments, answer)
 
 
