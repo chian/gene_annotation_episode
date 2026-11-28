@@ -19,6 +19,10 @@ services (``BoundEpisode``); this type only calls them, and an episode's own fil
 | ``messages/internal_summary.py`` | ``internal_summary(view)`` -> summary |
 | ``messages/final_to_parent.py`` | ``return_form`` (with the required fields ``credit`` and ``finding``), ``final_to_parent(summary, completion, selection)`` -> result |
 
+A model can be asked anywhere in an episode: every function above, and any library function it calls, has the
+Episode's own model as ``episode_model()`` (set by this type around every call it makes into an episode's code);
+a tool has it also as ``ctx.model``. Nobody is handed a model.
+
 ``episode.py`` defines exactly one ``class X(EpisodeBinding)`` in a module named ``<package>.episode`` and assigns
 each member from its file; each function, and each tool, must be a module-level function of the file named above
 (``<package>.credit``, ``<package>.task``, ``<package>.messages.internal_summary``, ...). ``__init_subclass__``
@@ -118,6 +122,7 @@ whose action the caller names. Steps 1, 4 and 5 are unchanged.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import contextvars
 from dataclasses import dataclass, replace
 import inspect
 import math
@@ -152,6 +157,30 @@ class _Unbounded:
 # What a ``ceiling`` returns, deliberately and for one action, when the credit that action can add has no finite upper
 # bound. There is no default: a ``ceiling`` answers for every action its episode offers.
 UNBOUNDED = _Unbounded()
+
+
+_EPISODE_MODEL = contextvars.ContextVar('episode_model')
+
+
+def episode_model():
+    """The model of the Episode whose code is running. Every function of an episode, and any library function it
+    calls, asks it directly: ``episode_model().ask(role, instructions, context, output_schema)`` in a plain function
+    (an identical request is answered once for the Episode), ``await episode_model().complete(...)`` in a coroutine (a
+    call of the unit in progress). Nobody is handed a model; outside an episode's code there is none."""
+    try:
+        return _EPISODE_MODEL.get()
+    except LookupError:
+        raise LookupError('episode_model_asked_outside_the_code_of_an_episode') from None
+
+
+def _within(model, function, *arguments):
+    """``function(*arguments)``, a function of an Episode, with that Episode's ``model`` as ``episode_model()``; the
+    caller's own is back when it returns (a child's functions run between two calls of its parent's)."""
+    token = _EPISODE_MODEL.set(model)
+    try:
+        return function(*arguments)
+    finally:
+        _EPISODE_MODEL.reset(token)
 
 
 @dataclass(frozen=True)
@@ -496,16 +525,17 @@ class EpisodeBinding:
         return Commission(EpisodeRequest(goal, JsonRecord(entry_input['message']), contract), assignment,
                           tuple(entry_input['selection']))
 
-    def parent_input(self, assignment, request):
-        """What the Episode's ``read_from_parent`` makes of its assignment: the only place an assignment is read."""
-        return _closed(self._member('read_from_parent')(dict(assignment), request.message.as_record()),
+    def parent_input(self, assignment, request, model):
+        """What the Episode's ``read_from_parent`` makes of its assignment: the only place an assignment is read.
+        ``model``: the Episode's model, which exists before the rest of what the runner binds to it."""
+        return _closed(_within(model, self._member('read_from_parent'), dict(assignment), request.message.as_record()),
                        'parent_input')
 
-    def _summary(self, view):
-        return _closed(self._member('internal_summary')(view), 'summary')
+    def _summary(self, view, bound):
+        return _closed(_within(bound.model, self._member('internal_summary'), view), 'summary')
 
     def _credit_of(self, summary, bound):
-        return _credit(self._member('credit')(summary, bound.reader), self.binding_path)
+        return _credit(_within(bound.model, self._member('credit'), summary, bound.reader), self.binding_path)
 
     def build_controller(self, bound, settings):
         """The episode's yield controller over the credit of its summary before any unit. That credit is computed
@@ -517,9 +547,9 @@ class EpisodeBinding:
                                controller_state=None, episode_ref=EpisodeRef(bound.run_id, bound.path),
                                request=bound.request, parent_input=bound.parent_input, outcomes=(),
                                records=bound.reader)
-            return self._credit_of(self._summary(view), bound)
-        return self._member('yield_controller')(bound.initial_credit.recorded(before_any_unit), settings,
-                                                bound.parent_input)
+            return self._credit_of(self._summary(view, bound), bound)
+        return _within(bound.model, self._member('yield_controller'), bound.initial_credit.recorded(before_any_unit),
+                       settings, bound.parent_input)
 
     def build_episode(self, grain, bound, child_builders):
         source = _SystemSource(self, bound, child_builders)
@@ -594,14 +624,18 @@ class _SystemSource:
         self._binding, self._bound, self._builders = binding, bound, child_builders
         self.episode = None
 
+    def _call(self, function, *arguments):
+        """A function of this Episode, called with this Episode's model as ``episode_model()``."""
+        return _within(self._bound.model, function, *arguments)
+
     def _controller_input(self, view, position, outcome, chosen=None):
-        summary = self._binding._summary(view.with_unit(outcome))
+        summary = self._binding._summary(view.with_unit(outcome), self._bound)
         context = {'progress_time': self._bound.progress.receipt(position)}
         if isinstance(view.controller_state, ForecastYieldState):
             context['forecast'] = self._forecast_facts(summary, position, chosen)
         member = getattr(type(self._binding), 'items_remaining', None)
         if member is not None:
-            remaining = member(summary)
+            remaining = self._call(member, summary)
             if remaining is not None:
                 if type(remaining) is not int or remaining < 0:
                     raise TypeError('episode_items_remaining_must_be_none_or_an_integer_at_least_0:'
@@ -628,7 +662,7 @@ class _SystemSource:
             if self._binding.child_slots:
                 raise TypeError('forecast_episode_with_children_must_supply_outcome_pending:' + path)
             return False
-        pending = member(summary, self._bound.reader, position)
+        pending = self._call(member, summary, self._bound.reader, position)
         if type(pending) is not bool:
             raise TypeError('episode_outcome_pending_must_be_a_boolean:' + path + ':' + repr(pending))
         return pending
@@ -663,7 +697,7 @@ class _SystemSource:
             return None
         if not forecast:
             raise TypeError('resume_action_requires_a_forecast_controller:' + path)
-        resume = member(summary, self._bound.reader, context)
+        resume = self._call(member, summary, self._bound.reader, context)
         if resume is None:
             return None
         if (not isinstance(resume, Mapping) or set(resume) != {'action_type', 'arguments', 'due'}
@@ -681,14 +715,14 @@ class _SystemSource:
         return ToolCall(resume['action_type'], dict(resume['arguments']))
 
     def _ceiling_of(self, summary, action_type, arguments, context):
-        return _ceiling(self._binding._member('ceiling')(summary, self._bound.reader, action_type, arguments, context),
-                        self._binding.binding_path, action_type)
+        return _ceiling(self._call(self._binding._member('ceiling'), summary, self._bound.reader, action_type, arguments,
+                                   context), self._binding.binding_path, action_type)
 
     def _offered_ceilings(self, summary, context, resume):
         """The ceiling of every action type a decision offers: the episode's ``offered_actions``; while a resume is owed
         (``resume``) its action type must be among them, and when it is due it is the only one."""
         path = self._binding.binding_path
-        names = self._binding._member('offered_actions')(summary, context)
+        names = self._call(self._binding._member('offered_actions'), summary, context)
         if (not isinstance(names, (list, tuple)) or len(set(names)) != len(names)
                 or any(type(name) is not str or not name for name in names)):
             raise TypeError('episode_offered_actions_must_be_distinct_action_type_names:' + path + ':' + repr(names))
@@ -719,7 +753,7 @@ class _SystemSource:
             raise TypeError('situations_requires_a_forecast_controller:' + path)
         found = {}
         for action_type, arguments in arguments_of.items():
-            listed = member(summary, self._bound.reader, action_type, arguments, context)
+            listed = self._call(member, summary, self._bound.reader, action_type, arguments, context)
             if (not isinstance(listed, (list, tuple)) or (arguments is not None and len(listed) != 1)
                     or any(not isinstance(situation, (list, tuple))
                            or any(type(level) is not str or not level for level in situation) for situation in listed)):
@@ -734,8 +768,8 @@ class _SystemSource:
         actions and arguments the ceilings of ``offered`` were asked with."""
         if not isinstance(view.controller_state, ForecastYieldState):
             return None
-        return view.controller_state.forecast({name: _written(ceiling) for name, ceiling in offered.items()},
-                                              situations)
+        return self._call(view.controller_state.forecast,
+                          {name: _written(ceiling) for name, ceiling in offered.items()}, situations)
 
     def _best(self, summary, action_type, context):
         """The arguments of the commission that reaches the action's ceiling asked with ``arguments`` None, from the
@@ -743,7 +777,7 @@ class _SystemSource:
         member = getattr(type(self._binding), 'best_arguments', None)
         if member is None:
             return None
-        best = member(summary, self._bound.reader, action_type, context)
+        best = self._call(member, summary, self._bound.reader, action_type, context)
         return None if best is None else _closed(best, 'best_arguments')
 
     def _shown(self, rows, summary=None, context=None):
@@ -811,14 +845,14 @@ class _SystemSource:
         position = view.units_consumed
         self._bound.position.begin(position)
         self._began = time.monotonic()
-        return position, self._binding._summary(view)
+        return position, self._binding._summary(view, self._bound)
 
     def next_decision(self, view):
         """What the episode's ``decide`` returns for the unit after ``view``: called with the summary
         and the unit's decision context. The model is not asked and no unit is made
         (``EpisodeRun.next_decision``)."""
         position, summary = self._choosing(view)
-        return self._binding._member('decide')(summary, self._bound.decision_context(position))
+        return self._call(self._binding._member('decide'), summary, self._bound.decision_context(position))
 
     def unit_of(self, view, action):
         """The unit after ``view`` of an action the run's caller names in place of the episode's own decision
@@ -842,7 +876,7 @@ class _SystemSource:
             decision = self._resume_call(resume)
             return self._unit(view, position, decision, summary, context, offered)
         decide, act = self._binding._member('decide'), self._binding._member('action')
-        decision = decide(summary, context)
+        decision = self._call(decide, summary, context)
         if isinstance(decision, ModelRequest):
             rows = self._forecast_rows(view, offered, situations)
             if rows is not None:
@@ -850,12 +884,12 @@ class _SystemSource:
             response = await self._bound.model.complete(decision.role, decision.instructions, decision.context,
                                                         decision.output_schema)
             # The task turns the model's answer into the step and the step runs: nothing judges the answer afterwards.
-            decision = act(response, summary, self._bound.reader, context)
+            decision = self._call(act, response, summary, self._bound.reader, context)
             while isinstance(decision, FixRequest):
                 # A validity fix: the answer could not be made into a command, so the task asks for a valid form of it.
                 response = await self._bound.model.complete(decision.role, decision.instructions, decision.context,
                                                             decision.output_schema)
-                decision = act(response, summary, self._bound.reader, context)
+                decision = self._call(act, response, summary, self._bound.reader, context)
         return self._unit(view, position, decision, summary, context, offered)
 
     def _unit(self, view, position, decision, summary, context, offered):
@@ -878,9 +912,13 @@ class _SystemSource:
 
         async def extract(_call):
             attempt = bound.attempts.begin(position, label, arguments)
-            value = tools[call.name](arguments, bound.context(attempt))
-            if inspect.isawaitable(value):
-                value = await value
+            token = _EPISODE_MODEL.set(bound.model)
+            try:
+                value = tools[call.name](arguments, bound.context(attempt))
+                if inspect.isawaitable(value):
+                    value = await value
+            finally:
+                _EPISODE_MODEL.reset(token)
             bound.attempts.end()
             outcome = _closed({'kind': 'tool', 'tool': call.name, 'arguments': arguments, 'outcome': value,
                                'produced': bound.custody.attempt_produced()}, 'tool_outcome')
@@ -894,7 +932,7 @@ class _SystemSource:
             raise LookupError('task_child_slot_not_declared:' + binding.binding_path + ':' + str(call.slot))
         builder = self._builders[call.slot]
         arguments = _closed(dict(call.arguments), 'child_arguments')
-        message = binding._member('msg_to_child')(call.slot, arguments, summary)
+        message = self._call(binding._member('msg_to_child'), call.slot, arguments, summary)
         if not isinstance(message, ChildMessage):
             raise TypeError('msg_to_child_must_return_a_ChildMessage:' + binding.binding_path)
         asked = _closed({'slot': call.slot, 'arguments': arguments,
@@ -912,7 +950,7 @@ class _SystemSource:
 
         def project(result, completion, request):
             admitted = builder.admit(result, message.selection)
-            report = _closed(read(call.slot, admitted, summary, bound.reader), 'child_report')
+            report = _closed(self._call(read, call.slot, admitted, summary, bound.reader), 'child_report')
             outcome = {**asked, 'kind': 'child', 'completion': completion.as_record(), 'result': admitted,
                        'report': report}
             return ChildProjection({REPORT_FIELD: report}, outcome, self._unit_input(view, position, outcome, chosen))
@@ -921,10 +959,11 @@ class _SystemSource:
     def build_result(self, record):
         completion = {'ended_by': record.ended_by, 'units_consumed': record.units_consumed,
                       'credit': closing_credit(record, self._binding.binding_path)}
-        return JsonRecord(self._binding._member('final_to_parent')(
-            self._binding._summary(self.episode.view_of(record)), completion, self._bound.selection))
+        return JsonRecord(self._call(self._binding._member('final_to_parent'),
+                                     self._binding._summary(self.episode.view_of(record), self._bound), completion,
+                                     self._bound.selection))
 
 
 __all__ = ['ALWAYS_RETURNED', 'CEILING_TOLERANCE', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'FixRequest', 'ModelRequest',
            'SUPPLIED_BY_FILE', 'SIGNATURES', 'ToolCall', 'YIELD_CONTROLLERS', 'closing_credit',
-           'controller_input_schema']
+           'controller_input_schema', 'episode_model']

@@ -502,11 +502,12 @@ def _link(journal, run_id, entry, collaborators, prepared):
         journal.open_episode(run_id, episode_path, path, {'request': episode_request.as_record(),
                                                           'assignment': dict(assignment),
                                                           'selection': list(episode_commission.selection)})
+        model = RecordedModel(journal, run_id, episode_path, episode_id, provider, position)
         bound = BoundEpisode(
             run_id, path, episode_path, episode_key, episode_id, episode_request, assignment,
-            binding.parent_input(assignment, episode_request), episode_commission.selection, return_form,
+            binding.parent_input(assignment, episode_request, model), episode_commission.selection, return_form,
             ProgressClock(EpisodeRecorder(journal, run_id, episode_path), run_id=run_id, episode_id=episode_id),
-            grains[path], position, RecordedModel(journal, run_id, episode_path, episode_id, provider, position),
+            grains[path], position, model,
             custody, RecordReader(store, custody, rows), ScopedStore(store, custody, rows, (run_id, episode_id)),
             run_services.view(binding.services, custody), ServiceReads(journal, run_id, episode_path),
             UnitAttempts(journal, run_id, episode_path, custody, position),

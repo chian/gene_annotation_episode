@@ -22,8 +22,9 @@ message per line). Its configuration is the ``[models]`` table of the packaged
 - one table per role (``FAST``, ``REASONING``): ``{model, reasoning_effort}``;
   the ``role`` argument of ``complete`` names one of them.
 
-``models.routing`` maps a binding's route names to roles; it is binding
-configuration and is not read here.
+``models.routing`` maps the name of a use to a role: a caller that names a use
+is answered by that role's model, so the uses that should not share a setting are
+set apart there; a caller that names a role is answered by it.
 
 Every call starts its own app-server process inside the caller's workflow
 budget (``tools/one_workflow.sh``), opens one ephemeral thread, runs one turn
@@ -140,7 +141,11 @@ def _parse_config(config):
         roles[name] = (table['model'], table['reasoning_effort'])
     if not roles:
         raise ModelProviderConfigError('model_config_has_no_roles')
-    return command, authentication, roles
+    routing = config.get(_ROUTING_KEY, {})
+    if (not isinstance(routing, Mapping)
+            or any(not _non_empty_text(use) or role not in roles for use, role in routing.items())):
+        raise ModelProviderConfigError('model_config_routing_invalid')
+    return command, authentication, roles, dict(routing)
 
 
 def _official_endpoint(value, hosts):
@@ -163,7 +168,7 @@ class ModelProvider:
     """
 
     def __init__(self, config, directory, cwd):
-        self._command, self._authentication, self._roles = _parse_config(config)
+        self._command, self._authentication, self._roles, self._routing = _parse_config(config)
         self._config = json.loads(json.dumps(dict(config), allow_nan=False))
         self._directory = Path(directory)
         self._cwd = Path(cwd).resolve()
@@ -202,7 +207,9 @@ class ModelProvider:
         return context_text, schema
 
     async def complete(self, episode_id, role, instructions, context, output_schema):
-        """Send ``instructions``, ``context`` and the strict ``output_schema``; return the parsed response."""
+        """Send ``instructions``, ``context`` and the strict ``output_schema``; return the parsed response. ``role``
+        names a use of the ``routing`` table, which gives its role, or a role itself."""
+        role = self._routing.get(role, role)
         context_text, schema = self._check_arguments(episode_id, role, instructions, context, output_schema)
         async with self._serial:
             self._calls += 1

@@ -56,7 +56,9 @@ can keep a diagnostic from being read as a source; nothing is kept for it but th
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
+import contextvars
 from dataclasses import dataclass
 import threading
 
@@ -97,18 +99,47 @@ class UnitPosition:
         self.position = position
 
 
-class RecordedModel:
-    """The run's model provider for one Episode; every call is recorded and replayed by unit and call index.
+# The position an ``ask`` is recorded under: no unit has it, so it is apart from every positional call.
+ASKED = -1
 
-    The same object serves the decision loop (``decide`` asking through a ``ModelRequest``) and the Episode's
-    tools (``ctx.model``): the calls of one unit position are numbered in the order they are made, the decision's
-    first and the tool's after them, so a unit that runs again is given its recorded responses in the same order.
+
+def _apart(coroutine):
+    """Run ``coroutine`` to its end on a thread of its own, with the caller's context, and return its value: for a
+    caller that is not a coroutine, whose own event loop cannot wait for it."""
+    context, box = contextvars.copy_context(), {}
+
+    def run():
+        try:
+            box['value'] = context.run(asyncio.run, coroutine)
+        except BaseException as error:
+            box['error'] = error
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join()
+    if 'error' in box:
+        raise box['error']
+    return box['value']
+
+
+class RecordedModel:
+    """The run's model provider for one Episode; every call is recorded and replayed.
+
+    Any code of the Episode asks it: its functions and the library functions they call through
+    ``method_loop.episode_model()``, its tools also through ``ctx.model``. ``complete`` (a coroutine) is a call of its
+    unit position: the calls of one position are numbered in the order they are made, the decision's first and the
+    tool's after them, so a unit that runs again is given its recorded responses in the same order. ``ask`` (not a
+    coroutine) answers an identical request once for the Episode and gives that answer whenever the request is made
+    again, in this process and after a resume, so a function the system computes again and again (the summary, the
+    credit, a ceiling, a message) asks only once; it is recorded under ``ASKED``, apart from the positional calls,
+    and neither changes the other's numbering.
     """
 
     def __init__(self, journal, run_id, path, episode_id, provider, position):
         self._journal, self._run_id, self._path = journal, run_id, tuple(path)
         self._episode_id, self._provider, self._position = episode_id, provider, position
         self._calls = {}
+        self._asked = {content_digest(call['request']): call['response']
+                       for call in journal.model_calls(run_id, self._path) if call['position'] == ASKED}
 
     async def complete(self, role, instructions, context, output_schema):
         position = self._position.position
@@ -122,6 +153,17 @@ class RecordedModel:
         response = await self._provider.complete(self._episode_id, role, instructions, context, output_schema)
         return self._journal.record_model_call(self._run_id, self._path, position, index, request,
                                                closed_copy(response, 'model_response', TypeError))
+
+    def ask(self, role, instructions, context, output_schema):
+        request = closed_copy({'role': role, 'instructions': instructions, 'context': context,
+                               'output_schema': output_schema}, 'model_request', TypeError)
+        key = content_digest(request)
+        if key not in self._asked:
+            response = _apart(self._provider.complete(self._episode_id, role, instructions, context, output_schema))
+            self._asked[key] = self._journal.record_model_call(
+                self._run_id, self._path, ASKED, len(self._asked), request,
+                closed_copy(response, 'model_response', TypeError))
+        return closed_copy(self._asked[key], 'model_response', TypeError)
 
 
 class InitialCredit:
