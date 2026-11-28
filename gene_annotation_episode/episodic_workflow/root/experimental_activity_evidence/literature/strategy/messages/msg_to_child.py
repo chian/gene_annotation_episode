@@ -28,7 +28,7 @@ INSTRUCTIONS = ('Give the objective for the search child handed the query with r
 
 def objective_of(arguments, summary):
     schema = obj({'objective': OBJECTIVE})
-    context = {'search_query_ref': arguments['search_query_ref'],
+    context = {'search_query_ref': arguments['search_query_ref'], 'claim': summary['claim'],
                'literature_assignment': summary['literature_assignment'],
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'child_returns': summary['child_returns']}

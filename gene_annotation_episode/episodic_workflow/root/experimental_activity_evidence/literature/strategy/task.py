@@ -39,7 +39,7 @@ CHILD_DESCRIPTION = (
 # The tool the model writes a query with. Code keeps it as a record of this episode and the web search child runs it.
 WRITE_SEARCH = 'write_search'
 WRITE_SEARCH_DESCRIPTION = (
-    'Write one literature query (the query text of the provider literature search). Nothing is searched here: the query is kept as a record of yours and appears in input_list '
+    'Write one literature query. The provider is Europe PMC (its REST search over article records); the query is Europe PMC query syntax: words and quoted phrases, AND / OR / NOT, field tags such as TITLE:, ABSTRACT: and AUTH:, and parentheses. Europe PMC takes no site: filters. Nothing is searched here: the query is kept as a record of yours and appears in input_list '
     'with its reference; hand its reference to the search child, which runs it.')
 SEARCH_DEFINITION = access_library._DEFINITIONS['public.literature.search']
 SEARCH_REQUEST_PROVIDER = 'europepmc_search_request'
@@ -136,7 +136,7 @@ def child_options(summary):
 def decide(summary, ctx):
     """Ask the model for the next unit, shown the assignment, its own outcomes, the credit definition, the queries
     written and handed out, the children's returns, the tools, the measured time and the yield table."""
-    context = {'goal': GOAL, 'scope': summary['scope'], 'literature_assignment': summary['literature_assignment'],
+    context = {'goal': GOAL, 'scope': summary['scope'], 'claim': summary['claim'], 'literature_assignment': summary['literature_assignment'],
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'literature_goal_plan': summary['literature_goal_plan'],
                'credit_binding': summary['credit_binding'], 'last_local_outcome': summary['last_local_outcome'],

@@ -174,7 +174,8 @@ def internal_summary(view):
             'candidate_hit_feature_kinds': [{'candidates': table['targets'][target]['hit_feature_kinds']}
                                             for target in details['a101_sheet']['targets']],
             # the claims this episode holds, each with the annotation it was made from, read from the claim tool's traces
-            'claims': [{**claim, 'annotation': trace['annotation'], 'target_ref': [trace['subject_ref']]}
+            'claims': [{**claim, 'annotation': trace['annotation'], 'target_ref': [trace['subject_ref']],
+                        'record_refs': returned_with_names(records, claim['record_refs'])}
                        for trace in (json.loads(records.get_artifact(source['artifact_ref']))
                                      for source in records.list('source') if source['provider'] == TRACE_PROVIDER)
                        for claim in trace['claims']],

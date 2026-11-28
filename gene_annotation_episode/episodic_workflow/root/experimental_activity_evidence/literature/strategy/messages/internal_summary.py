@@ -55,7 +55,14 @@ def internal_summary(view):
     examined = examined_article_refs(parent, children)
     last = view.outcomes[-1] if view.outcomes else None
     assignment = {**strategy, 'literature_task': task, 'proposed_annotation_ref': parent['proposed_annotation_ref']}
+    hypothesis = records.get(parent['proposed_annotation_ref'])
+    partner = hypothesis['value']
+    claim = {'predicate': hypothesis['predicate'],
+             'subjects': [records.get(ref).get('label') or ref for ref in hypothesis['subject_refs']],
+             'partner': (records.get(partner['ref']).get('label') or partner['ref'] if partner.get('type') in ('term_ref', 'reference')
+                         else partner)}
     return {
+        'claim': claim,
         'literature_assignment': assignment, 'strategy': strategy,
         'task': task, 'task_key': parent['task_key'], 'proposed_annotation_ref': parent['proposed_annotation_ref'],
         'scope': parent['scope'],

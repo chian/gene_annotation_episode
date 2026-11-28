@@ -82,7 +82,7 @@ ASSESS = 'assess_search_results'
 FETCH = 'fetch_search_hit'
 FETCH_DESCRIPTION = (
     'Pick one UNPROCESSED hit of the search results (input_list: PMCIDs) to have examined. Choose the hit from '
-    'context.page_candidates (its Jev probability, provider rank, title, description and the measured outcomes of the '
+    'context.page_candidates (its assessment probability, provider rank, title, description and the measured outcomes of the '
     'previous pages). Code then obtains the hit\'s paper (the operation of public_literature_read; an article already '
     'held is opened without a new fetch) and, when that completes, commissions the page on the paper with no further '
     'choice of yours; a hit whose fetch fails is done, is shown in context.hit_fetches with the provider status and is '
@@ -112,14 +112,14 @@ CHILD_ARGUMENTS = {'page': ('The page on the paper of the hit the model picked, 
 
 INSTRUCTIONS = (
     'You own an iterative scientific annotation improvement, not a tool itinerary. The provider search for your query '
-    'has been run and Jev has scored every hit once. You pick ONE unprocessed hit per decision (fetch_search_hit); code '
+    'has been run and the search-result assessment has scored every hit once. You pick ONE unprocessed hit per decision (fetch_search_hit); code '
     'obtains its paper and the page examines it. You read nothing and extract nothing, and nothing is assessed by a '
     'reasoning commit: grading of what the leaves extract is automatic and its results come back as child_returns. '
     'Only the numerical controller decides when you stop.\n')
 CHILD_GUIDANCE = ('\nA search result is one hit of a provider\'s result list (its PMCID, title, journal, year and '
-                  'abstract). Jev has measured every hit once against the Search Goal. context.page_candidates shows, '
-                  'for the UNPROCESSED hits only, each one\'s provider rank, title, description and Jev assessment '
-                  '(relevance_probability: Jev\'s probability that the hit can contribute to the Search Goal), and the '
+                  'abstract). The search-result assessment has measured every hit once against the Search Goal. context.page_candidates shows, '
+                  'for the UNPROCESSED hits only, each one\'s provider rank, title, description and assessment '
+                  '(relevance_probability: the assessment\'s probability that the hit can contribute to the Search Goal), and the '
                   'measured results of the previous pages (previous_page_children). These are measurements for your '
                   'planning, not a rule that the largest probability must be selected: use them and the realized '
                   'results of previous pages to choose the next hit worth examining. context.hit_fetches shows which '
@@ -263,7 +263,8 @@ def decide(summary, ctx):
         return ToolCall(ASSESS, {'goal': summary['jev_search_goal'], 'results': summary['search_result_candidates']})
     if summary['pending_page'] is not None:
         return ChildCall('page', summary['pending_page'])
-    context = {'goal': GOAL, 'scope': summary['scope'], 'literature_assignment': summary['literature_assignment'],
+    context = {'goal': GOAL, 'scope': summary['scope'], 'claim': summary['jev_search_goal']['subject'],
+               'literature_assignment': summary['literature_assignment'],
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'literature_goal_plan': summary['literature_goal_plan'],
                'credit_binding': summary['credit_binding'], 'last_local_outcome': summary['last_local_outcome'],
