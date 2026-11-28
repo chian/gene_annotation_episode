@@ -96,7 +96,7 @@ def action(response, summary, records, ctx):
     def problems(answer):
         invalid, chosen = [], answer['action']
         if chosen['name'] in ('monitor', 'extract'):
-            held = [] if summary['job'] is None else [summary['job']['handoff']['id']]
+            held = [] if summary['job'] is None else [summary['job']['handoff_ref']]
             if chosen['handoff_ref'] not in held:
                 invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
         if chosen['name'] == 'launch':
