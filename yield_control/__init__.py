@@ -1679,7 +1679,7 @@ class CompletionYieldController:
 #   does not share as a leading prefix (the same situation: 1; a row that records no situation has the empty one, so
 #   k is the number of levels of s). An offered action with several possible situations is forecast in each: its
 #   forecast is the highest of them, and unknown if any of them is unknown; its row lists them all (``situations``).
-#   The gate and the ledger row of a chosen action are of the one situation of its arguments. An episode that
+#   The ledger row of a chosen action is of the one situation of its arguments. An episode that
 #   supplies no situations has the empty situation everywhere: every likeness is 1 and nothing above changes. The
 #   units of one episode carry situations all or none: a mix (a journal recorded before its episode supplied them,
 #   continued after) raises.
@@ -1700,7 +1700,7 @@ class CompletionYieldController:
 #   estimator takes no weight per mark, so within the run every unit of k counts in full whatever its situation:
 #   likeness reaches the forecast through the ledger's rows only. With no unit of k in this run, or a fit without a
 #   normal band, the run's estimate is unknown: the forecast is then the ledger's mean if the ledger's share is at
-#   least one half, else unknown (never a stop or a refusal). With no ledger row W is 0 and the forecast is the run's
+#   least one half, else unknown (never a stop). With no ledger row W is 0 and the forecast is the run's
 #   estimate alone. ``ledger_prior_rows`` keeps its place inside the ledger's mean share and adds nothing to W.
 # * the cost of ``a`` is its expected seconds, which the episode's cost estimator gives (the contract is above
 #   ``expected_seconds_from_history``). That one, the plain cost estimator, gives: for an action type of ``job_kinds``
@@ -1714,10 +1714,6 @@ class CompletionYieldController:
 #   2026-11-21: "the head must finish parked jobs": a job a child launched and returned parked); the unit's facts say so
 #   (``must_continue``, from the episode's ``resume_action``, ``method_loop.episode_type``), and while it is true the
 #   controller does not stop, whatever the forecasts. There is no default: every unit's facts say whether it must.
-# * the per-action gate (``method_loop.episode_type``): the same threshold also refuses the model's chosen action
-#   before it runs when its forecast does not exceed it (the owner: "since the numbers for credit are very similar, you
-#   should be able to find one threshold to cap wasteful actions reasonably well"). It is a forecast comparison, not a
-#   budget. An unknown forecast is not refused.
 # ============================================================================
 
 FORECAST_VERSION = "forecast_yield"

@@ -9,7 +9,7 @@ The parameters are this episode's own (``FORECAST``), starting values of 2026-11
 from this episode's own real runs. ``exchange_rate`` is credit per second. A firm claim at a new place earns about 1
 (``blast_claims``: the value of a place is run / (run + 1), the family's weight 1). A search at the service has taken from
 a few minutes to a quarter of an hour, so at 0.0005 credit per second a search costs about 0.1 to 0.45: it is taken while
-such searches are forecast to earn a good part of one new firm claim and refused once they have earned little.
+such searches are forecast to earn a good part of one new firm claim and shown as not worth its cost once they have earned little.
 The ledger and the run (the owner, 2026-11-25, after the first real run, in which one search that found nothing made
 the forecast of every other search 0 and ended the episode with seven databases untried: "the ledger forecaster needs to
 be better really"; "Yes, that is much better if you can cluster by situation"; "history is thin means you don't know a

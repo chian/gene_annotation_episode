@@ -60,12 +60,8 @@ The loop of one Episode:
    completion, the ceilings the next decision will offer, it adds the forecast of every offered action to the model's
    request under the key ``action_forecasts`` (one row per offered action: ``action_type``, ``ceiling`` (a number or
    ``'unbounded'``), ``forecast_gain`` and ``expected_seconds`` (numbers or ``'unknown'``) and ``worth`` (the forecast exceeds
-   expected seconds x exchange rate, or is unknown); facts only, a task changes nothing for it), it refuses the
-   chosen action before any unit when its forecast (for the ceiling asked with its arguments) is not worth its
-   cost, exactly like a ``Rejected`` (feedback ``{'status': 'invalid', 'category': 'forecast', 'code':
-   'action_forecast_not_worth_its_cost', 'detail': {action_type, ceiling, forecast_gain, expected_seconds,
-   threshold, and ``choose_from``: the best commission's arguments when the episode supplies ``best_arguments``}}``; an unknown
-   forecast is not refused), and it records the unit's forecast before the unit and its result after it in the
+   expected seconds x exchange rate, or is unknown); facts only, a task changes nothing for it; they inform the task,
+   which decides, and nothing checks its choice against them), and it records the unit's forecast before the unit and its result after it in the
    estimate ledger (``episode_runtime.forecast_ledger``). A unit whose outcome is pending (the optional member
    ``outcome_pending``, below: its action started work, such as a job a child launched and returned parked, that a later
    unit of the same action finishes) is not an observation of its action: the controller learns no share and no unit
@@ -82,10 +78,9 @@ The loop of one Episode:
    True; (b) while a resume is owed its action type must be offered (``episode_resume_not_offered``); when it is due it is
    the only action offered (the decision's offered actions and the facts' ``next_offered`` are narrowed to it); (c) the
    resume is taken by the system as the unit, without asking the model, when it is due, or when no offered action's
-   forecast is worth its cost (where the Episode would otherwise have stopped); (d) the forecast gate never refuses that
-   resume (only that exact action type and arguments, taken in (c)): completing started work is not optional. Its
+   forecast is worth its cost (where the Episode would otherwise have stopped): completing started work is not optional. Its
    forecast is still recorded in the ledger. Before the resume is due and while another action is worth its cost the
-   model chooses as usual (the resume is an ordinary, gated choice then). An Episode with a forecast controller and
+   model chooses as usual (the resume is an ordinary choice then). An Episode with a forecast controller and
    child slots must supply ``resume_action`` (``forecast_episode_with_children_must_supply_resume_action``); one whose
    controller is not a forecast controller may not (``resume_action_requires_a_forecast_controller``).
    Situations (the owner, 2026-11-25: "Yes, that is much better if you can cluster by situation"). The optional member
@@ -97,9 +92,9 @@ The loop of one Episode:
    each unit's facts then carry ``situation`` (the unit's own, asked with its arguments before it ran) and
    ``next_situations`` (per action the next decision offers), the unit's ledger row records its situation, every
    forecast row carries ``situations`` (one entry per situation asked: ``situation``, ``forecast_gain``, ``worth``),
-   which the model is shown in ``action_forecasts``, and the gate's refusal names the refused ``situation``. An
-   offered action's forecast is the highest of its situations' forecasts, unknown if any is unknown; the gate and the
-   ledger row are of the chosen arguments' one situation. An Episode that does not supply the member has the empty
+   which the model is shown in ``action_forecasts``. An
+   offered action's forecast is the highest of its situations' forecasts, unknown if any is unknown; the
+   ledger row is of the chosen arguments' one situation. An Episode that does not supply the member has the empty
    situation everywhere: nothing it records or computes carries a situation and nothing changes for it. One whose
    controller is not a forecast controller may not supply it (``situations_requires_a_forecast_controller``).
 4. Each unit's controller input is ``{'credit': credit(internal_summary(view.with_unit(outcome)), records),
@@ -133,7 +128,7 @@ from types import MappingProxyType
 from . import (ChildEpisodeUnit, ChildProjection, Commission, EpisodeBindingDeclaration, EpisodeChildSlot,
                EpisodeControllerBinding, EpisodeFunctionBinding, EpisodeGoal, EpisodeRef, EpisodeRequest,
                EpisodeTopologyRole, EpisodeView, Episode, JsonRecord, Leaf, RecordForm, ReportContract)
-from .jsonvalue import closed_copy, same_json
+from .jsonvalue import closed_copy
 from yield_control import (ADAPTIVE_THRESHOLD_VERSION, DEFAULT_EFFICIENCY_FRACTION, AccumulationYieldController,
                            BoundedQualityYieldController, CompletionYieldController, ForecastYieldController,
                            ForecastYieldState, UNBOUNDED_TEXT)
@@ -751,7 +746,7 @@ class _SystemSource:
         """The forecast rows as the model sees them: facts only, and for an action with a best commission its arguments
         (``best_arguments``: the ceiling and forecast of the row are those of exactly that commission). The row of an
         Episode that supplies situations also lists the forecast of the action in each situation it can still be taken
-        in (``situations``): the gate will judge the chosen arguments by their own situation's forecast."""
+        in (``situations``)."""
         shown = []
         for row in rows:
             item = {'action_type': row['action_type'], 'ceiling': row['ceiling'],
@@ -768,37 +763,6 @@ class _SystemSource:
                 item['best_arguments'] = best
             shown.append(item)
         return shown
-
-    def _gate(self, view, decision, summary, context, offered, owed=None):
-        """The per-action gate of a ``ForecastYieldController``: the chosen action's forecast row, for its ceiling
-        asked with its arguments, must be worth its cost (threshold: expected seconds x exchange rate), else the
-        response is rejected like any ``Rejected``: no unit, feedback to the next ``decide``.
-
-        The one exception, explicit and narrow: ``owed``, the resume the system takes (``next``: due, or in place of a
-        stop), is never refused, whatever its forecast: completing started work is not optional. Only a decision of
-        exactly its action type and arguments is exempt; any other decision is gated as usual."""
-        action_type = decision.name if isinstance(decision, ToolCall) else decision.slot
-        if action_type not in offered:
-            return
-        if (owed is not None and action_type == owed['action_type']
-                and same_json(_closed(dict(decision.arguments), 'gate_arguments'), owed['arguments'])):
-            return
-        arguments = _closed(dict(decision.arguments), 'ceiling_arguments')
-        ceiling = self._ceiling_of(summary, action_type, arguments, context)
-        situations = self._situations(summary, {action_type: arguments}, context,
-                                      forecast=isinstance(view.controller_state, ForecastYieldState))
-        rows = self._forecast_rows(view, {action_type: ceiling}, situations)
-        if rows is not None and not rows[0]['worth']:
-            row = rows[0]
-            detail = {'action_type': action_type, 'ceiling': row['ceiling'], 'forecast_gain': row['forecast_gain'],
-                      'expected_seconds': row['expected_seconds'], 'threshold': row['threshold']}
-            if situations is not None:
-                (detail['situation'],) = situations[action_type]
-            best = self._best(summary, action_type, context)
-            if best is not None:
-                detail['choose_from'] = best
-            raise Rejected({'status': 'invalid', 'category': 'forecast', 'code': 'action_forecast_not_worth_its_cost',
-                            'detail': detail})
 
     def _chosen(self, view, position, decision, summary, context, offered):
         """The action taken: its type, its ceiling (asked again with its arguments), the credit before the unit and
@@ -870,9 +834,8 @@ class _SystemSource:
         if resume is not None and (resume['due']
                                    or not any(row['worth'] for row in self._forecast_rows(view, offered, situations))):
             # The owed resume is the unit (module docstring, step 3): due, or no offered action is worth its cost and the
-            # Episode may not stop. The model is not asked; the gate is asked and lets exactly this resume pass.
+            # Episode may not stop. The model is not asked.
             decision = self._resume_call(resume)
-            self._gate(view, decision, summary, context, offered, owed=resume)
             return self._unit(view, position, decision, summary, context, offered)
         decide, act = self._binding._member('decide'), self._binding._member('action')
         feedback = None
@@ -887,7 +850,6 @@ class _SystemSource:
                                                         decision.output_schema)
             try:
                 decision = act(response, summary, self._bound.reader, context)
-                self._gate(view, decision, summary, context, offered)
             except Rejected as rejection:
                 # Rejected before acquisition: no unit, no observation; the task decides again.
                 feedback = (feedback or []) + [_closed(rejection.feedback, 'rejection_feedback')]
