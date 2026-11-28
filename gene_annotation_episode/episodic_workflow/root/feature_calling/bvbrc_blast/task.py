@@ -97,7 +97,7 @@ INSTRUCTIONS = (
 
 
 def output_schema(state):
-    """The answer: one defined action with its controlled fields. ``fix`` is offered only while a failure waits for it."""
+    """The answer: one defined action with its controlled fields. Only the actions the state of the search can take are offered."""
     def one(name, **fields):
         return {'type': 'object', 'additionalProperties': False, 'required': ['name', *fields],
                 'properties': {'name': {'type': 'string', 'enum': [name]}, **fields}}
@@ -113,16 +113,18 @@ def output_schema(state):
         one('monitor', handoff_ref=handoff, wait_seconds={'type': 'number', 'minimum': 0, 'maximum': WAIT_RANGE_MAX},
             expected_remaining_seconds=seconds),
         one('extract', handoff_ref=handoff)]
-    if state == 'failed':
-        options.append(one('fix', failure_code={'type': 'string', 'enum': list(FAILURE_CODES)},
-                           field={'type': 'string', 'enum': list(FIX_FIELDS)}))
+    options.append(one('fix', failure_code={'type': 'string', 'enum': list(FAILURE_CODES)},
+                       field={'type': 'string', 'enum': list(FIX_FIELDS)}))
+    steps = {'no_estimate': ('estimate',), 'estimated': ('estimate', 'launch'), 'launched': ('monitor',),
+             'finished': ('extract',), 'failed': ('fix',), 'extracted': ()}[state]
     return {'type': 'object', 'additionalProperties': False, 'required': ['action'],
-            'properties': {'action': {'anyOf': options}}}
+            'properties': {'action': {'anyOf': [option for option in options
+                                                if option['properties']['name']['enum'][0] in steps]}}}
 
 
 def offered_actions(summary, ctx):
     """The action types offered at this decision: the names of the options of ``output_schema`` (as ``decide`` offers them;
-    ``fix`` only while a failure waits for it). The names are the tool names."""
+    only the actions the state can take). The names are the tool names."""
     return [option['properties']['name']['enum'][0] for option in output_schema(summary['state'])['properties']['action']['anyOf']]
 
 
