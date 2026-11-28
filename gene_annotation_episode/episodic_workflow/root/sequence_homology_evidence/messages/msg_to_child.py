@@ -227,6 +227,21 @@ def _cannot_be(slot, form, summary):
         (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == form['alignment_ref']]
         if alignment['query_ref'] != form['query_ref']:
             rows.append(missing(['query_ref'], form['query_ref'], [alignment['query_ref']]))
+    if slot == 'bvbrc_blast':
+        continues = any(search['query_ref'] == form['query_ref'] and search['outstanding']
+                        for search in summary['bvbrc_searches'])
+    elif slot == 'bvbrc_msa':
+        continues = any(job['outstanding'] and job['identity'] == {
+            'query_ref': form['query_ref'], 'search_ref': form['search_ref'], 'candidates': sorted(form['candidates']),
+            'per_candidate': form['per_candidate']} for job in summary['bvbrc_msa_jobs'])
+    elif slot == 'bvbrc_metacats':
+        continues = any(job['outstanding'] and job['resource_id'] == form['resource_id']
+                        and job['identity']['groups_ref'] == alignment['groups_ref']
+                        for job in summary['bvbrc_metacats_jobs'])
+    else:
+        continues = False
+    if continues and form['until'] != 'extracted':
+        rows.append({'at': ['until'], 'rule': 'a_continuation_follows_the_job_to_its_result', 'choose_from': ['extracted']})
     return rows
 
 
