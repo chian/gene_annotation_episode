@@ -29,7 +29,31 @@ set apart there; a caller that names a role is answered by it.
 Every call starts its own app-server process inside the caller's workflow
 budget (``tools/one_workflow.sh``), opens one ephemeral thread, runs one turn
 and retires the process. Calls are serialized: one model process at a time.
-Any failure raises ``ModelCallError``; nothing is retried or substituted.
+Any failure raises ``ModelCallError``, except a failure on the provider's side (below), which is tried again;
+nothing is substituted by another model.
+
+Failures on the provider's side, tried again with the same request until one succeeds (no count cap, no time
+limit); the service failed, not the request:
+
+- the transport broke: the app-server's output closed (``model_transport_closed``) or its input pipe broke;
+  the service process went away;
+- the turn ended with status ``failed`` and ``codexErrorInfo`` ``serverOverloaded``, ``internalServerError``,
+  ``rateLimitExceeded``, ``flexUnavailable`` or ``policyCapacityUnavailable`` (the service is busy, broken or short
+  of capacity and may be fine later), ``httpConnectionFailed``, ``responseStreamConnectionFailed``,
+  ``responseStreamDisconnected`` or ``responseTooManyFailedAttempts`` (the connection to the service failed or
+  dropped), or ``other`` (the service's own failure with no class, e.g. 'workspace routing discovery failed'),
+  except that the output-length stop (``provider_output_incomplete``) is the request's own and is not tried again.
+
+Everything else fails as before because the request, the account or the setup is the cause and waiting does not
+change it: a turn status other than ``completed``/``failed``; ``contextWindowExceeded``, ``badRequest``,
+``modelNotFound``, ``cyberPolicy``, ``misalignmentPolicyViolation``, ``tooManyDenials``, ``unauthorized``,
+``usageLimitExceeded``, ``sessionBudgetExceeded``, ``threadRollbackFailed``, ``sandboxError``,
+``activeTurnNotSteerable`` or a ``codexErrorInfo`` not named above; a JSON-RPC error answer; a model or reasoning
+effort mismatch; an action the model attempted; no final message; a response that is not a JSON object.
+
+Spacing: the wait before try n+1 is 10 s doubled after each failure, up to 300 s, then 300 s between tries. Each
+try has its own directory ``attempt-NNN`` inside the call directory, holding its transport events, stderr and, when
+it failed, its ``error.json``; the call is one call of the journal, whatever the number of tries.
 """
 from __future__ import annotations
 
@@ -59,9 +83,10 @@ from gene_annotation_episode.boundary_validation import ModelOutputError, parse_
 class ModelCallError(RuntimeError):
     """A model call failed; ``diagnostic`` carries the provider's own cause record when it gave one."""
 
-    def __init__(self, *args, diagnostic=None):
+    def __init__(self, *args, diagnostic=None, provider_side=False):
         super().__init__(*args)
         self.diagnostic = diagnostic
+        self.provider_side = provider_side
 
 
 class ModelProviderConfigError(ValueError):
@@ -84,6 +109,12 @@ _CREDENTIAL_VARIABLES = ('OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'
 _CREDENTIAL_HEADERS = frozenset({'authorization', 'chatgpt-account-id', 'openai-organization', 'openai-project',
                                  'x-api-key'})
 _ROUTING_KEY = 'routing'
+_PROVIDER_SIDE_ERROR_INFO = frozenset({
+    'serverOverloaded', 'internalServerError', 'rateLimitExceeded', 'flexUnavailable', 'policyCapacityUnavailable',
+    'httpConnectionFailed', 'responseStreamConnectionFailed', 'responseStreamDisconnected',
+    'responseTooManyFailedAttempts', 'other'})
+_FIRST_WAIT_SECONDS = 10
+_LONGEST_WAIT_SECONDS = 300
 
 
 def default_config_path():
@@ -221,8 +252,27 @@ class ModelProvider:
                        'started_at': datetime.now(timezone.utc).isoformat()}
             (directory / 'request.json').write_text(json.dumps(request, indent=2) + '\n')
             try:
-                async with _AppServer(self._command, self._authentication, directory, self._cwd) as server:
-                    text = await server.structured_turn(model, effort, instructions, context_text, schema)
+                attempt, wait = 0, _FIRST_WAIT_SECONDS
+                while True:
+                    attempt += 1
+                    attempt_directory = directory / f'attempt-{attempt:03}'
+                    attempt_directory.mkdir()
+                    try:
+                        async with _AppServer(self._command, self._authentication, attempt_directory,
+                                              self._cwd) as server:
+                            text = await server.structured_turn(model, effort, instructions, context_text, schema)
+                        break
+                    except BaseException as error:
+                        (attempt_directory / 'error.json').write_text(json.dumps(
+                            {'error': type(error).__name__, 'message': str(error),
+                             'diagnostic': getattr(error, 'diagnostic', None),
+                             'provider_side': getattr(error, 'provider_side', False),
+                             'retry_after_seconds': wait if getattr(error, 'provider_side', False) else None},
+                            indent=2) + '\n')
+                        if not getattr(error, 'provider_side', False):
+                            raise
+                    await asyncio.sleep(wait)
+                    wait = min(wait * 2, _LONGEST_WAIT_SECONDS)
                 (directory / 'response.txt').write_text(text)
                 try:
                     response = parse_json_value(text)
@@ -346,12 +396,15 @@ class _AppServer:
 
     async def _send(self, message):
         self._process.stdin.write((json.dumps(message, allow_nan=False) + '\n').encode())
-        await self._process.stdin.drain()
+        try:
+            await self._process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            raise ModelCallError('model_transport_closed; see transport-stderr.log', provider_side=True) from None
 
     async def _read(self):
         line = await self._process.stdout.readline()
         if not line:
-            raise ModelCallError('model_transport_closed; see transport-stderr.log')
+            raise ModelCallError('model_transport_closed; see transport-stderr.log', provider_side=True)
         message = json.loads(line)
         self._events.write(json.dumps(message) + '\n')
         self._events.flush()
@@ -455,7 +508,11 @@ class _AppServer:
                     diagnostic = ({'cause_code': 'provider_output_incomplete'} if isinstance(error, Mapping)
                                   and error.get('message') == 'Incomplete response returned, reason: max_output_tokens'
                                   else None)
-                    raise ModelCallError(f"model_turn_{completed['status']}: {error}", diagnostic=diagnostic)
+                    info = error.get('codexErrorInfo') if isinstance(error, Mapping) else None
+                    name = info if isinstance(info, str) else next(iter(info), None) if isinstance(info, Mapping) else None
+                    raise ModelCallError(f"model_turn_{completed['status']}: {error}", diagnostic=diagnostic,
+                                         provider_side=(completed['status'] == 'failed' and diagnostic is None
+                                                        and name in _PROVIDER_SIDE_ERROR_INFO))
                 if not final_text:
                     raise ModelCallError('model_turn_returned_no_final_message')
                 return '\n'.join(final_text)
