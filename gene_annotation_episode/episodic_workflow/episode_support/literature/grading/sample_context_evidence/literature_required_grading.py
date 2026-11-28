@@ -18,15 +18,26 @@ ORIGINAL_RESULTS = {'literature_result', 'assay'}
 def _requires_sheet(record):
     return record['record_type'] in SCIENTIFIC_TYPES or record.get('reference_type') in ORIGINAL_RESULTS
 
-def action_schema(commit_schema, population_schema):
+def commit_form(commit_schema):
     commit_schema = deepcopy(commit_schema)
     assessment = commit_schema.get('properties', {}).get('assessments', {}).get('items', {})
     if 'investigation_finding' in assessment.get('properties', {}):
         assessment['required'] = list(dict.fromkeys([*assessment.get('required', ()), 'investigation_finding']))
+    return commit_schema
+
+def processing_schema(population_schema):
     route = obj({'arguments': {'type': 'string', 'description': 'JSON encoding of the exact existing grader argument object. Same-action @aliases are permitted in reference positions. Preserve missing/null scientific operands. The host resolves aliases and validates this complete standalone schema before grading: ' + canonical(population_schema)}})
-    processing = {'anyOf': [obj({'kind': {'const': 'graded'}, 'gradings': {'type': 'array', 'minItems': 1, 'items': route}}), obj({'kind': {'const': 'no_applicable_evidence'}, 'examined': {'type': 'array', 'minItems': 1, 'items': _witness_schema()}, 'reason': {'type': 'string', 'minLength': 1, 'description': 'Why the authenticated examined material contains no evidence applicable to the assigned axis/question. Missing grading inputs and access failures are not evidence absence.'}})]}
+    return {'anyOf': [obj({'kind': {'const': 'graded'}, 'gradings': {'type': 'array', 'minItems': 1, 'items': route}}), obj({'kind': {'const': 'no_applicable_evidence'}, 'examined': {'type': 'array', 'minItems': 1, 'items': _witness_schema()}, 'reason': {'type': 'string', 'minLength': 1, 'description': 'Why the authenticated examined material contains no evidence applicable to the assigned axis/question. Missing grading inputs and access failures are not evidence absence.'}})]}
+
+def action_schema(commit_schema, population_schema):
+    processing = processing_schema(population_schema)
     processing['description'] = 'Required when interpreting examined evidence. Omit only for metadata preparation containing no original-result/assay references, observations, assessments, interpretation accounts or annotation conclusions. A no-applicable result contains no assessments or annotation conclusions; any retained raw observations must be anchored within its authenticated examined source spans.'
-    return obj({'kind': {'type': 'string', 'const': 'reason'}, 'commit': deepcopy(commit_schema), 'evidence_processing': processing}, required=['kind', 'commit'])
+    return obj({'kind': {'type': 'string', 'const': 'reason'}, 'commit': commit_form(commit_schema), 'evidence_processing': processing}, required=['kind', 'commit'])
+
+def requires_grading(commit):
+    source_subjects = commit.get('source_subjects', [])
+    original_results = [row for row in (source_subjects if isinstance(source_subjects, list) else []) if isinstance(row, dict) and row.get('reference_type') in ORIGINAL_RESULTS]
+    return bool([row for section in SCIENTIFIC_SECTIONS for row in commit.get(section, [])] or original_results)
 
 def _resolve(value, aliases, reference_position=False):
     if reference_position and isinstance(value, str) and value.startswith('@'):

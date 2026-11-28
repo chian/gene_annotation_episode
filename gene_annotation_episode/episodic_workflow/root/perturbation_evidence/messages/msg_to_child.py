@@ -34,11 +34,10 @@ preparation, the proposed annotation inherited from this episode, the records of
 model chose (this episode's own when it chose none), this episode's task context, the scope and the records the
 child reads through them. The closed-commission replay of the old method is the system's resume."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import REF, obj
 
 LITERATURE_VERSION = 'literature_assignment'
@@ -140,21 +139,19 @@ def filled(slot, arguments, summary):
     context = {'commission': COMMISSION[slot], 'held_record_refs': summary['held_record_refs'],
                'own_outcomes': summary['own_outcomes'], **EXTRA_CONTEXT[slot](summary, job)}
     held = summary['held_record_refs']
-    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, schema)
-    while True:
-        invalid = form_problems(answer, schema)
-        if not invalid:
-            for field in NAMED_RECORDS.get(slot, ()):
-                value = answer[field]
-                if value is None:
-                    continue
-                for index, reference in (enumerate(value) if isinstance(value, list) else [(None, value)]):
-                    if reference not in held:
-                        invalid.append(missing([field] + ([] if index is None else [index]), reference, held))
-        if not invalid:
-            return answer
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid},
-                                     schema)
+
+    def problems(answer):
+        invalid = []
+        for field in NAMED_RECORDS.get(slot, ()):
+            value = answer[field]
+            if value is None:
+                continue
+            for index, reference in (enumerate(value) if isinstance(value, list) else [(None, value)]):
+                if reference not in held:
+                    invalid.append(missing([field] + ([] if index is None else [index]), reference, held))
+        return invalid
+
+    return filled_form('message_to_child', INSTRUCTIONS, context, schema, problems)
 
 
 def selection(slot, form, *extra):

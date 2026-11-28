@@ -25,10 +25,9 @@ of the return are selected in addition to what the model selected: for the recur
 The old condition ``annotation_task_required``
 holds here always: the proposed annotation of the commission is required (``read_from_parent``)."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 
 SLOTS = ('gene_context_evidence', 'execution_job_submission',
          'execution_progress_assessment', 'execution_result_acquisition', 'hpc_work_planning',
@@ -95,11 +94,11 @@ MONITOR_INSTRUCTION = (
     'may observe: execution_status, result_available, measurements, log_windows>], "select": [<the measurements you '
     'want returned: job_returncode, job_duration_seconds, job_elapsed_seconds, stdout_bytes, stderr_bytes, '
     'log_window_refs, event_receipt_refs>]}; the job is the one the decision named.')
-CHILD_FORM = {'type': 'object', 'required': ['objective', 'purpose', 'assignment'],
+CHILD_FORM = {'type': 'object', 'required': ['objective', 'purpose', 'assignment', 'select'],
               'properties': {'objective': {'type': 'string', 'minLength': 1},
                              'purpose': {'type': 'string', 'minLength': 1}, 'assignment': {'type': 'object'},
                              'select': {'type': 'array', 'items': {'type': 'string'}}}}
-MONITOR_FORM = {'type': 'object', 'additionalProperties': False, 'required': ['requested_fields'],
+MONITOR_FORM = {'type': 'object', 'additionalProperties': False, 'required': ['requested_fields', 'select'],
                 'properties': {'requested_fields': {'type': 'array', 'uniqueItems': True, 'minItems': 1,
                                                     'items': {'enum': list(MONITOR_FIELDS)}},
                                'select': {'type': 'array', 'uniqueItems': True,
@@ -110,8 +109,8 @@ def filled(instructions, context, schema, held=(), slot=None):
     """The model's answer in ``schema``, asked again with the validity fix while it does not fit the schema or names a
     record this episode does not hold."""
     def problems(answer):
-        rows = form_problems(answer, schema)
-        for field in () if rows else REFERENCE_FIELDS.get(slot, ()):
+        rows = []
+        for field in REFERENCE_FIELDS.get(slot, ()):
             if field in answer['assignment']:
                 value = answer['assignment'][field]
                 rows += [missing(['assignment', field], reference, held)
@@ -119,13 +118,7 @@ def filled(instructions, context, schema, held=(), slot=None):
                          if type(reference) is not str or reference not in held]
         return rows
 
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    rows = problems(answer)
-    while rows:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     schema)
-        rows = problems(answer)
-    return answer
+    return filled_form('message_to_child', instructions, context, schema, problems)
 
 
 def required_return_sources(slot, summary):

@@ -3,6 +3,20 @@
 reading earn nothing). The leaf has one source. It is verified when a chunk of it has been extracted and the population
 route saved the perturbation sheet: the route authenticated every quotation of the sheet against the source's bytes
 (``lead_source_refs``, ``messages/internal_summary.py``). Never bounded, clamped or rescaled here."""
+from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.perturbation_evidence.literature_leaf_extraction import (
+    perturbation_extraction, quotation_problems, scoring_context, scoring_envelope, scoring_instructions, scoring_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
+
+def perturbation_sheet_from_text(content, ctx, role, goal, *, text, page, offset, scope, assignment, proposed_annotation_ref):
+    """The start of credit assignment: the model puts the window ``content`` into the perturbation form (quotations and
+    fixed-vocabulary interpretations); the sheet is saved from the filled form through the population route over the
+    custody-scoped store of ``ctx``. Returns the route's outcome."""
+    answer = filled_form('credit_assignment', scoring_instructions(text), scoring_context(content, text=text),
+                         scoring_schema(), quotation_problems(content))
+    envelope = scoring_envelope(answer, content, page=page, offset=offset, scope=scope, assignment=assignment,
+                                proposed_annotation_ref=proposed_annotation_ref)
+    return perturbation_extraction(envelope, ctx, role, goal)
 
 
 def credit(summary, records):

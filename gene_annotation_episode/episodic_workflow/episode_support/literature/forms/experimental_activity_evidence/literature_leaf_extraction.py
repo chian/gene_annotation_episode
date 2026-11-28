@@ -10,13 +10,13 @@ type: the page has not read the text. The methods offered are the types of every
 word may span several classes: owner, 2026-11-22).
 The leaf's model first NAMES every method the text reports (``method_request``/``method_call``: types of that class, each
 shown with its plain line; an empty list when the text reports none, in which case the window is done without a record); the
-unit's tool then has the model fill the form of each named type in turn, once (``extract_types``, ``extraction_attempt``; the
-decision's naming and the tool's fills are the calls of one unit). A text that reports results of several methods gives one record per method
+unit then fills the form of each named type, once, in the episode's own ``credit.py`` (``answer_schema``, ``extraction_instructions``,
+``extraction_context``; ``keep_leaf_record`` holds the filled form): that fill is the scoring form's, the grader's input form). A text that reports results of several methods gives one record per method
 (owner, 2026-11-22: "Multiple methods per passage allowed"; no cap is set, the behaviour is to be watched in real runs). Code
 picks, by the named value, the extraction module (``FORMS``) and, through the record's own type, the grader; the model never
 picks either and never calls the grader. The model fills, with the text, the answer form derived from that kind's
 grader input form plus the identity block (``literature_identity_extraction``). ``leaf_record`` turns the answer into
-the record of that kind (pure: the episode's own ``extract`` holds it through the custody-scoped store). Grading and judging
+the record of that kind (pure: ``keep_leaf_record`` holds it through the custody-scoped store). Grading and judging
 belong to the page's update.
 
 The instruction texts are templates: ``{text}`` stands for the name of the text and is filled by ``extraction_instructions``.
@@ -3836,28 +3836,27 @@ def answer_schema(experiment_type):
     return identity.answer_schema_with_identity(FORMS[experiment_type].answer_schema())
 
 
-def extraction_request(experiment_type, content, already_stated, not_yet_stated, *, text, reading=''):
-    """The model request of one extraction of ``content`` (the text the episode reads, shown in the context under the key
-    ``text``): when ``already_stated`` (the fields the
-    standing record of this text states) is not empty the request continues an earlier extraction and also shows
-    ``not_yet_stated``."""
+def extraction_context(experiment_type, content, already_stated, not_yet_stated, *, text):
+    """The context the model is shown to fill the form of ``experiment_type`` from ``content`` (the text the episode reads,
+    shown under the key ``text``): when ``already_stated`` (the fields the standing record of this text states) is not empty
+    the fill continues an earlier one and also shows ``not_yet_stated``. Instructions: ``extraction_instructions`` (with
+    ``continuing`` true then); schema: ``answer_schema``."""
     context = {'experiment_type': experiment_type, text: content}
-    continuing = bool(already_stated)
-    if continuing:
+    if already_stated:
         context['already_stated_fields'] = already_stated
         context['not_yet_stated_fields'] = not_yet_stated
-    return ModelRequest('REASONING', extraction_instructions(experiment_type, text=text, reading=reading, continuing=continuing),
-                        context, generation_schema(answer_schema(experiment_type)))
+    return context
 
 
-def extraction_call(response, experiment_type, content, *, source_ref, offset, limit, assertion_ref):
-    """The ``extract`` call of the model's ``response`` to an extraction of ``content`` (the window ``offset``, ``limit`` of the
-    source ``source_ref``); the answer is used as given."""
-    answer, identity_answer = identity.split_answer(decode_response(response, answer_schema(experiment_type)))
-    return ToolCall('extract', {'experiment_type': experiment_type, 'answer': answer, 'identity': identity_answer,
-                                'source_ref': source_ref, 'chunk': content, 'offset': offset, 'limit': limit,
-                                'assertion_ref': assertion_ref})
-
+def keep_leaf_record(store, arguments, answer):
+    """Holds, through the scoped ``store``, the leaf record the filled form ``answer`` (under ``answer_schema``) makes for the
+    window in ``arguments`` (``experiment_type``, ``source_ref``, ``chunk``, ``offset``, ``limit``, ``assertion_ref``); returns
+    its record ref."""
+    form, identity_answer = identity.split_answer(answer)
+    record = leaf_record({'experiment_type': arguments['experiment_type'], 'answer': form, 'identity': identity_answer,
+                          'source_ref': arguments['source_ref'], 'chunk': arguments['chunk'], 'offset': arguments['offset'],
+                          'limit': arguments['limit'], 'assertion_ref': arguments['assertion_ref']})
+    return store.artifact(canonical(record), 'application/json')
 
 
 # The first choice of a leaf on one window: which methods the window reports. The page has not read the text, so it hands the
@@ -3889,10 +3888,14 @@ def method_schema(claim_predicate):
             'properties': {'methods': {'type': 'array', 'items': {'type': 'string', 'enum': list(methods_of(claim_predicate))}}}}
 
 
+def method_context(claim_predicate, content, *, text):
+    """The context of the naming: the relation, the methods with their plain lines and ``content`` under the key ``text``."""
+    return {'claim_predicate': claim_predicate, 'methods': methods_of(claim_predicate), text: content}
+
+
 def method_request(claim_predicate, content, *, text):
     """The model request that names the methods ``content`` (the text, shown under the key ``text``) reports."""
-    context = {'claim_predicate': claim_predicate, 'methods': methods_of(claim_predicate), text: content}
-    return ModelRequest('REASONING', METHOD_INSTRUCTIONS.format(text=text), context, generation_schema(method_schema(claim_predicate)))
+    return ModelRequest('REASONING', METHOD_INSTRUCTIONS.format(text=text), method_context(claim_predicate, content, text=text), generation_schema(method_schema(claim_predicate)))
 
 
 def method_call(response, claim_predicate, content, already_stated, not_yet_stated, *, source_ref, offset, limit, assertion_ref):
@@ -3904,30 +3907,6 @@ def method_call(response, claim_predicate, content, already_stated, not_yet_stat
                                 'source_ref': source_ref, 'chunk': content, 'offset': offset, 'limit': limit,
                                 'assertion_ref': assertion_ref, 'already_stated_fields': already_stated,
                                 'not_yet_stated_fields': not_yet_stated})
-
-
-async def extraction_attempt(model, arguments, *, text, reading=''):
-    """ONE attempt at the leaf record of the type named in ``arguments`` (the ``extract`` call of ``method_call``): the
-    model (the unit's recorded ``ctx.model``) fills that type's form with its identity block, quote-only, once. Returns
-    the arguments of the leaf record; the answer is used as given."""
-    request = extraction_request(arguments['experiment_type'], arguments['chunk'],
-                                 arguments['already_stated_fields'], arguments['not_yet_stated_fields'],
-                                 text=text, reading=reading)
-    response = await model.complete(request.role, request.instructions, request.context, request.output_schema)
-    return extraction_call(response, arguments['experiment_type'], arguments['chunk'],
-                           source_ref=arguments['source_ref'], offset=arguments['offset'],
-                           limit=arguments['limit'], assertion_ref=arguments['assertion_ref']).arguments
-
-
-async def extract_types(model, store, arguments, *, text, reading=''):
-    """The outcome of one ``extract`` unit of a reading leaf: one attempt at the form of every type named, in the order
-    named; each form is held as a leaf record (through the scoped ``store``)."""
-    record_refs = []
-    for experiment_type in arguments['experiment_types']:
-        attempt = await extraction_attempt(model, {**arguments, 'experiment_type': experiment_type}, text=text,
-                                           reading=reading)
-        record_refs.append(store.artifact(canonical(leaf_record(attempt)), 'application/json'))
-    return {'status': 'completed', 'experiment_types': list(arguments['experiment_types']), 'record_refs': record_refs}
 
 
 def leaf_record(arguments):

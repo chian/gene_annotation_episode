@@ -22,10 +22,9 @@ obtained.
 Required return fields: every kind of record the child returns for its job (handoff, status, closure and graded records), so that
 this episode holds the job's rows, reads its state from them and can pass them back on a later visit."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import FIX_INSTRUCTIONS, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
     partner_cofolding as cofolding)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
@@ -192,12 +191,7 @@ def _commission(slot, arguments, summary):
     properties = FORMS[slot](summary)
     schema = {'type': 'object', 'additionalProperties': False, 'required': list(properties), 'properties': properties}
     context = {**_context(slot, summary), 'resource_id': arguments['resource_id']}
-    model = episode_model()
-    answer = model.ask('message_to_child', INSTRUCTIONS[slot], context, schema)
-    invalid = form_problems(answer, schema)
-    while invalid:
-        answer = model.ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid}, schema)
-        invalid = form_problems(answer, schema)
+    answer = filled_form('message_to_child', INSTRUCTIONS[slot], context, schema, lambda answer: [])
     return {**arguments, **answer}
 
 

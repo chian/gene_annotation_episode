@@ -51,11 +51,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.inst
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.sample_context_evidence.evidence_axis_instructions import (
     VERSION as INSTRUCTION_VERSION, instruction_view)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence.literature_required_grading import (
-    action_schema as required_grading_schema, execute as execute_required_grading)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.literature_grading_inputs import (
-    grading_population_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_context_findings import (
-    GRADING_INSTRUCTIONS)
+    commit_form, execute as execute_required_grading)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.sample_context_evidence.literature_investigation_prompt import (
     INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_sequence_discovery import (
@@ -87,6 +83,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowle
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.unit_outcomes import failure_outcome
 
+from .credit import fill_scoring_form
 from .goal import GOAL
 
 # The two children (the old ``child_roles``: ``sample_context_evidence`` and ``literature``), by slot.
@@ -213,10 +210,8 @@ CHILD_DESCRIPTIONS = {
 }
 REASON_DESCRIPTION = ('Commit a typed scientific reasoning over the selected table or sheet and the records you hold: '
                       'extracted terms, source subjects, contexts, observations, hypotheses and assessments, each '
-                      'with its exact source anchor, together with the contextual grader selected for the '
-                      'interpretation (evidence_processing) in this one call. An interpretation is not saved '
-                      'without its subscoring sheet; only a source-grounded finding that the examined material has '
-                      'no applicable contextual observation omits grading. ')
+                      'with its exact source anchor. An interpretation is not saved without its subscoring sheet, '
+                      'which is graded in this same call from what you commit. ')
 REVISE_DESCRIPTION = (
     "Prepare a different thought pattern and/or selected actual tools for a new child investigating the same "
     "evidence axis. Return its selection for a separately selected child commission with the child's job, scope and "
@@ -263,11 +258,8 @@ def offered(summary, settings):
 
 
 def reason_schema(commit_schema):
-    """The old ``execute_reasoning`` action: the required-grading action (the typed commit with its
-    ``evidence_processing``: the contextual grader selected for the interpretation, or the source-grounded
-    no-applicable-evidence declaration)."""
-    return source_location_inputs(
-        required_grading_schema(commit_schema, source_location_inputs(grading_population_schema())))
+    """The reasoning action: the typed commit; its grading is filled by ``credit.fill_scoring_form`` in the same call."""
+    return source_location_inputs(obj({'kind': {'type': 'string', 'const': 'reason'}, 'commit': commit_form(commit_schema)}))
 
 
 def catalog(summary, names):
@@ -314,10 +306,11 @@ def instructions(process, knowledge):
         text = GOAL
     else:
         text = replace_span(INSTRUCTIONS, HISTORY_START, HISTORY_END, HISTORY_GUIDANCE) + '\n' + EVIDENCE_AXIS_INSTRUCTIONS
-    text += '\n' + REASONING_COMMIT_REQUIREMENT
+    text += '\n' + REASONING_COMMIT_REQUIREMENT.replace(
+        ' Where the supplied action schema explicitly permits evidence_processing.kind=no_applicable_evidence, its '
+        'source-grounded declaration is the existing exception.', '')
     if knowledge is not None:
         text += KNOWLEDGE_INSTRUCTIONS
-    text += GRADING_INSTRUCTIONS
     return text + LITERATURE_GUIDANCE + RETURN_GUIDANCE
 
 
@@ -503,12 +496,22 @@ def grading_context(ctx, envelope):
         request={'goal': GOAL, 'scope': envelope['scope']}, received_record_refs=tuple(ctx.store.refs()))
 
 
+def evidence_processing_of(arguments):
+    """The filled scoring form of the commit (``credit.fill_scoring_form``), as the part of the selection it is; nothing
+    for a commit that needs no grading."""
+    processing = fill_scoring_form(
+        arguments['arguments']['commit'], scope=arguments['scope'],
+        proposed_annotation_ref=arguments['proposed_annotation_ref'], own_outcomes=arguments['own_outcomes'],
+        working_state=arguments['working_state'])
+    return {} if processing is None else {'evidence_processing': processing}
+
+
 def reason(arguments, ctx):
     """Commit the model's typed reasoning with its contextual grader: the required-grading action of the library
     (``literature_required_grading.execute``: the commit and the sheet are saved together, or nothing). The old head ran
     ``store.commit_reasoning`` alone; the coupling is AGENTS.md, "Required literature evidence processing" (this is the
     sibling literature episode's ``reason`` without the source lead)."""
-    selection = arguments['arguments']
+    selection = {**arguments['arguments'], **evidence_processing_of(arguments)}
     store = ctx.store
     context = grading_context(ctx, arguments)
     repository = LiteratureA108GradingRepository(store)
@@ -586,4 +589,6 @@ def action(response, summary, records, ctx):
     if name in CHILD_SLOTS:
         return ChildCall(name, arguments)
     return ToolCall(name, {'arguments': arguments, 'scope': summary['scope'], 'selection': summary['selection'],
-                           'assignment': summary['assignment']})
+                           'assignment': summary['assignment'],
+                           'proposed_annotation_ref': summary['proposed_annotation_ref'],
+                           'own_outcomes': summary['own_outcomes'], 'working_state': summary['working_state']})

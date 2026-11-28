@@ -6,10 +6,11 @@ with their own pieces (what the text is called, their goal text, their credit de
 The leaf receives its item and shows the model the item as segments with their exact UTF-8 byte offsets in the artifact of
 the source's representation (code cuts the segments; the model has no tool to read, locate or look around), and asks it once
 per item for the axis's own extraction form: the typed commit (source subjects, contexts, observations and assessments, each
-with its exact source anchor) together with its ``evidence_processing`` (the purpose-specific grading whose subscoring sheet
-is saved in the same unit, or the source-grounded ``no_applicable_evidence`` declaration) and the source lead of the
-verified-source-leads commission. ``AGENTS.md`` ("Required literature evidence processing"): an interpretation with
-scientific rows is never held without its saved sheet. The one action is ``extract``: there is no reasoning commit that
+with its exact source anchor) and the source lead of the verified-source-leads commission. The grading of the extraction (the
+``evidence_processing``: the purpose-specific grading whose subscoring sheet is saved in the same unit, or the source-grounded
+``no_applicable_evidence`` declaration) is the start of credit assignment: the episode's ``credit.py`` fills it with the scoring
+pieces of ``literature_credit_assignment`` and the extraction step passes it to ``extract``. ``AGENTS.md`` ("Required literature
+evidence processing"): an interpretation with scientific rows is never held without its saved sheet. The one action is ``extract``: there is no reasoning commit that
 assesses anything on its own, no population tool and no access tool. An item that has been extracted is done (nano-graphrag's
 processed chunk), whatever the unit's outcome was: it is never offered again.
 
@@ -29,16 +30,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.
     ExperimentalContractError)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence import (
     literature_required_grading as required_grading)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.literature_grading_inputs import (
-    grading_population_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.sample_context_evidence.literature_assay_inputs import (
     _Sources, _witness_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.literature_prompt import (
-    _GRADER_TABLE)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.sample_context_evidence.literature_investigation_prompt import (
-    REASONING_COMMIT_REQUIREMENT)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_context_findings import (
-    GRADING_INSTRUCTIONS)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.literature_grading_storage import (
     LiteratureA108GradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
@@ -62,12 +55,9 @@ READING = ('You are shown one {text} of one source, cut into segments, each with
            'annotation. A source anchor or a witness selects the source (and its artifact or representation) and the '
            'interval taken from the segments shown; the host reads and stores the exact quotation. You select the '
            'segments and their contextual meaning; you give no quotation. Every anchor lies in the {text}.\n'
-           'You answer once for this {text} with one extract action: the typed commit of what the {text} reports and, '
-           'with it, its evidence_processing (the grading of each relevant observation, saved in this same action, or the '
-           'source-grounded no_applicable_evidence declaration when the {text} contains no applicable contextual '
-           'observation). Missing quantities, controls or organism/strain/sample links are unresolved inputs to the '
-           'grader, never a reason to skip it or to invent a value. Do not manufacture target support.')
-GRADER_GUIDANCE = '\nGraders (the grader_type of a grading):\n'
+           'You answer once for this {text} with one extract action: the typed commit of what the {text} reports. Its '
+           'grading is not part of your answer. Do not manufacture target support.')
+COMMIT_REQUIREMENT = 'A common scientific reason action needs at least one proposed commit row. A request with every commit section empty is rejected before acquisition and creates no completed-action observation. A return-form update alone does not make that request executable. Keep current report references when the interpretation is unchanged; existing saved results require no empty reasoning action.'
 LEAD_GUIDANCE = ('\nThe verified_source_leads commission: the extract action also carries source_lead, the inspected '
                  'source, its anchored reference subject, whether it is a useful lead for the original question and the '
                  'exact witnessed byte interval. A title alone verifies nothing.')
@@ -91,10 +81,9 @@ class LibraryCallContext:
 
 
 def extraction_instructions(*, text, goal):
-    """The instruction text: the leaf's goal, how the {text} is shown, the reasoning-commit requirement, the grading
-    instructions of the axis with the grader table, the lead and the return."""
-    return (goal + '\n\n' + READING.format(text=text) + '\n' + REASONING_COMMIT_REQUIREMENT + GRADING_INSTRUCTIONS
-            + GRADER_GUIDANCE + _GRADER_TABLE + LEAD_GUIDANCE + RETURN_GUIDANCE.format(text=text))
+    """The instruction text: the leaf's goal, how the {text} is shown, the commit requirement, the lead and the return."""
+    return (goal + '\n\n' + READING.format(text=text) + '\n' + COMMIT_REQUIREMENT + LEAD_GUIDANCE
+            + RETURN_GUIDANCE.format(text=text))
 
 
 def lead_schema():
@@ -114,9 +103,9 @@ def lead_schema():
 
 
 def extract_schema(commit_schema):
-    """The extraction form: the required-grading action (the typed commit with its ``evidence_processing``) and the
-    source lead, every input projected through ``source_location_inputs``."""
-    schema = required_grading.action_schema(commit_schema, source_location_inputs(grading_population_schema()))
+    """The extraction form: the typed commit and the source lead, every input projected through
+    ``source_location_inputs``."""
+    schema = obj({'kind': {'type': 'string', 'const': 'reason'}, 'commit': required_grading.commit_form(commit_schema)})
     schema['properties']['source_lead'] = lead_schema()
     return source_location_inputs(schema)
 
@@ -316,13 +305,17 @@ def validate_source_lead(store, lead, outcome, proposed):
     return {**value, 'witness': {**value['witness'], 'quote': witness['quote']}}
 
 
-def extract(arguments, ctx):
+def extract(arguments, ctx, evidence_processing):
     """The unit: the typed commit and its grading in one action (``required_grading.execute``, which saves the subscoring
-    sheet before any credit projection). With a source lead the commit, its grading and the validated lead are one
+    sheet before any credit projection). ``evidence_processing`` is the filled scoring form of the episode's ``credit.py``
+    (``literature_credit_assignment.scoring_schema``), or ``None`` for a commit that
+    ``required_grading.requires_grading`` says needs none. With a source lead the commit, its grading and the validated lead are one
     transaction: a lead that does not hold returns an ``invalid`` outcome and nothing is committed. A source outside the
     page's source is a contract error and an ``invalid`` outcome."""
     envelope = arguments
     selection, scope, root = plain(envelope['arguments']), envelope['scope'], envelope['page_source_ref']
+    if evidence_processing is not None:
+        selection = {**selection, **plain(evidence_processing)}
     store = ctx.store
     context = LibraryCallContext(scope=scope, run_id=ctx.run_id, episode_id=ctx.episode_id, role='literature_leaf',
                                  received_record_refs=tuple(store.refs()), assignment=plain(envelope['assignment']))

@@ -19,6 +19,13 @@ The projector reads the held records through custody (``records``); its finding-
 database of its own, not the Store."""
 from gene_annotation_episode.episodic_workflow.episode_support.findings.sample_context_evidence.investigation_progress import (
     FindingProgressPolicy, ScientificFindingProgress)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence.literature_credit_assignment import (
+    scoring_context, scoring_instructions, scoring_problems, scoring_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence.literature_required_grading import (
+    requires_grading)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
+from .goal import GOAL
 
 
 def projector(summary):
@@ -43,3 +50,15 @@ def credit(summary, records):
     """One finding unit for each distinct retained, current finding of the proposed annotation that the episode
     knows."""
     return credit_view(summary, records)['credit']
+
+
+def fill_scoring_form(commit, *, scope, proposed_annotation_ref, own_outcomes, working_state):
+    """The start of credit assignment for a reasoning commit: the model fills the scoring form (the grader of each relevant
+    observation, or the source-grounded no-applicable-evidence declaration) from the extracted commit. ``None`` for a
+    commit that needs no grading."""
+    if not requires_grading(commit):
+        return None
+    context = scoring_context(text='own_outcomes', item=own_outcomes, commit=commit, scope=scope,
+                              proposed_annotation_ref=proposed_annotation_ref, received_fact_display=working_state)
+    return filled_form('credit_assignment', scoring_instructions(text='own_outcomes', goal=GOAL), context,
+                       scoring_schema(), scoring_problems(commit))['evidence_processing']

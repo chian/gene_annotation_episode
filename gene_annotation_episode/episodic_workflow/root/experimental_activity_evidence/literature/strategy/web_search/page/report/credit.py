@@ -3,7 +3,24 @@ library's ``literature_leaf_extraction.newly_stated_share`` over ``field_counts`
 that states it). Reading a window earns nothing by itself (owner, 2026-11-21: credit comes from filling out the grading
 sheet and nothing else). Never clamped or rescaled. The page's row resolution change stays the authoritative credit."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    newly_stated_share)
+    answer_schema, extraction_context, extraction_instructions, keep_leaf_record, newly_stated_share)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
+TEXT = 'window'   # what the model is told it reads, and the context key of the text
+
+
+def fill_scoring_form(store, arguments):
+    """The start of credit assignment: the model fills the form of ``arguments['experiment_type']`` (the grader's input
+    form, with its identity block) from the window, quote-only, and the filled form is held as the window's leaf record
+    through the scoped ``store``. Returns the record ref."""
+    experiment_type = arguments['experiment_type']
+    already_stated = arguments['already_stated_fields']
+    answer = filled_form('credit_assignment',
+                         extraction_instructions(experiment_type, text=TEXT, continuing=bool(already_stated)),
+                         extraction_context(experiment_type, arguments['chunk'], already_stated,
+                                            arguments['not_yet_stated_fields'], text=TEXT),
+                         answer_schema(experiment_type), lambda answer: [])
+    return keep_leaf_record(store, arguments, answer)
 
 
 def credit(summary, records):

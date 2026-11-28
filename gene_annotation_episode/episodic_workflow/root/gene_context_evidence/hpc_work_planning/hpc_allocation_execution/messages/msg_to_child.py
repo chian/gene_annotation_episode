@@ -20,10 +20,9 @@ and their snapshots (the old received progress).
 selector, and the target's kind and workspace, which the old code let the child read from the handoff target and
 which this parent knows from the frozen plan."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+    filled_form)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import obj
 
 TEXT = {'type': 'string', 'minLength': 1}
@@ -49,16 +48,6 @@ INSTRUCTION_TEXT = (
     'are available inputs, not a required execution procedure. Preserve original unit identities, scientific '
     'inputs, output/progress formats and acceptance predicates. Run computation in the actual allocation and '
     'retain its original identity. An uncertain submission must be investigated rather than duplicated.')
-
-
-def filled(instructions, context, schema):
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    invalid = form_problems(answer, schema)
-    while invalid:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, schema)
-        invalid = form_problems(answer, schema)
-    return answer
 
 
 def launch_message(arguments, summary):
@@ -90,7 +79,8 @@ def monitor_message(arguments, summary):
                                      'snapshots': summary['received_progress_snapshots']},
                'hpc_launch_deliveries': summary['launches'], 'hpc_latest_monitor': summary['hpc']['latest_monitor'],
                'hpc_handoffs': summary['hpc']['handoffs']}
-    assignment = {'version': 'monitor_assignment', **filled(MONITOR_INSTRUCTIONS, context, MONITOR_SCHEMA),
+    form = filled_form('message_to_child', MONITOR_INSTRUCTIONS, context, MONITOR_SCHEMA, lambda answer: [])
+    assignment = {'version': 'monitor_assignment', **form,
                   'information_unit': arguments['information_unit']}
     known = {ref: summary['received_progress_snapshots'][ref] for ref in assignment['known_progress_refs']
              if ref in summary['received_progress_snapshots']}
@@ -108,7 +98,8 @@ def results_message(arguments, summary):
     plan = hpc['plans'][arguments['plan_ref']]
     context = {'plan': plan, 'hpc_latest_monitor': hpc['latest_monitor'],
                'handoff': hpc['handoffs'][plan['plan_id']]}
-    selector = filled(RESULTS_INSTRUCTIONS, context, RESULTS_SCHEMA)['selector']
+    selector = filled_form('message_to_child', RESULTS_INSTRUCTIONS, context, RESULTS_SCHEMA,
+                           lambda answer: [])['selector']
     return ChildMessage(
         objective='Acquire the original results of the allocation of plan ' + plan['plan_id']
                   + ' through its original handoff',

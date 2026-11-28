@@ -10,10 +10,9 @@ child's declared return fields) and the knowledge inheritance (custody now: ever
 in its assignment). Every launch field keeps its old name. The parent writes what each child's own form takes; a
 commission the child's form does not admit fails there (nothing is checked here)."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
     SELECTION_SCHEMA, obj)
 
@@ -40,26 +39,17 @@ def _schema(slot):
     return obj(fields)
 
 
-def _problems(answer, schema, capabilities):
-    rows = form_problems(answer, schema)
-    if not rows:
-        selected = answer['resource_selection']
-        rows = [missing(['resource_selection', name], selected[name], {value[name] for value in capabilities})
-                for name in ('resource_id', 'kind') if selected[name] not in {value[name] for value in capabilities}]
-    return rows
-
-
 def _filled(slot, arguments, summary):
-    schema = _schema(slot)
+    capabilities = arguments['resource_capabilities']
     context = {'slot': slot, 'kind': RESOURCE_KINDS[slot], 'scope': summary['scope'],
-               'resource_capabilities': arguments['resource_capabilities']}
-    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, schema)
-    invalid = _problems(answer, schema, arguments['resource_capabilities'])
-    while invalid:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, schema)
-        invalid = _problems(answer, schema, arguments['resource_capabilities'])
-    return answer
+               'resource_capabilities': capabilities}
+
+    def problems(answer):
+        selected = answer['resource_selection']
+        return [missing(['resource_selection', name], selected[name], {value[name] for value in capabilities})
+                for name in ('resource_id', 'kind') if selected[name] not in {value[name] for value in capabilities}]
+
+    return filled_form('message_to_child', INSTRUCTIONS, context, _schema(slot), problems)
 
 
 def msg_to_child(slot, arguments, summary):

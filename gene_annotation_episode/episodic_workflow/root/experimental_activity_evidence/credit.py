@@ -16,6 +16,14 @@ import math
 
 from .task import TOOLS
 
+from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.experimental_activity_evidence.literature_reasoning import (
+    REASON_DESCRIPTION, reason as reasoning_unit, reason_schema as reasoning_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_grading_instructions import (
+    grading_section)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_investigation_prompt import (
+    REASONING_COMMIT_REQUIREMENT)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
 from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.experimental_activity_evidence.literature_strongest_evidence import (
     evidence_gain)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.experimental_activity_evidence.investigation_progress import (
@@ -39,6 +47,24 @@ def finding_progress(records, scope, finding_unit):
     return project_finding_progress(records, scope, FindingProgressPolicy(finding_unit),
                                     known_assessment_refs=held_assessment_refs(records, scope),
                                     details_limit=DETAILS_LIMIT, details_offset=0)
+
+
+def no_page(reference, representation):
+    """The head reads no assigned page: a source read the grader makes is not contained in one (the old head passed
+    no source authorization to the required grading)."""
+
+
+def grade_reasoning(store, operation_key, arguments):
+    """The start of credit assignment for one ``reason`` unit: the model fills the typed commit with its
+    ``evidence_processing`` (the grader's input form) from the records the head holds, and the library commits the
+    interpretation and saves its subscoring sheets together through the scoped ``store``. The head populates no reader
+    sheet, so a ``received_component`` route of the grader is refused with ``assay_grading_reader_namespace_unbound``."""
+    schema = reasoning_schema(arguments['reasoning_schema'], False)
+    schema = {**schema, 'required': list(schema['properties'])}
+    form = filled_form('credit_assignment', REASON_DESCRIPTION + '\n' + REASONING_COMMIT_REQUIREMENT + grading_section(),
+                       arguments['reasoning_context'], schema, lambda answer: [])
+    return reasoning_unit(store, arguments['scope'], None, form, operation_key, arguments['proposed_annotation_ref'],
+                          no_page)
 
 
 def credit(summary, records):

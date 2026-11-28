@@ -8,10 +8,8 @@ it builds the commission. The child's fields and record types are asked of the m
 monitor's own. The parent selects the child's return fields it needs: the progress observation identities and
 their snapshots."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     ContractError, obj)
 
@@ -37,12 +35,7 @@ def msg_to_child(slot, arguments, summary):
     context = {'dependency': next(row for row in summary['monitor_direct_dependencies'] if row['handle'] == handle),
                'target_handle': summary['target_handle'], 'own_requested_fields': summary['requested_fields'],
                'own_permitted_committed_record_types': summary['permitted_committed_record_types']}
-    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, schema)
-    invalid = form_problems(answer, schema)
-    while invalid:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, schema)
-        invalid = form_problems(answer, schema)
+    answer = filled_form('message_to_child', INSTRUCTIONS, context, schema, lambda answer: [])
     return ChildMessage(
         objective='Investigate which further exposed progress information is useful for the direct dependency '
                   + handle + ' of ' + summary['target_handle'] + '; no descendant traversal, fanout, cadence or '

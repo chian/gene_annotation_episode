@@ -14,10 +14,8 @@ articles its pages examined (the next run's searches do not offer them again) an
 Records (decision T5): the commission names every record this episode holds (its passed records and what it produced
 or was returned)."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     obj)
 
@@ -39,12 +37,7 @@ def objective_of(summary):
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'credit_binding': summary['credit_binding'], 'last_local_outcome': summary['last_local_outcome'],
                'child_returns': summary['child_returns']}
-    answer = episode_model().ask('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_FORM)
-    rows = form_problems(answer, OBJECTIVE_FORM)
-    while rows:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     OBJECTIVE_FORM)
-        rows = form_problems(answer, OBJECTIVE_FORM)
+    answer = filled_form('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_FORM, lambda answer: [])
     return answer['objective']
 
 

@@ -17,10 +17,8 @@ and, when its own assignment requests A108 components, for the cells of the requ
 A commission that is wrong (a selection the child does not declare, a record this episode does not hold, a task the
 child's form does not admit) raises in the child's form, in custody or here and fails the run: nothing here checks it."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import obj
 
 LEADS = 'literature_source_lead_dispositions'
@@ -50,10 +48,7 @@ def objective(summary):
     context = {'scope': summary['scope'], 'literature_assignment': summary['literature_assignment'],
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'child_returns': summary['child_reports']}
-    answer = episode_model().ask('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_SCHEMA)
-    while invalid := form_problems(answer, OBJECTIVE_SCHEMA):
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, OBJECTIVE_SCHEMA)
+    answer = filled_form('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_SCHEMA, lambda answer: [])
     return answer['objective']
 
 

@@ -17,13 +17,12 @@ The head fills the child's new fields from its own parent input: the scope, the 
 form of what the model chooses to tell the child (the objective, the purpose, the child's own assignment fields and
 the return fields it wants) is filled here, by the model of this Episode, for the child the decision named."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.construction_records import (
     selector_selection)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
@@ -211,18 +210,16 @@ def child_answer(slot, arguments, summary):
     sent = strict_output_schema(form, **TRANSPORT)
     context = {'child': slot, 'return_fields_the_child_can_be_asked_for': SELECTABLE[slot], **arguments,
                **{name: summary[name] for name in CONTEXT_FIELDS if name in summary}}
-    answer = episode_model().ask('message_to_child', EVIDENCE_THROUGH_CHILDREN, context, sent)
-    while True:
+
+    def problems(answer):
         decoded = decode_strict_output(answer, form, **TRANSPORT)
-        invalid = form_problems(decoded, form)
-        if not invalid:
-            invalid = [missing([name], reference, summary['held_record_refs'])
-                       for name in RECORD_ARGUMENTS[slot] for reference in decoded.get(name, [])
-                       if reference not in summary['held_record_refs']]
-        if not invalid:
-            return decoded
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid},
-                                     sent)
+        return form_problems(decoded, form) or [
+            missing([name], reference, summary['held_record_refs'])
+            for name in RECORD_ARGUMENTS[slot] for reference in decoded.get(name, [])
+            if reference not in summary['held_record_refs']]
+
+    return decode_strict_output(filled_form('message_to_child', EVIDENCE_THROUGH_CHILDREN, context, sent, problems),
+                                form, **TRANSPORT)
 
 
 def present(arguments, names):

@@ -2,8 +2,8 @@
 page has not read the source, so the commission names the relation the claim states (``claim_predicate``), not an experiment type. Unit k is
 asked, with the text of the k-th window (``messages/internal_summary.py``), to NAME the method that window reports, from the
 experiment types of the classes that list it (each shown with its plain line) or ``none`` (the library's ``method_request`` and
-``method_call``). The unit, ``extract``, then has the model fill the named type's form with its identity block, quote-only,
-through the unit's recorded model (the library's ``extraction_attempt``); code holds the immutable leaf record of that window, which carries the type named. A window named
+``method_call``). The unit, ``extract``, then fills the named type's form with its identity block, quote-only,
+through the episode's ``credit.py`` (``fill_scoring_form``); code holds the immutable leaf record of that window, which carries the type named. A window named
 ``none`` is done without a record. The experiment ref is ``kind:source:offset-end`` of the window, so each window's record
 is its own. The windows are the page's remaining prose chunks in document order (``windows`` of the commission); each is
 read once and removed from the input list (``input_list``), never re-read. The naming and the fill are the model calls of
@@ -12,14 +12,14 @@ window reports is named and filled within its unit, one record per method (owner
 allowed, no cap, behaviour to be watched). The leaf grades and judges nothing: the page groups the leaf records of its chunk, table and report
 children into graders."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    extract_types, method_call, method_request, method_schema)
+    method_call, method_request, method_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+from .credit import TEXT, fill_scoring_form
 
 CHILD_SLOTS = {}
 SERVICES = ()
-TEXT = 'window'   # what the model is told it reads, and the context key of the text
 
 
 def decide(summary, ctx):
@@ -43,9 +43,12 @@ def action(response, summary, records, ctx):
 
 
 async def extract(arguments, ctx):
-    """One attempt at the form of every type named, one after the other: each form is held as one record (the library's ``extract_types``). Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
+    """For every type named, one after the other, the episode's ``credit.py`` fills the form and holds it as one record
+    (``fill_scoring_form``). Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
     2026-11-22: multiple methods per passage allowed; behaviour to be watched)."""
-    return await extract_types(ctx.model, ctx.store, arguments, text=TEXT)
+    record_refs = [fill_scoring_form(ctx.store, {**arguments, 'experiment_type': experiment_type})
+                   for experiment_type in arguments['experiment_types']]
+    return {'status': 'completed', 'experiment_types': list(arguments['experiment_types']), 'record_refs': record_refs}
 
 
 TOOLS = {'extract': extract}

@@ -31,12 +31,11 @@ inheritance (``assemble_request``) and the comparison of the launch with the pla
 ``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the system's unit journal
 is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a wrong commission fails."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
     RECORD_SCHEMAS)
 
@@ -62,20 +61,6 @@ MONITOR_INSTRUCTIONS = (
 RESULTS_INSTRUCTIONS = (
     'Fill the commission form of the result-acquisition child for the handed-off job given: the selector of the '
     'result files to acquire from it.')
-
-
-def filled(instructions, context, schema, held=None, at=None):
-    """The form the model fills for a child, with the validity fix: it fits the schema and names only records that
-    exist."""
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    while True:
-        rows = form_problems(answer, schema)
-        if not rows and held is not None:
-            rows = [missing([at], ref, held) for ref in answer[at] if ref not in held]
-        if not rows:
-            return answer
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     schema)
 
 
 def ledger_refs(summary):
@@ -129,9 +114,11 @@ def msg_to_child(slot, arguments, summary):
     if slot == 'monitor':
         held = sorted({ref for report in summary['monitors'] if report['target_handle'] == arguments['target_handle']
                        for ref in report['progress_refs']})
-        form = filled(MONITOR_INSTRUCTIONS, {'target_handle': arguments['target_handle'],
-                                             'progress_refs_held_of_this_target': held}, MONITOR_FORM,
-                      held, 'known_progress_refs')
+        form = filled_form('message_to_child', MONITOR_INSTRUCTIONS,
+                           {'target_handle': arguments['target_handle'], 'progress_refs_held_of_this_target': held},
+                           MONITOR_FORM, lambda answer: [missing(['known_progress_refs'], ref, held)
+                                                         for ref in answer['known_progress_refs']
+                                                         if ref not in held])
         return ChildMessage(
             objective='Report the state of execution target ' + arguments['target_handle'],
             message={'initial_report': INITIAL_REPORT},
@@ -142,9 +129,11 @@ def msg_to_child(slot, arguments, summary):
                         'information_unit': arguments['information_unit']},
             selection=MONITOR_SELECTION)
     if slot == 'results':
-        form = filled(RESULTS_INSTRUCTIONS, {'handoff_ref': arguments['handoff_ref'],
-                                             'plans': [{'plan_ref': plan['plan_ref'], 'manifest': plan['manifest']}
-                                                       for plan in summary['ledger_view']['plans']]}, RESULTS_FORM)
+        form = filled_form('message_to_child', RESULTS_INSTRUCTIONS,
+                           {'handoff_ref': arguments['handoff_ref'],
+                            'plans': [{'plan_ref': plan['plan_ref'], 'manifest': plan['manifest']}
+                                      for plan in summary['ledger_view']['plans']]}, RESULTS_FORM,
+                           lambda answer: [])
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [arguments['handoff_ref']],
                       'selector': form['selector'], 'resource_kind': RESULTS_RESOURCE_KIND,
                       'acquired_record_unit': arguments['acquired_record_unit']}

@@ -3,12 +3,12 @@ finding about the request or job. The parent may select ``execution_handoff_refs
 ``execution_completed``, ``bvbrc_appservice_support_refs`` (the other receipts the AppService job produced) and
 ``bvbrc_application_outcomes`` (literal original selected BV-BRC intervention observations and calculated components);
 the last two are the service-reported facts."""
-from method_loop import Field, RecordForm, episode_model
+from method_loop import Field, RecordForm
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.service_calls.bvbrc_application_facts import (
     FACT_SOURCE, application_fact_sources)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+    filled_form)
 
 SUPPORT_SOURCE = 'bvbrc_appservice_support_refs'
 
@@ -55,12 +55,8 @@ def interpretation(summary):
     context = {'initial_report': summary['initial_report'], 'execution_progress': {
         'steps': summary['steps'], 'handoff_refs': summary['handoff_refs'], 'result_refs': summary['result_refs'],
         'completed': summary['completed'], 'facts': summary['facts']}, 'current_credit': summary['credit']}
-    answer = episode_model().ask('message_to_parent', INTERPRETATION_INSTRUCTIONS, context, INTERPRETATION_SCHEMA)
-    invalid = form_problems(answer, INTERPRETATION_SCHEMA)
-    while invalid:
-        answer = episode_model().ask('message_to_parent', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, INTERPRETATION_SCHEMA)
-        invalid = form_problems(answer, INTERPRETATION_SCHEMA)
+    answer = filled_form('message_to_parent', INTERPRETATION_INSTRUCTIONS, context, INTERPRETATION_SCHEMA,
+                         lambda answer: [])
     return answer['interpretation']
 
 

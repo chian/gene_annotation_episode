@@ -2,7 +2,21 @@
 library's ``literature_leaf_extraction.newly_stated_share`` over ``field_counts``: a field counts once, at the first record
 that states it). Never bounded, clamped or rescaled. The page's row resolution change stays the authoritative credit."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    newly_stated_share)
+    answer_schema, extraction_context, extraction_instructions, keep_leaf_record, newly_stated_share)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
+
+def fill_scoring_form(store, arguments, experiment_type, *, text, reading):
+    """The start of credit assignment: the model fills the form of ``experiment_type`` (the grader's input form, with its
+    identity block) from the table in ``arguments``, quote-only; code holds the leaf record of the filled form and returns
+    its ref."""
+    already_stated = arguments['already_stated_fields']
+    answer = filled_form(
+        'credit_assignment',
+        extraction_instructions(experiment_type, text=text, reading=reading, continuing=bool(already_stated)),
+        extraction_context(experiment_type, arguments['chunk'], already_stated, arguments['not_yet_stated_fields'], text=text),
+        answer_schema(experiment_type), lambda answer: [])
+    return keep_leaf_record(store, dict(arguments, experiment_type=experiment_type), answer)
 
 
 def credit(summary, records):

@@ -13,10 +13,8 @@ articles its pages examined (the next run does not fetch them again) and ``liter
 Records (decision T5): the commission names every record this episode holds (its passed records and what it produced
 or was returned)."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import obj
 
 LEADS = 'literature_source_lead_dispositions'
@@ -34,12 +32,7 @@ def objective_of(arguments, summary):
                'literature_assignment': summary['literature_assignment'],
                'own_literature_outcomes': summary['own_literature_outcomes'],
                'child_returns': summary['child_returns']}
-    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, schema)
-    rows = form_problems(answer, schema)
-    while rows:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     schema)
-        rows = form_problems(answer, schema)
+    answer = filled_form('message_to_child', INSTRUCTIONS, context, schema, lambda answer: [])
     return answer['objective']
 
 

@@ -23,13 +23,12 @@ the selection holds. A selected tool the library does not have raises (a wrong c
 
 A105 evidence processing (AGENTS.md, "Required literature evidence processing"): the ``reason`` tool is the
 required-grading action (the old head committed with a plain reasoning commit; the rule couples the grading with
-it). Its selection carries ``evidence_processing`` (graded gradings, or a source-grounded
-``no_applicable_evidence``); the library's ``literature_required_grading.execute`` commits the interpretation and
-saves its subscoring sheets together before any credit, and every assessment carries its typed
-``investigation_finding`` (a record of this episode): ``literature_reasoning.reason`` on the custody-scoped store.
-What returns to the parent is the controlled features code reads from the saved sheets (own and returned by the
-children), never prose. The owner's grading instructions are part of every decision's instructions
-(``grading_section``)."""
+it). The decision selects it and takes no arguments; the model fills its form (the typed commit and
+``evidence_processing``: graded gradings, or a source-grounded ``no_applicable_evidence``) in the episode's credit code
+(``credit.grade_reasoning``), which commits the interpretation and saves its subscoring sheets together before the unit
+ends (the library's ``literature_required_grading.execute`` through ``literature_reasoning.reason``), and every assessment
+carries its typed ``investigation_finding`` (a record of this episode). What returns to the parent is the controlled
+features code reads from the saved sheets (own and returned by the children), never prose."""
 
 from jsonschema import ValidationError
 
@@ -46,11 +45,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.expe
     VERSION as INSTRUCTION_VERSION, instruction_view)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
 from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.experimental_activity_evidence.literature_reasoning import (
-    REASON_DESCRIPTION, reason as reasoning_unit, reason_schema as reasoning_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_grading_instructions import (
-    grading_section)
+    REASON_DESCRIPTION)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_investigation_prompt import (
-    INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
+    INSTRUCTIONS)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.experimental_activity_evidence.literature_sequence_discovery import (
     identity_schema, references_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
@@ -241,14 +238,14 @@ def offered_actions(summary, ctx):
     return [*[TOOL_NAMES.get(name, name) for name in offered(summary)], *CHILD_SLOTS]
 
 
-def catalog(names, commit_schema):
+def catalog(names):
     """The tools the model is shown: python tool name, description and input schema (the old catalog; every input
     schema is projected through ``source_location_inputs``)."""
     entries = []
     for name in names:
         if name == 'reason':
             entries.append({'name': 'reason', 'description': REASON_DESCRIPTION,
-                            'input_schema': reason_schema(commit_schema)})
+                            'input_schema': obj({})})
         elif name == 'process.revise':
             entries.append({'name': 'process_revise', 'description': REVISE_DESCRIPTION,
                             'input_schema': REVISION_ARGUMENTS})
@@ -259,11 +256,11 @@ def catalog(names, commit_schema):
     return entries
 
 
-def selection_schema(names, commit_schema):
+def selection_schema(names):
     """What the model answers with: one tool and its arguments, or one child slot and its arguments (the old action
     schema: kinds ``tool`` and ``child``)."""
     tools = [obj({'kind': {'const': 'tool'}, 'tool': {'const': entry['name']}, 'arguments': entry['input_schema']})
-             for entry in catalog(names, commit_schema)]
+             for entry in catalog(names)]
     children = [obj({'kind': {'const': 'child'}, 'slot': {'const': slot}}) for slot in CHILD_SLOTS]
     return obj({'selection': {'anyOf': [*tools, *children]}})
 
@@ -339,23 +336,12 @@ def process_revise(arguments, ctx):
             'feedback': None}
 
 
-def reason_schema(commit_schema):
-    """The ``reason`` tool's arguments: the required-grading action (the typed commit and ``evidence_processing``)."""
-    return reasoning_schema(commit_schema, False)
-
-
-def no_page(reference, representation):
-    """The head reads no assigned page: a source read the grader makes is not contained in one (the old head passed
-    no source authorization to the required grading)."""
-
-
 def reason(arguments, ctx):
-    """One reasoning unit: the interpretation and the grading sheets of its experiments committed together
-    (``literature_reasoning.reason``, the required-grading action of AGENTS.md, "Required literature evidence
-    processing"). The head populates no reader sheet, so a ``received_component`` route of the grader is refused
-    with ``assay_grading_reader_namespace_unbound``."""
-    return reasoning_unit(ctx.store, arguments['scope'], None, arguments['arguments'], ctx.operation_key,
-                          arguments['proposed_annotation_ref'], no_page)
+    """One reasoning unit: the interpretation and the grading sheets of its experiments committed together by the credit
+    code of this episode (``credit.grade_reasoning``, the required-grading action of AGENTS.md, "Required literature
+    evidence processing")."""
+    from .credit import grade_reasoning
+    return grade_reasoning(ctx.store, ctx.operation_key, arguments)
 
 
 async def state_query(arguments, ctx):
@@ -544,8 +530,6 @@ def instructions(goal_text, *, knowledge):
     no such action exists."""
     text = replace_span(INSTRUCTIONS, HISTORY_START, HISTORY_END, HISTORY_GUIDANCE)
     text += '\n' + goal_text
-    text += '\n' + REASONING_COMMIT_REQUIREMENT
-    text += grading_section()
     if knowledge is not None:
         text += KNOWLEDGE_INSTRUCTIONS
     return text + CHILD_GUIDANCE
@@ -564,7 +548,6 @@ def decide(summary, ctx):
     axis_view, goal_text = axis_entry(library, summary['selection'])
     thought = library.resolve(summary['selection']['thought_pattern'])
     names = offered(summary)
-    commit_schema = summary['reasoning_schema']
     progress = summary['progress']
     knowledge_directory = ctx.settings['knowledge_library_directory']
     context = {'goal': GOAL, 'scope': summary['scope'], 'proposed_annotation_ref': summary['proposed_annotation_ref'],
@@ -581,14 +564,14 @@ def decide(summary, ctx):
                                           ('retained_finding_count', 'inactive_dependencies', 'detail_pages')},
                'credit_binding': summary['credit_binding'], 'own_outcomes': summary['own_outcomes'],
                'last_local_outcome': summary['last_local_outcome'], 'child_returns': summary['child_returns'],
-               'child_options': child_options(), 'tools': catalog(names, commit_schema),
+               'child_options': child_options(), 'tools': catalog(names),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
         'action_yields': summary['action_yields'],
         'tool_knowledge': None if knowledge_directory is None else ToolKnowledge(knowledge_directory).context()},
         conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(goal_text, knowledge=context.get('tool_knowledge')), context,
-                        strict_output_schema(selection_schema(names, commit_schema), **TRANSPORT))
+                        strict_output_schema(selection_schema(names), **TRANSPORT))
 
 
 def action(response, summary, records, ctx):
@@ -596,7 +579,7 @@ def action(response, summary, records, ctx):
     into a command (it does not fit its schema) gets a validity fix: one model call for the same command in a valid
     form. The commission of a child is made and checked in ``msg_to_child``."""
     names = offered(summary)
-    schema = selection_schema(names, summary['reasoning_schema'])
+    schema = selection_schema(names)
     try:
         answer = decode_strict_output(response, schema, **TRANSPORT)
         invalid = form_problems(answer, schema)
@@ -607,6 +590,11 @@ def action(response, summary, records, ctx):
     selection = answer['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], {})
+    reasoning = {} if selection['tool'] != 'reason' else {
+        'reasoning_schema': summary['reasoning_schema'],
+        'reasoning_context': {'scope': summary['scope'], 'proposed_annotation_ref': summary['proposed_annotation_ref'],
+                              'evidence_task': summary['evidence_task'], 'working_state': summary['working_state'],
+                              'visible_record_refs': summary['held_record_refs']}}
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope'],
                                         'selection': summary['selection'],
-                                        'proposed_annotation_ref': summary['proposed_annotation_ref']})
+                                        'proposed_annotation_ref': summary['proposed_annotation_ref'], **reasoning})

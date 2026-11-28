@@ -15,10 +15,8 @@ revision reads.
 decision named, the selector and earlier result refs the parent's model fills here, and the plan's workspace; the
 parent selects ``execution_completed``."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
     RECORD_SCHEMAS, obj)
 
@@ -33,11 +31,11 @@ MONITOR_FORM = obj({
     'known_progress_refs': {'type': 'array', 'uniqueItems': True, 'items': TEXT},
     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
                                          'items': {'enum': sorted(RECORD_SCHEMAS)}}})
-_SELECTOR = {'type': 'object', 'additionalProperties': False,
+_SELECTOR = {'type': 'object', 'additionalProperties': False, 'required': ['paths', 'path', 'offset', 'limit'],
              'properties': {'paths': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': TEXT},
                             'path': TEXT, 'offset': {'type': 'integer', 'minimum': 0},
                             'limit': {'type': 'integer', 'minimum': 1}}}
-RESULTS_FORM = {'type': 'object', 'additionalProperties': False, 'required': ['selector'],
+RESULTS_FORM = {'type': 'object', 'additionalProperties': False, 'required': ['selector', 'initial_result_refs', 'initial_result_artifact_refs'],
                 'properties': {'selector': _SELECTOR,
                                'initial_result_refs': {'type': 'array', 'uniqueItems': True, 'items': TEXT},
                                'initial_result_artifact_refs': {'type': 'array', 'uniqueItems': True,
@@ -53,16 +51,6 @@ JOB_INSTRUCTIONS = ('The supplied local input file contains the frozen scientifi
                     'procedure. Preserve original unit identities, scientific inputs, output/progress formats and '
                     'acceptance predicates. Run computation in the actual allocation and retain its original '
                     'identity. An uncertain submission must be investigated rather than duplicated.')
-
-
-def _filled(context, instructions, schema):
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    invalid = form_problems(answer, schema)
-    while invalid:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, schema)
-        invalid = form_problems(answer, schema)
-    return answer
 
 
 def msg_to_child(slot, arguments, summary):
@@ -82,9 +70,10 @@ def msg_to_child(slot, arguments, summary):
                             message={'plan_ref': arguments['plan_ref'], 'hpc_execution_job': job},
                             assignment=assignment, selection=())
     if slot == 'monitor':
-        form = _filled({'target_handle': arguments['target_handle'], 'monitors': summary['monitors'],
-                        'latest_monitor': summary['state']['hpc_latest_monitor']},
-                       MONITOR_INSTRUCTIONS, MONITOR_FORM)
+        form = filled_form('message_to_child', MONITOR_INSTRUCTIONS,
+                           {'target_handle': arguments['target_handle'], 'monitors': summary['monitors'],
+                            'latest_monitor': summary['state']['hpc_latest_monitor']},
+                           MONITOR_FORM, lambda answer: [])
         return ChildMessage(objective='Report which further progress information of the target '
                                       + arguments['target_handle'] + ' is useful',
                             message={'target_handle': arguments['target_handle']},
@@ -99,9 +88,10 @@ def msg_to_child(slot, arguments, summary):
                                        'monitoring_observed_at_unix_seconds'))
     if slot == 'results':
         plan = summary['plans'][arguments['plan_ref']]
-        form = _filled({'plan': plan, 'acquisitions': summary['acquisitions'],
-                        'hpc_result_refs': summary['state']['hpc_result_refs']},
-                       RESULTS_INSTRUCTIONS, RESULTS_FORM)
+        form = filled_form('message_to_child', RESULTS_INSTRUCTIONS,
+                           {'plan': plan, 'acquisitions': summary['acquisitions'],
+                            'hpc_result_refs': summary['state']['hpc_result_refs']},
+                           RESULTS_FORM, lambda answer: [])
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [plan['handoff_ref']],
                       'selector': form['selector'], 'resource_kind': 'hpc',
                       'workspace': plan['manifest']['workspace'],

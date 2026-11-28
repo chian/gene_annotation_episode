@@ -24,12 +24,11 @@ machinery or moved: ``task.py`` ``action`` does not check a second launch of a p
 system's unit journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
 wrong commission fails."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
     RECORD_SCHEMAS)
 
@@ -59,16 +58,9 @@ RESULTS_INSTRUCTIONS = (
 
 def filled(instructions, context, schema, existing):
     """The commission's fields as the model fills them: asked here, checked for validity, fixed until valid."""
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    while True:
-        invalid = form_problems(answer, schema)
-        if not invalid:
-            invalid = [missing([name], answer[name], values) for name, values in existing.items()
-                       if answer[name] not in values]
-        if not invalid:
-            return answer
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': invalid}, schema)
+    return filled_form('message_to_child', instructions, context, schema,
+                       lambda answer: [missing([name], answer[name], values) for name, values in existing.items()
+                                       if answer[name] not in values])
 
 
 def msg_to_child(slot, arguments, summary):

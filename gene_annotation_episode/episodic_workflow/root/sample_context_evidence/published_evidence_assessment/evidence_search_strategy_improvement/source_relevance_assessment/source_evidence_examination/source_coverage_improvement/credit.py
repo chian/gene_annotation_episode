@@ -10,12 +10,20 @@ import math
 
 from method_loop import UNBOUNDED
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.communication import plain
 from gene_annotation_episode.episodic_workflow.episode_support.findings.sample_context_evidence.scientific_findings import (
     FindingIdentity)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_context_findings import (
     sheet_amount)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence import (
+    literature_credit_assignment as scoring)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence.literature_required_grading import (
+    requires_grading)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     canonical)
+
+from .goal import GOAL
 
 VERSION = 'literature_sheet_credit'
 
@@ -37,6 +45,21 @@ def lead_dispositions(summary, records):
         if lead['proposed_annotation_ref'] == summary['proposed_annotation_ref']:
             current[canonical(normalizer.source(lead['source_ref']))] = lead
     return list(current.values())
+
+
+def fill_scoring_form(call, text):
+    """The start of credit assignment of one extraction: the model puts the extracted commit into the scoring form (the
+    grading of each relevant observation, or the no-applicable-evidence declaration) and the filled form's
+    ``evidence_processing`` is returned for the extract unit to save with the commit. ``None`` for a commit that needs no
+    grading."""
+    commit = plain(call['arguments']['commit'])
+    if not requires_grading(commit):
+        return None
+    context = scoring.scoring_context(text=text, item=call['item'], commit=commit, scope=call['scope'],
+                                      proposed_annotation_ref=call['proposed_annotation_ref'],
+                                      received_fact_display=call['received_fact_display'])
+    return filled_form('credit_assignment', scoring.scoring_instructions(text=text, goal=GOAL), context,
+                       scoring.scoring_schema(), scoring.scoring_problems(commit))['evidence_processing']
 
 
 def credit(summary, records):

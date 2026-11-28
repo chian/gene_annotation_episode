@@ -34,12 +34,10 @@ declaration, the receipt inheritance and the comparison of the launch with the p
 ``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the system's unit journal
 is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a wrong commission fails."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionary_history_evidence.execution_contracts import (
     obj)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
     RECORD_SCHEMAS)
 
@@ -62,8 +60,7 @@ MONITOR_INSTRUCTIONS = (
     'Commission the monitor child to report the state of one execution target (a handoff handle). This parent '
     'requests information; it never polls here. Fill the commission form for the target in `target_handle`.')
 RESULTS_FORM = obj({'selector': {'type': 'object'}, 'initial_result_refs': {'type': 'array', 'items': _TEXT},
-                    'initial_result_artifact_refs': {'type': 'array', 'items': _TEXT}},
-                   required=['selector'])
+                    'initial_result_artifact_refs': {'type': 'array', 'items': _TEXT}})
 RESULTS_INSTRUCTIONS = (
     'Commission the result-acquisition child for actual investigation of result files of the handoff attached to a '
     'frozen plan; known parsing is done directly with hpc_results. Fill the commission form for the plan in '
@@ -71,13 +68,7 @@ RESULTS_INSTRUCTIONS = (
 
 
 def filled(instructions, context, schema):
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    rows = form_problems(answer, schema)
-    while rows:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     schema)
-        rows = form_problems(answer, schema)
-    return answer
+    return filled_form('message_to_child', instructions, context, schema, lambda answer: [])
 
 
 def ledger_refs(summary):
@@ -173,8 +164,7 @@ def msg_to_child(slot, arguments, summary):
                       'workspace': plan['manifest']['workspace'],
                       'acquired_record_unit': arguments['acquired_record_unit']}
         for name in ('initial_result_refs', 'initial_result_artifact_refs'):
-            if name in form:
-                assignment[name] = list(form[name])
+            assignment[name] = list(form[name])
         return ChildMessage(objective='Acquire the requested results of the handed-off execution of plan '
                             + plan['plan_id'], message={'initial_report': INITIAL_REPORT, 'plan_ref': plan['plan_ref']},
                             assignment=assignment, selection=RESULTS_SELECTION)

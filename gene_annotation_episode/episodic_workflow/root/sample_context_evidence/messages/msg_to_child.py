@@ -21,14 +21,13 @@ child's form does not admit) raises in the child's form, in custody or here and 
 The old checks of the commission (scope within the parent scope, each required return source once, the initial report
 valid against the schema, the role allowed) are not carried."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_aggregation import (
     COMPONENTS as AGGREGATION_COMPONENTS)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.literature_grading_storage import (
     COMPONENTS as GRADING_COMPONENTS)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.construction_records import (
     REVISION_ORIGIN_VERSION, SELECTION_VERSION)
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
@@ -48,17 +47,22 @@ TEXT = {'type': 'string', 'minLength': 1}
 SHA256 = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 RESOURCES = ['api', 'local', 'hpc']
 
-# A Store scope within this scope, in the closed form ``Store.validate_scope`` admits (BINDING_CONTRACT.md, C1).
-SCOPE_SCHEMA = {**obj({
-    'subject_refs': {'type': 'array', 'minItems': 1, 'items': REF,
-                     'description': 'Subject references of this scope the child investigates.'},
-    'segments': {'type': 'array', 'minItems': 1,
-                 'description': 'Optional original-coordinate intervals; one or more per subject.',
-                 'items': obj({'target_ref': REF, 'start': INTEGER, 'end': POSITIVE, 'unit': REF, 'member_ref': REF},
-                              required=['target_ref', 'start', 'end', 'unit'])},
-    'read_selection_refs': {'type': 'array', 'minItems': 1, 'items': REF,
-                            'description': 'Optional read selections of library subjects in this scope.'},
-}, required=['subject_refs']), 'description': 'A Store scope within this scope.'}
+def scope_schema(held):
+    """A Store scope within this scope, in the closed form ``Store.validate_scope`` admits (BINDING_CONTRACT.md, C1),
+    with the optional parts only when the scope held has them."""
+    properties = {'subject_refs': {'type': 'array', 'minItems': 1, 'items': REF,
+                                   'description': 'Subject references of this scope the child investigates.'}}
+    if held.get('segments'):
+        segment = {'target_ref': REF, 'start': INTEGER, 'end': POSITIVE, 'unit': REF}
+        if any('member_ref' in item for item in held['segments']):
+            segment['member_ref'] = REF
+        properties['segments'] = {'type': 'array', 'minItems': 1,
+                                  'description': 'Original-coordinate intervals; one or more per subject.',
+                                  'items': obj(segment)}
+    if held.get('read_selection_refs'):
+        properties['read_selection_refs'] = {'type': 'array', 'minItems': 1, 'items': REF,
+                                             'description': 'Read selections of library subjects in this scope.'}
+    return {**obj(properties), 'description': 'A Store scope within this scope.'}
 
 
 def option_schema(slot, prefix):
@@ -88,12 +92,12 @@ def literature_task_schema():
 
 
 SELF_ARGUMENTS = obj({
-    'objective': TEXT, 'purpose': TEXT, 'scope': SCOPE_SCHEMA,
+    'objective': TEXT, 'purpose': TEXT,
     'selection': CHILD_SELECTION, 'evidence_refs': HELD_REFS,
     'revision_origin': {'anyOf': [REVISION_ORIGIN, {'type': 'null'}]},
     'return_fields': {'type': 'array', 'uniqueItems': True, 'items': {'enum': [COMMITTED]}}})
 LITERATURE_ARGUMENTS = obj({
-    'objective': TEXT, 'purpose': TEXT, 'scope': SCOPE_SCHEMA,
+    'objective': TEXT, 'purpose': TEXT,
     'assignment': obj({
         'question_context_refs': HELD_REFS, 'literature_task': literature_task_schema(),
         'requested_a108_grading_components': {'type': 'array', 'uniqueItems': True,
@@ -142,23 +146,21 @@ def passed_records(summary, scope, sources):
 def commission(slot, summary):
     """The form of the commission, filled by the model; a named record this episode does not hold gets a fix."""
     schema = FORMS[slot]
+    schema = {**schema, 'properties': {**schema['properties'], 'scope': scope_schema(summary['scope'])},
+              'required': [*schema['required'], 'scope']}
     context = {'scope': summary['scope'], 'selection': summary['selection'],
                'proposed_annotation_ref': summary['proposed_annotation_ref'],
                'evidence_task': summary['evidence_task'], 'visible_record_refs': summary['held_record_refs'],
                'known_assessment_refs': summary['known_assessment_refs'],
                'revision_proposals': summary['revision_proposals']}
-    answer = episode_model().ask('message_to_child', INSTRUCTIONS[slot], context, schema)
-    while True:
-        invalid = form_problems(answer, schema)
-        if not invalid:
-            at, refs = (['evidence_refs'], answer['evidence_refs']) if slot == 'sample_context_evidence' else (
-                ['assignment', 'question_context_refs'], answer['assignment']['question_context_refs'])
-            invalid = [missing(at + [str(index)], ref, summary['held_record_refs'])
-                       for index, ref in enumerate(refs) if ref not in summary['held_record_refs']]
-        if not invalid:
-            return answer
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid},
-                                     schema)
+
+    def problems(answer):
+        at, refs = (['evidence_refs'], answer['evidence_refs']) if slot == 'sample_context_evidence' else (
+            ['assignment', 'question_context_refs'], answer['assignment']['question_context_refs'])
+        return [missing(at + [str(index)], ref, summary['held_record_refs'])
+                for index, ref in enumerate(refs) if ref not in summary['held_record_refs']]
+
+    return filled_form('message_to_child', INSTRUCTIONS[slot], context, schema, problems)
 
 
 def msg_to_child(slot, arguments, summary):

@@ -1,8 +1,7 @@
 """The task: the leaf extraction of ONE table region (a byte window of a source that holds a table), for the relation the claim states. The page has not read the table, so the commission names the relation the claim states (``claim_predicate``), not an experiment
 type. At each decision the model NAMES the method the table reports, from the experiment types of the classes that list it (each shown with
 its plain line) or ``none`` (the library's ``method_request`` and ``method_call``). The unit, ``extract``, then has the model
-fill the named type's form with its identity block, quote-only, through the unit's recorded model (the library's
-``extraction_attempt``); code holds the immutable
+fill the named type's form with its identity block, quote-only, through this episode's ``credit.fill_scoring_form``; code holds the immutable
 leaf record, which carries the type named. A table named ``none`` is done without a record. The leaf extraction is the
 library's (``literature_leaf_extraction``), called with this episode's pieces: the text is called the table (``TEXT``) and
 the model is told how a table states a value (``READING``). The leaf grades and judges nothing: the page groups the leaf
@@ -15,10 +14,12 @@ the window. The window is the leaf's one input unit (``input_list``): it is name
 the item is one unit and the yield estimator's item count is the table regions to do. Every method the table region reports is
 named and filled within the one unit, one record per method (owner, 2026-11-22: multiple methods per passage allowed)."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    extract_types, method_call, method_request, method_schema)
+    method_call, method_request, method_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
+
+from .credit import fill_scoring_form
 
 CHILD_SLOTS = {}
 SERVICES = ()
@@ -51,9 +52,12 @@ def action(response, summary, records, ctx):
 
 
 async def extract(arguments, ctx):
-    """One attempt at the form of every type named, one after the other: each form is held as one record (the library's ``extract_types``). Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
+    """The table is extracted once per type named, one after the other: this credit's ``fill_scoring_form`` has the model fill each form and
+    holds it as one record. Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
     2026-11-22: multiple methods per passage allowed; behaviour to be watched)."""
-    return await extract_types(ctx.model, ctx.store, arguments, text=TEXT, reading=READING)
+    types = arguments['experiment_types']
+    return {'status': 'completed', 'experiment_types': types,
+            'record_refs': [fill_scoring_form(ctx.store, arguments, kind, text=TEXT, reading=READING) for kind in types]}
 
 
 TOOLS = {'extract': extract}

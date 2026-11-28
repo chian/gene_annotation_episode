@@ -18,10 +18,8 @@ and, when its own assignment requests A108 components, for the cells of the requ
 A commission that is wrong (a selection the child does not declare, a search this episode did not write, a task the
 child's form does not admit) raises in the child's form, in custody or here and fails the run: nothing here checks it."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import obj
 
 from ..goal import GOAL
@@ -55,13 +53,8 @@ def objective(arguments, summary):
     context = {'goal': GOAL, 'literature_assignment': summary['literature_assignment'],
                'written_searches': summary['written_searches'], 'child_returns': summary['child_reports'],
                'search_query_ref': arguments['search_query_ref']}
-    answer = episode_model().ask('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_FORM)
-    while True:
-        rows = form_problems(answer, OBJECTIVE_FORM)
-        if not rows:
-            return answer['objective']
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     OBJECTIVE_FORM)
+    return filled_form('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_FORM,
+                       lambda answer: [])['objective']
 
 
 def msg_to_child(slot, arguments, summary):

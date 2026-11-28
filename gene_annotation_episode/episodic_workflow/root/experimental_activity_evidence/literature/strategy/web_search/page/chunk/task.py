@@ -2,9 +2,9 @@
 
 The commission names the relation the claim states (``claim_predicate``), not an experiment type: the page has not read the
 chunk. At each decision the model NAMES the method the chunk reports, from the experiment types of the classes that list it (each shown with
-its plain line) or ``none`` (the library's ``method_request`` and ``method_call``). The unit, ``extract``, then has the model
-fill the named type's form with its identity block, quote-only, through the unit's recorded model (the library's
-``extraction_attempt``), and holds the record through the custody-scoped store; the record carries the type named. A chunk
+its plain line) or ``none`` (the library's ``method_request`` and ``method_call``). The unit, ``extract``, then calls the
+episode's credit code (``credit.fill_scoring_form``), which has the model fill the named type's form with its identity block,
+quote-only, and holds the record through the custody-scoped store; the record carries the type named. A chunk
 named ``none`` is done without a record. Code picks the extraction module by the named type and, through the record's own
 type, the grader; the model never calls the grader. The leaf extraction is the library's (``literature_leaf_extraction``),
 called with this episode's pieces: the text is called the chunk (``TEXT``) and has no reading sentence of its own.
@@ -16,14 +16,15 @@ item is one unit and the yield estimator's item count is the chunks to do. Every
 gives two records, both filled within the one unit. Grading and judging belong to the page's
 update. There is no model call after the extraction."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    extract_types, method_call, method_request, method_schema)
+    method_call, method_request, method_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
 
+from .credit import TEXT, fill_scoring_form
+
 CHILD_SLOTS = {}
 SERVICES = ()
-TEXT = 'chunk'   # what the model is told it reads, and the context key of the text
 
 
 def decide(summary, ctx):
@@ -47,9 +48,11 @@ def action(response, summary, records, ctx):
 
 
 async def extract(arguments, ctx):
-    """One attempt at the form of every type named, one after the other: each form is held as one record (the library's ``extract_types``). Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
+    """One filling of the form of every type named, one after the other, by the episode's credit code (``fill_scoring_form``): each form is held as one record. Returns the record refs and the types named. A text for which no method was named holds no record. No cap on the number of methods (owner,
     2026-11-22: multiple methods per passage allowed; behaviour to be watched)."""
-    return await extract_types(ctx.model, ctx.store, arguments, text=TEXT)
+    record_refs = [fill_scoring_form(ctx.store, {**arguments, 'experiment_type': experiment_type})
+                   for experiment_type in arguments['experiment_types']]
+    return {'status': 'completed', 'experiment_types': list(arguments['experiment_types']), 'record_refs': record_refs}
 
 
 TOOLS = {'extract': extract}

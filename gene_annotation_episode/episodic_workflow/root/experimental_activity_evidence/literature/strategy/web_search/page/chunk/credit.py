@@ -8,7 +8,24 @@ to this leaf.
 
 The page's row resolution change stays the authoritative credit; this share is only the leaf's own progress."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    newly_stated_share)
+    answer_schema, extraction_context, extraction_instructions, keep_leaf_record, newly_stated_share)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
+TEXT = 'chunk'   # what the model is told it reads, and the context key of the text
+
+
+def fill_scoring_form(store, arguments):
+    """The start of credit assignment for one named method: the model fills the method's form (the grader's input form)
+    from the chunk of ``arguments``, the form is held as the leaf record through the scoped ``store`` and its ref is
+    returned."""
+    experiment_type = arguments['experiment_type']
+    already_stated = arguments['already_stated_fields']
+    answer = filled_form('credit_assignment',
+                         extraction_instructions(experiment_type, text=TEXT, continuing=bool(already_stated)),
+                         extraction_context(experiment_type, arguments['chunk'], already_stated,
+                                            arguments['not_yet_stated_fields'], text=TEXT),
+                         answer_schema(experiment_type), lambda answer: [])
+    return keep_leaf_record(store, arguments, answer)
 
 
 def credit(summary, records):

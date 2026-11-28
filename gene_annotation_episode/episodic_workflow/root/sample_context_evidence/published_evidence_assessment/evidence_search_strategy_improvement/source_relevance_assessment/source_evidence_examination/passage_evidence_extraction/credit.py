@@ -12,10 +12,15 @@ from method_loop import UNBOUNDED
 
 from gene_annotation_episode.episodic_workflow.episode_support.findings.sample_context_evidence.scientific_findings import (
     FindingIdentity)
+from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.sample_context_evidence.literature_credit_assignment import (
+    scoring_context, scoring_instructions, scoring_problems, scoring_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_context_findings import (
     sheet_amount)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     canonical)
+
+from .goal import GOAL
 
 VERSION = 'literature_sheet_credit'
 
@@ -37,6 +42,16 @@ def lead_dispositions(summary, records):
         if lead['proposed_annotation_ref'] == summary['proposed_annotation_ref']:
             current[canonical(normalizer.source(lead['source_ref']))] = lead
     return list(current.values())
+
+
+def fill_scoring_form(*, text, item, commit, scope, proposed_annotation_ref, received_fact_display):
+    """The start of credit assignment: the model puts the extracted ``commit`` into the scoring form (the grader's input for
+    each relevant observation, or the source-grounded no-applicable-evidence declaration). Returns its ``evidence_processing``,
+    which the extraction saves with the commit, with the subscoring sheet, in the same unit."""
+    context = scoring_context(text=text, item=item, commit=commit, scope=scope,
+                              proposed_annotation_ref=proposed_annotation_ref, received_fact_display=received_fact_display)
+    return filled_form('credit_assignment', scoring_instructions(text=text, goal=GOAL), context, scoring_schema(),
+                       scoring_problems(commit))['evidence_processing']
 
 
 def credit(summary, records):

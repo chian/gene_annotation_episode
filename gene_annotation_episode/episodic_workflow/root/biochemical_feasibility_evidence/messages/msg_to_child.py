@@ -27,11 +27,10 @@ and ``received_record_refs``."""
 import json
 
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
     obj)
 
@@ -113,9 +112,6 @@ NAMED = {'launch': (('input_refs',),), 'hpc': (('input_refs',),),
 
 def _problems(answer, slot, summary):
     form = FORMS[slot]
-    problems = form_problems(answer, ANSWER)
-    if problems:
-        return problems
     try:
         fields = json.loads(answer['arguments_json'])
     except json.JSONDecodeError:
@@ -141,12 +137,8 @@ def _filled(slot, arguments, summary):
                'received_evidence': summary['received'], 'child_reports': summary['children'],
                'outstanding_jobs': summary['outstanding_jobs'], 'interpretation': summary['interpretation'],
                'callable_selection_operands': summary['selection'], 'form': form}
-    answer = episode_model().ask('message_to_child', FILL[slot] + ' ' + RETURNS, context, ANSWER)
-    problems = _problems(answer, slot, summary)
-    while problems:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
-                                     {'your_answer': answer, 'invalid': problems}, ANSWER)
-        problems = _problems(answer, slot, summary)
+    answer = filled_form('message_to_child', FILL[slot] + ' ' + RETURNS, context, ANSWER,
+                         lambda answer: _problems(answer, slot, summary))
     return json.loads(answer['arguments_json'])
 
 

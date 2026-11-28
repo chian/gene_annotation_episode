@@ -5,10 +5,9 @@ the request or job) and the selectable facts: ``execution_handoff_refs``, ``exec
 library (native HMMER and HMMER preparation, pairwise BLAST and the native and standard BLAST database families), one
 field each. A source the service did not report is empty.
 """
-from method_loop import Field, RecordForm, episode_model
+from method_loop import Field, RecordForm
 
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 
 from gene_annotation_episode.episodic_workflow.episode_support.readers.profile_model_preparation.\
     partner_presence_evidence.hmmer_preparation_result_views import preparation_fact_sources
@@ -88,12 +87,8 @@ def interpretation(summary):
                                       'result_refs': summary['result_refs'], 'completed': summary['completed'],
                                       'facts': summary['facts']},
                'current_credit': summary['credit'], 'last_status': summary['last_status']}
-    answer = episode_model().ask('message_to_parent', INTERPRETATION_INSTRUCTIONS, context, INTERPRETATION_SCHEMA)
-    rows = form_problems(answer, INTERPRETATION_SCHEMA)
-    while rows:
-        answer = episode_model().ask('message_to_parent', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     INTERPRETATION_SCHEMA)
-        rows = form_problems(answer, INTERPRETATION_SCHEMA)
+    answer = filled_form('message_to_parent', INTERPRETATION_INSTRUCTIONS, context, INTERPRETATION_SCHEMA,
+                         lambda answer: [])
     return answer['interpretation']
 
 

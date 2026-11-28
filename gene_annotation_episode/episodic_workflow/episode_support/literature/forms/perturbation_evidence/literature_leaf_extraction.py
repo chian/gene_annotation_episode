@@ -1,7 +1,8 @@
-"""The A106 leaf extraction: the perturbation sheet's form filled once from one item a leaf episode reads (a chunk, a table
-region, a window of a document read in order). The leaf episodes (``passage_evidence_extraction``,
-``table_evidence_extraction``, ``source_coverage_improvement``) each call these functions from their own ``task.py``,
-``credit.py`` and ``messages/internal_summary.py`` with their own pieces: what the text is called (``text``: 'chunk', 'table',
+"""The A106 leaf's scoring form: the perturbation sheet's form filled once from one item a leaf episode reads (a chunk, a
+table region, a window of a document read in order). The leaf episodes (``passage_evidence_extraction``,
+``table_evidence_extraction``, ``source_coverage_improvement``) each call these functions from their own ``credit.py``
+(which asks the model for the filled form with ``filled_form``), ``task.py`` and ``messages/internal_summary.py`` with
+their own pieces: what the text is called (``text``: 'chunk', 'table',
 'window'; the noun of the instructions and the context key of the text), an optional sentence of their own on how their text
 reads (``reading``), their role and their goal.
 
@@ -10,22 +11,21 @@ The axis's own extraction form is the perturbation population (``literature.pert
 as source quotations, the design and measurement interpretations as a fixed vocabulary, the interpretation witnesses and the
 reported arm summaries (``source_measurements``). What the model fills is that form without what code sets (the source, the
 source kind, the retained-data reference) and without the assessment of an experiment (a leaf holds no experiment record to
-assess), and with every source witness as a quotation only. ``extraction_call`` finds each quotation in the item (it must
-occur exactly once; otherwise the call fails with an error), turns it
-into the witness the population route reads (the source, the page's representation and the byte interval). The unit, ``extract`` (``perturbation_extraction``), then saves the sheet through the
+assess), and with every source witness as a quotation only (``scoring_schema``). The one form is both the quotations of the
+item and the interpretations of them, so it is filled in one call, the episode's credit. ``quotation_problems`` gives the rows
+of a quotation that does not occur in the item exactly once. ``scoring_envelope`` finds each quotation in the item (it must
+occur exactly once; otherwise it fails with an error), turns it
+into the witness the population route reads (the source, the page's representation and the byte interval). ``perturbation_extraction`` then saves the sheet through the
 population route over the custody-scoped store: the route authenticates every quotation against the source bytes, reads the
 numbers from them (the model never types one) and computes the sheet's cells. A route refusal is the unit's ``invalid`` outcome;
 it enters the iterator like any returned outcome."""
 from copy import deepcopy
 from functools import lru_cache
 
-from episode_runtime import ModelRequest, ToolCall
-
 from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.perturbation_evidence.literature_perturbation_inputs import (
     perturbation_population_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage import literature_population_route as route
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
-    decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import missing
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     obj, source_location_inputs)
 
@@ -52,8 +52,8 @@ INSTRUCTIONS = (
     'not decide anything else.')
 
 
-def extraction_instructions(text, reading=''):
-    """The instructions of one extraction of a ``text`` (the noun) that reads as ``reading`` says."""
+def scoring_instructions(text, reading=''):
+    """The instructions for filling the form from a ``text`` (the noun) that reads as ``reading`` says."""
     return INSTRUCTIONS.format(text=text) + reading
 
 
@@ -81,8 +81,8 @@ def population_schema():
 
 
 @lru_cache(maxsize=None)
-def answer_schema():
-    """The form the model fills: the population form without what code sets, source_measurements asked for, every witness a
+def scoring_schema():
+    """The form the model fills (every property required): the population form without what code sets, source_measurements asked for, every witness a
     quotation."""
     schema = deepcopy(population_schema())
     for name in SET_BY_CODE:
@@ -109,29 +109,48 @@ def located(value, data, offset, source_ref, representation):
     return {key: located(child, data, offset, source_ref, representation) for key, child in value.items()}
 
 
-def extraction_request(content, *, text, reading=''):
-    """The model request of one extraction of ``content`` (the text the episode reads, shown in the context under the key
-    ``text``)."""
-    context = {text: content}
-    return ModelRequest('REASONING', extraction_instructions(text, reading), context,
-                        generation_schema(deepcopy(answer_schema())))
+def scoring_context(content, *, text):
+    """The context the model is shown: ``content`` (the text the episode reads) under the key ``text``."""
+    return {text: content}
 
 
-def extraction_call(response, content, *, page, offset, scope, assignment, proposed_annotation_ref):
-    """The ``extract`` call of the model's ``response`` to an extraction of ``content`` (the item that starts at byte
+def quotation_problems(content):
+    """The ``problems`` of ``filled_form`` for a form filled from ``content``: one row (as ``missing`` makes it) for each
+    quotation that does not occur in ``content`` exactly once."""
+    data = content.encode('utf-8')
+
+    def problems(answer):
+        rows = []
+
+        def walk(value, at):
+            if isinstance(value, list):
+                for index, item in enumerate(value):
+                    walk(item, at + [index])
+            elif isinstance(value, dict):
+                if set(value) <= {'kind', 'quote'} and 'quote' in value:
+                    if data.count(value['quote'].encode('utf-8')) != 1:
+                        rows.append(missing(at + ['quote'], value['quote'], []))
+                else:
+                    for key, child in value.items():
+                        walk(child, at + [key])
+        walk(answer, [])
+        return rows
+    return problems
+
+
+def scoring_envelope(answer, content, *, page, offset, scope, assignment, proposed_annotation_ref):
+    """The envelope the population route reads, from the filled form ``answer`` of ``content`` (the item that starts at byte
     ``offset`` of the page's artifact): the quotations are found in the item; a quotation not found exactly once is a
-    ``ValueError``. The call's arguments are the
-    envelope the population route reads."""
-    answer = decode_response(response, answer_schema())
+    ``ValueError``."""
     arguments = {'source_ref': page['source_ref'], 'source_kind': SOURCE_KIND, 'data_source_ref': None,
                  **located(answer, content.encode('utf-8'), offset, page['source_ref'], page['representation'])}
-    return ToolCall('extract', {'arguments': arguments, 'scope': scope, 'page_source_ref': page['source_ref'],
-                                'assignment': assignment, 'proposed_annotation_ref': proposed_annotation_ref})
+    return {'arguments': arguments, 'scope': scope, 'page_source_ref': page['source_ref'],
+            'assignment': assignment, 'proposed_annotation_ref': proposed_annotation_ref}
 
 
 def perturbation_extraction(envelope, ctx, role, goal):
-    """The unit: save the perturbation sheet the answer makes, through the population route over the unit's custody-scoped
-    store. Returns the route's outcome (``completed`` with the sheet's reference, or ``invalid`` with its reason)."""
+    """Save the perturbation sheet the filled form makes, through the population route over the custody-scoped store of
+    ``ctx``. Returns the route's outcome (``completed`` with the sheet's reference, or ``invalid`` with its reason)."""
     return route.populate(OPERATION, envelope, ctx, role, goal)
 
 

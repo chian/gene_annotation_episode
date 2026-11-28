@@ -20,19 +20,13 @@ in it). The ``monitor`` slot is commissioned on a job this episode holds (``_mon
 are ``handoff_ref`` (the held handoff row of the job), ``requested_fields``, ``information_unit`` and
 ``return_fields``."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
-from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
-    decode_strict_output, strict_output_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.construction_records import (
     REVISION_ORIGIN_VERSION, SELECTION_VERSION)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import obj
 
-from ..task import (
-    _TEXT, _THOUGHT_REF, _TOOL_SELECTOR, CHILD_PURPOSE, OFFERED_CHILDREN, TRANSPORT, _ref_schema)
+from ..task import _TEXT, _THOUGHT_REF, _TOOL_SELECTOR, CHILD_PURPOSE, OFFERED_CHILDREN, _ref_schema
 
 OWN = 'evolutionary_history_evidence'
 # What a head asks of a child of its own kind: the records its interpretations committed.
@@ -51,27 +45,25 @@ _CANONICAL_SELECTION = obj({'version': {'const': SELECTION_VERSION}, 'evidence_a
 _REVISION_ORIGIN = obj({'version': {'const': REVISION_ORIGIN_VERSION},
                         'parent_invocation_ref': {'type': 'string', 'pattern': '^scientific_invocation_[a-f0-9]{24}$'},
                         'preparation_operation_ref': {'type': 'string', 'pattern': '^operation_[a-f0-9]{24}$'}})
-_OWN_ASSIGNMENT = obj({'selection': _CANONICAL_SELECTION, 'evidence_refs': {'type': 'array', 'items': _TEXT},
-                       'constraints': {'type': 'object'}, 'context': {'type': 'object'},
-                       'revision_origin': _REVISION_ORIGIN},
-                      required=['selection', 'evidence_refs', 'constraints', 'context'])
-_HPC_ASSIGNMENT = obj({'commission_id': _TEXT, 'commission_source_ref': {'type': 'array', 'items': _TEXT},
-                       'tool_request': obj({'name': _TEXT, 'resources': {'enum': ['api', 'local', 'hpc']},
-                                            'arguments_json': _TEXT, 'result_reader': _TEXT, 'objective': _TEXT}),
-                       'input_refs': {'type': 'array', 'items': _TEXT}}, required=['input_refs'])
+_OWN_ASSIGNMENT = {'selection': _CANONICAL_SELECTION, 'evidence_refs': {'type': 'array', 'items': _TEXT},
+                   'constraints': {'type': 'object'}, 'context': {'type': 'object'}}
+_HPC_ASSIGNMENT = {'input_refs': {'type': 'array', 'items': _TEXT}}
 CHILD_ASSIGNMENTS = {'evolutionary_history_evidence': _OWN_ASSIGNMENT, 'hpc': _HPC_ASSIGNMENT}
 
 
-def commission_schema(slot):
+def commission_schema(slot, summary):
+    assignment = dict(CHILD_ASSIGNMENTS[slot])
+    if slot == OWN and summary['revision_origin'] is not None:
+        assignment['revision_origin'] = _REVISION_ORIGIN
     properties = {'objective': {'type': 'string', 'minLength': 1, 'description': 'The child episode objective.'},
                   'purpose': {'type': 'string', 'minLength': 1,
                               'description': 'What the child result is for, for the child.'},
                   'scope': {'type': 'object', 'description': 'A Store scope within this scope.'},
                   'initial_report': {'type': 'object', 'description': 'Values for the child to start from.'},
-                  'assignment': CHILD_ASSIGNMENTS[slot],
+                  'assignment': obj(assignment),
                   'return_fields': {'type': 'array', 'items': {'enum': list(RETURN_FIELDS[slot])},
                                     'description': 'The selectable result fields wanted from the child.'}}
-    return obj(properties, required=[name for name in properties if name != 'initial_report'])
+    return obj(properties)
 
 
 def _context(slot, summary):
@@ -93,18 +85,8 @@ def _context(slot, summary):
 def _commission(slot, summary):
     """The sender's model fills the commission form of the child; an answer that does not fit the form gets the
     validity fix."""
-    schema = commission_schema(slot)
-    wire = strict_output_schema(schema, **TRANSPORT)
-    response = episode_model().ask(USE, CHILD_PURPOSE[slot], _context(slot, summary), wire)
-    while True:
-        try:
-            filled = decode_strict_output(dict(response), schema, **TRANSPORT)
-            invalid = form_problems(filled, schema)
-        except ModelOutputError:
-            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-        if not invalid:
-            return filled
-        response = episode_model().ask(USE, FIX_INSTRUCTIONS, {'your_answer': response, 'invalid': invalid}, wire)
+    return filled_form(USE, CHILD_PURPOSE[slot], _context(slot, summary), commission_schema(slot, summary),
+                       lambda answer: [])
 
 
 def _unique(refs):

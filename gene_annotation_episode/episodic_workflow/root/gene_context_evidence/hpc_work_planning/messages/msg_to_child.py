@@ -30,12 +30,11 @@ machinery or moved: ``task.py`` ``action`` rejects a second launch of a plan and
 system's unit journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
 wrong commission fails."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.gene_context_evidence.execution_contracts import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems, missing)
+    filled_form, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     RECORD_SCHEMAS)
 
@@ -56,8 +55,7 @@ MONITOR_FORM = obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
 MONITOR_INSTRUCTIONS = (
     'Fill the commission of the monitor child to report the state of one execution target (a handoff handle). This '
     'parent requests information; it never polls here.')
-RESULTS_FORM = obj({'selector': {'type': 'object'}, 'known_result_refs': {'type': 'array', 'items': _TEXT}},
-                   required=['selector'])
+RESULTS_FORM = obj({'selector': {'type': 'object'}, 'known_result_refs': {'type': 'array', 'items': _TEXT}})
 RESULTS_INSTRUCTIONS = (
     'Fill the commission of the result-acquisition child for actual investigation of result files of the attached '
     'handoff of one plan. selector is the generic native selector: paths, or one path with offset and limit.')
@@ -67,18 +65,9 @@ def filled(instructions, context, schema, held=()):
     """The commission's form as the model fills it, asked again while it does not fit the schema or names a
     known result that does not exist."""
     def problems(answer):
-        rows = form_problems(answer, schema)
-        if rows:
-            return rows
         return [missing(['known_result_refs', str(index)], reference, held)
                 for index, reference in enumerate(answer.get('known_result_refs', [])) if reference not in held]
-    answer = episode_model().ask('message_to_child', instructions, context, schema)
-    rows = problems(answer)
-    while rows:
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     schema)
-        rows = problems(answer)
-    return answer
+    return filled_form('message_to_child', instructions, context, schema, problems)
 
 
 def identity_of(summary):

@@ -24,12 +24,11 @@ the information unit. ``results``: the results assignment as selected under the 
 the kind and the workspace of the handed-off target are those of the plan whose launch returned that handoff (the old
 child read them from the handoff target), with the one handoff record in custody and the acquired-record unit."""
 from episode_runtime import ChildMessage
-from method_loop import episode_model
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.execution_contracts import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    FIX_INSTRUCTIONS, form_problems)
+    filled_form)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     RECORD_SCHEMAS)
 
@@ -40,15 +39,14 @@ MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'com
                          'result_available')
 _TEXT = {'type': 'string', 'minLength': 1}
 COMMISSION_SCHEMAS = {
-    'launch': obj({'launch_instructions': {'type': 'object'}}, required=[]),
+    'launch': obj({'launch_instructions': {'type': 'object'}}),
     'monitor': obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
                                          'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
                     'known_progress_refs': {'type': 'array', 'items': _TEXT},
                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
                                                          'items': {'type': 'string',
-                                                                   'enum': sorted(RECORD_SCHEMAS)}}},
-                   required=['requested_fields', 'permitted_committed_record_types']),
-    'results': obj({'selector': {'type': 'object'}, 'constraints': {'type': 'object'}}, required=['selector']),
+                                                                   'enum': sorted(RECORD_SCHEMAS)}}}),
+    'results': obj({'selector': {'type': 'object'}, 'constraints': {'type': 'object'}}),
 }
 COMMISSION_INSTRUCTIONS = {
     'launch': 'Fill the commission of the launch child for the plan of `step`. launch_instructions is the selection '
@@ -66,11 +64,7 @@ def commission_fields(slot, arguments, summary):
                                                                                     'handoff_ref')},
                'launches': summary['launches'], 'monitors': summary['monitors'],
                'acquisitions': summary['acquisitions']}
-    answer = episode_model().ask('message_to_child', COMMISSION_INSTRUCTIONS[slot], context, schema)
-    while rows := form_problems(answer, schema):
-        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
-                                     schema)
-    return answer
+    return filled_form('message_to_child', COMMISSION_INSTRUCTIONS[slot], context, schema, lambda answer: [])
 
 
 def msg_to_child(slot, arguments, summary):
