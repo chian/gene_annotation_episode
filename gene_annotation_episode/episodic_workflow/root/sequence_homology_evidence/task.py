@@ -516,6 +516,7 @@ def decide(summary, ctx):
         'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
         'action_yields': summary['action_yields'],
+        'service_outages': summary['service_outages'],
         'revision_origin': summary.get('revision_origin')}, conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(library, selection), context,
                         generation_schema(selection_schema(summary, tools, resources, databases)))

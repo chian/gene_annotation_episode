@@ -16,7 +16,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.va
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
-    ESTIMATE_RANGE, FAILURE_CODES, ROUTE_KIND, WAIT_RANGE_MAX, common_instructions, job_view, launch_job, learned,
+    ESTIMATE_RANGE, FAILURE_CODES, ROUTE_KIND, common_instructions, job_view, launch_job, learned,
     minimum_wait, monitor_job,
     output_schema, record_estimate, timing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
@@ -74,7 +74,7 @@ def decide(summary, ctx):
         'learned_durations': _trend(summary, ctx), 'unit_rows': summary['unit_rows'],
         'service': {'request_spacing_seconds': description['request_spacing_seconds'],
                     'poll_spacing_seconds': description['poll_spacing_seconds']},
-        'wait_seconds_range': {'maximum': WAIT_RANGE_MAX}, 'estimate_seconds_range': list(ESTIMATE_RANGE),
+        'estimate_seconds_range': list(ESTIMATE_RANGE),
         'failure_codes': list(FAILURE_CODES), 'yield_table': summary['yield_table']}
     if job is not None:
         context['job'] = job
@@ -123,7 +123,9 @@ def action(response, summary, records, ctx):
     if name == 'fix':
         return ToolCall('fix', {'fix': {'failure_code': chosen['failure_code'], 'field': chosen['field']}})
     if name == 'monitor':
-        return ToolCall('monitor', {'handoff_ref': chosen['handoff_ref'], 'wait_seconds': chosen['wait_seconds'],
+        description = ctx.services['job_access'].read('describe', _resource(summary))
+        return ToolCall('monitor', {'handoff_ref': chosen['handoff_ref'],
+                                    'wait_seconds': minimum_wait(description, summary['job'], ctx.clock.now),
                                     'expected_remaining_seconds': chosen['expected_remaining_seconds']})
     return ToolCall('extract', {'handoff_ref': chosen['handoff_ref'], 'request': facts['request'],
                                 'commission': commission, 'scope': summary['scope'], 'organism': summary['organism']})

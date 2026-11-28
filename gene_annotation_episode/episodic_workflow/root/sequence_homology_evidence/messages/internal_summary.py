@@ -114,6 +114,7 @@ def internal_summary(view):
             row = {'position': position, 'kind': 'child', 'slot': outcome['slot'], 'status': 'completed',
                    'arguments': {name: outcome['arguments'][name] for name in FIELDS[outcome['slot']]},
                    'child_state': report['finding'].get('state'),
+                   'last_failure_code': report['finding'].get('last_failure_code'),
                    'credit': report['credit'], 'record_refs': list(report['record_refs']),
                    # the child returned parked (its job launched, not extracted: the job children set ``parked`` true then
                    # and only then): the unit's outcome is pending (``credit.outcome_pending``)
@@ -183,4 +184,7 @@ def internal_summary(view):
                            for row in target['candidates']],
             'units_consumed': view.units_consumed,
             'action_yields': (None if view.controller_state is None
-                              else yield_table(view.controller_state, forecast_unit='differential_credit'))}
+                              else yield_table(view.controller_state, forecast_unit='differential_credit')),
+            # per service with a failure: its consecutive failures and the time it is unavailable until (the rows of the
+            # actions that use it, in ``action_forecasts``, say service_unavailable_until:<time> while it is)
+            'service_outages': {} if view.controller_state is None else dict(view.controller_state.outages)}

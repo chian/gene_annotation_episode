@@ -70,7 +70,6 @@ ESTIMATE_RANGE = (1, 604800)
 # The seconds of the first job of a kind, when the ledger has measured none: the one figure not learned from the ledger (there
 # is nothing to learn from); the first measured job of the kind replaces it.
 FIRST_JOB_SECONDS = 120
-WAIT_RANGE_MAX = 1800
 CLOCK_MARGIN_SECONDS = 1.0
 LEDGER_ROWS = 500
 UNITS = ('handoff_unit', 'information_unit', 'graded_unit')
@@ -451,16 +450,14 @@ def minimum_wait(description, facts, now):
     return 0.0 if allowed <= 0 else math.ceil(allowed + CLOCK_MARGIN_SECONDS)
 
 
-def check_monitor(request, *, state, job, minimum):
-    """``request``: ``handoff_ref``, ``wait_seconds``, ``expected_remaining_seconds``. A job is launched and not known to
-    have ended; the handoff is the held job; the wait is within its range, whose lower end is ``minimum``."""
+def check_monitor(request, *, state, job):
+    """``request``: ``handoff_ref``, ``expected_remaining_seconds``. A job is launched and not known to have ended; the
+    handoff is the held job."""
     problems = _held(request, job)
     if not problems and state['state'] != 'launched':
         problems.append(_choose('action', {'no_estimate': 'nothing_launched', 'estimated': 'nothing_launched',
                                            'finished': 'job_already_shows_finished', 'extracted': 'result_already_held',
                                            'failed': 'job_failed_fix_required'}[state['state']]))
-    if not minimum <= request['wait_seconds'] <= WAIT_RANGE_MAX:
-        problems.append(_choose('wait_seconds', 'wait_seconds_out_of_range', minimum=minimum, maximum=WAIT_RANGE_MAX))
     if not 0 <= request['expected_remaining_seconds'] <= ESTIMATE_RANGE[1]:
         problems.append(_choose('expected_remaining_seconds', 'expected_seconds_out_of_range', minimum=0,
                                 maximum=ESTIMATE_RANGE[1]))
@@ -582,8 +579,7 @@ def output_schema(binding, state):
             expected_seconds={'type': 'number', 'minimum': ESTIMATE_RANGE[0], 'maximum': ESTIMATE_RANGE[1]},
             basis={'type': 'string', 'enum': list(ESTIMATE_BASES)}),
         one('launch', **{name: schemas[name] for name in binding.request_fields}),
-        one('monitor', handoff_ref=handoff, wait_seconds={'type': 'number', 'minimum': 0, 'maximum': WAIT_RANGE_MAX},
-            expected_remaining_seconds=seconds),
+        one('monitor', handoff_ref=handoff, expected_remaining_seconds=seconds),
         one('extract', handoff_ref=handoff)]
     options.append(one('fix', failure_code={'type': 'string', 'enum': list(FAILURE_CODES)},
                        field={'type': 'string', 'enum': list(binding.request_fields)}))
@@ -615,10 +611,12 @@ def common_instructions(what, result):
         'the fixed first figure. The ledger\'s estimate is shown to you as information.\n'
         '- launch: the job, with the fields of the commission (offered once an estimate is held, state estimated). One '
         'launch per estimate.\n'
-        '- monitor: one status request of the launched job (handoff_ref: the handoff record in job). wait_seconds is how long '
-        'the unit waits before it asks: at least minimum_wait_seconds and at most the maximum shown. '
-        'expected_remaining_seconds is your revised expectation of the time left. The first request that shows the job ended '
-        'records the measured duration (the service\'s own), which the next estimate learns from. No deadline, no cancel.\n'
+        '- monitor: one status request of the launched job (handoff_ref: the handoff record in job). You choose no wait: code '
+        'asks only after the spacing the service requires since the last contact (minimum_wait_seconds, shown). A check '
+        'that shows the job not done earns nothing and you do not wait for the job: when the yield controller ends the '
+        'episode the job is returned parked to the head, which goes on with other work and comes back to check later. expected_remaining_seconds is your revised expectation of the time left. The '
+        'first request that shows the job ended records the measured duration (the service\'s own), which the next estimate '
+        'learns from. No deadline, no cancel.\n'
         '- extract: only when the latest monitor shows the job finished (state finished). Code fetches the result files and '
         'grades them in the same unit: ' + result + '\n'
         '- fix: only after a failure (state failed): the failure code you address (last_failure_code) and the request field '
@@ -729,7 +727,7 @@ def common_finding(summary):
 
 __all__ = ['ACTIONS', 'COMMON_ASSIGNMENT', 'COMMON_FINDING', 'CURVE_BASIS', 'ESTIMATE_BASES', 'ESTIMATE_RANGE',
            'FAILURE_CODES', 'job_curve',
-           'FIRST_JOB_SECONDS', 'JobApplication', 'ROUTE_KIND', 'STATES', 'UNTIL', 'WAIT_RANGE_MAX', 'bounded_credit', 'check_estimate',
+           'FIRST_JOB_SECONDS', 'JobApplication', 'ROUTE_KIND', 'STATES', 'UNTIL', 'bounded_credit', 'check_estimate',
            'check_extract', 'check_fix', 'check_launch', 'check_monitor', 'check_resource_and_continuation',
            'common_finding', 'common_instructions', 'completion_controller', 'episode_state', 'held_jobs', 'job_notice',
            'job_view', 'launch_job', 'ledger_estimate', 'ledger_kind', 'learned', 'estimate_problems', 'minimum_wait', 'monitor_job', 'output_schema',

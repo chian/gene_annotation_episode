@@ -30,7 +30,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_fe
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.blast_search import (
     PROGRAM_UNITS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
-    DATABASES, ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, MOLECULE_UNITS, REQUEST_FIELDS, ROUTE_KIND, WAIT_RANGE_MAX,
+    DATABASES, ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, MOLECULE_UNITS, REQUEST_FIELDS, ROUTE_KIND,
     fetch_and_grade_search, launch_search, learned_statistics, minimum_wait, monitor_search, record_estimate, search_view,
     timing)
 
@@ -61,9 +61,11 @@ INSTRUCTIONS = (
     'the fixed first figure.\n'
     '- launch: the search, with program, database and resource_id as the commission gives them (a launch follows an '
     'estimate, state estimated).\n'
-    '- monitor: one status request of the launched search (handoff_ref: the handoff record in search). wait_seconds is '
-    'how long the unit waits before it asks: at least minimum_wait_seconds (the service allows a status request only a '
-    'set time after the last contact) and at most the maximum shown. expected_remaining_seconds is your revised '
+    '- monitor: one status request of the launched search (handoff_ref: the handoff record in search). You choose no wait: '
+    'code asks only after the spacing the service requires since the last contact (minimum_wait_seconds, shown). A check '
+    'that shows the search not done earns nothing and you do not wait for it: when the yield controller ends the episode '
+    'the search is returned parked to the head, which goes on with other work and comes back to check later. '
+    'expected_remaining_seconds is your revised '
     'expectation of the time left, recorded while the search is not finished. The first request that shows the search '
     'ended records the measured duration, which the next estimate learns from. There is no deadline and no cancel.\n'
     '- extract: only when the latest monitor shows the search finished (state finished). Code fetches the result files '
@@ -99,8 +101,7 @@ def output_schema(state):
             basis={'type': 'string', 'enum': list(ESTIMATE_BASES)}),
         one('launch', program={'type': 'string', 'enum': sorted(PROGRAM_UNITS)},
             database={'type': 'string', 'enum': list(DATABASES)}, resource_id={'type': 'string', 'minLength': 1}),
-        one('monitor', handoff_ref=handoff, wait_seconds={'type': 'number', 'minimum': 0, 'maximum': WAIT_RANGE_MAX},
-            expected_remaining_seconds=seconds),
+        one('monitor', handoff_ref=handoff, expected_remaining_seconds=seconds),
         one('extract', handoff_ref=handoff)]
     options.append(one('fix', failure_code={'type': 'string', 'enum': list(FAILURE_CODES)},
                        field={'type': 'string', 'enum': list(REQUEST_FIELDS)}))
@@ -150,7 +151,7 @@ def decide(summary, ctx):
         'unit_rows': summary['unit_rows'],
         'service': {'request_spacing_seconds': description['request_spacing_seconds'],
                     'poll_spacing_seconds': description['poll_spacing_seconds']},
-        'wait_seconds_range': {'maximum': WAIT_RANGE_MAX}, 'estimate_seconds_range': list(ESTIMATE_RANGE),
+        'estimate_seconds_range': list(ESTIMATE_RANGE),
         'failure_codes': list(FAILURE_CODES), 'yield_table': summary['yield_table']}
     if search is not None:
         context['search'] = search
@@ -202,7 +203,9 @@ def action(response, summary, records, ctx):
     if name == 'fix':
         return ToolCall('fix', {'fix': {'failure_code': chosen['failure_code'], 'field': chosen['field']}})
     if name == 'monitor':
-        return ToolCall('monitor', {'handoff_ref': chosen['handoff_ref'], 'wait_seconds': chosen['wait_seconds'],
+        description = ctx.services['job_access'].read('describe', _resource(summary))
+        return ToolCall('monitor', {'handoff_ref': chosen['handoff_ref'],
+                                    'wait_seconds': minimum_wait(description, summary['search'], ctx.clock.now),
                                     'expected_remaining_seconds': chosen['expected_remaining_seconds']})
     return ToolCall('extract', {'handoff_ref': chosen['handoff_ref'], 'request': facts['request'],
                                 'query_ref': query['subject_ref'], 'scope': summary['scope'],

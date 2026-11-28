@@ -189,8 +189,10 @@ def msa_best(summary, records):
     would accept now: every held graded search with at least two admitted candidates (``summary['msa_options']``) and every
     subset of at least two of them (in the option's order), a repeat of a held or commissioned (search, candidate set) left
     out; ties go to the smaller candidate set (a candidate that adds nothing is not named), then the first found.
-    ``(0.0, None)`` when there is none. More than 12 admitted candidates: only the full set (the maximum is not lowered by
-    adding a candidate, apart from repeats)."""
+    ``(0.0, None)`` when there is none. More than 12 admitted candidates: only the full set is tried (the maximum is not
+    lowered by adding a candidate); when the full set is a repeat, a new candidate set of the search can still be
+    commissioned and its bound is that of the full set, computed as for a non-repeat, with arguments ``None`` (no set is
+    named): 0 only when every candidate set of the search is held or commissioned."""
     state, best = msa_state(summary, records), (0.0, None)
     for item in summary['msa_options']:
         names = item['candidates']
@@ -201,13 +203,14 @@ def msa_best(summary, records):
         for chosen in subsets:
             if len(chosen) < 2:
                 continue
-            if msa_refused(summary, item['search_ref'], chosen):
+            refused = msa_refused(summary, item['search_ref'], chosen)
+            if refused and len(names) <= 12:
                 continue
             value = msa_value(state, records, item['query_ref'], item['search_ref'], chosen)
             if value > best[0] + 1e-12 or (best[1] is not None and abs(value - best[0]) <= 1e-12 and value > 0
                                            and len(chosen) < len(best[1]['candidates'])):
-                best = (value, {'query_ref': item['query_ref'], 'search_ref': item['search_ref'],
-                                'candidates': list(chosen)})
+                best = (value, None if refused else {'query_ref': item['query_ref'], 'search_ref': item['search_ref'],
+                                                     'candidates': list(chosen)})
     return best
 
 
@@ -427,6 +430,32 @@ def outcome_pending(summary, records, position):
     return row['kind'] == 'child' and row['parked']
 
 
+JOB_CHILDREN = ('bvbrc_blast', 'bvbrc_msa', 'bvbrc_metacats')
+# The failure codes of a job child that are the service's: it reported the job failed or lost it, or it could not be reached.
+SERVICE_FAILURES = ('service_reported_failed', 'service_lost_the_job', 'provider_connection_failed',
+                    'provider_request_timeout', 'provider_http_error')
+
+
+def service_used(summary, records, action_type):
+    """The service an action uses (``method_loop.episode_type``): the BV-BRC job service for the three job children,
+    none for every other action."""
+    return 'bvbrc' if action_type in JOB_CHILDREN else None
+
+
+def service_result(summary, records, position):
+    """What unit ``position`` (``summary`` after it) says of the service (``method_loop.episode_type``): a job child that
+    returned its job extracted is a success of ``bvbrc``; one whose last failure is the service's own (``SERVICE_FAILURES``)
+    is a failure of it; any other unit says nothing."""
+    row = summary['units'][position]
+    if row['kind'] != 'child' or row['slot'] not in JOB_CHILDREN:
+        return None
+    if row['child_state'] == 'extracted':
+        return {'service': 'bvbrc', 'failed': False}
+    if row['last_failure_code'] in SERVICE_FAILURES:
+        return {'service': 'bvbrc', 'failed': True}
+    return None
+
+
 # What ``ceiling`` (and the library's ``test_ceiling``, ``msa_test_ceiling``, ``metacats_test_ceiling`` and
 # ``cluster_test_ceiling`` it calls) means for each action type the head offers. The forecast controller learns each
 # action's share of its ceiling only from ledger rows recorded under the same credit definition and the same name of
@@ -499,7 +528,9 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       candidates it can admit plus the largest (bound of one less floor of another) among the listed candidates (one pair:
       ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
       the head's checks would accept now (``msa_best``: every held search, every subset of at least two of its admitted
-      candidates; commissions already held or already commissioned are left out), so that the
+      candidates; commissions already held or already commissioned are left out; a search of more than 12 admitted
+      candidates whose full set is held keeps the full set's bound, as for a non-repeat, because a new candidate set of it
+      can still be commissioned: no set is named then, ``best_arguments`` is ``None``), so that the
       ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``.
     * ``all_vs_all``: derived from the current state, as a proved and tight maximum (the proof is in
       ``differential_credit.cluster_test_ceiling``). The cluster test of the commission's committed clustering measures each named

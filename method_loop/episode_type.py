@@ -252,7 +252,14 @@ CHILD_MEMBERS = ('msg_to_child', 'read_from_child')
 # list of names from general to specific: with ``arguments`` exactly the one situation of that action, with ``arguments``
 # None every situation the action could still be taken in now (module docstring, step 3). Only an Episode with a forecast
 # controller may supply it; one that does not has the empty situation for every action.
-OPTIONAL_MEMBERS = ('best_arguments', 'outcome_pending', 'resume_action', 'items_remaining', 'situations')
+# ``credit.py`` ``service_used(summary, records, action_type)`` returns the name of the service the action uses (a job
+# service such as ``'bvbrc'``) or ``None``, and ``service_result(summary, records, position)`` (``summary`` after unit
+# ``position``) returns ``None`` or ``{'service': name, 'failed': bool}``: the unit ended in a failure of that service (the
+# service reported its job failed, or could not be reached) or in a success of it. An Episode with a forecast controller
+# supplies both or neither; the controller keeps each service's consecutive failures and prices the actions that use an
+# unavailable service (``yield_control.ForecastCost``).
+OPTIONAL_MEMBERS = ('best_arguments', 'outcome_pending', 'resume_action', 'items_remaining', 'situations',
+                    'service_used', 'service_result')
 SUPPLIED = tuple(name for names in SUPPLIED_BY_FILE.values() for name in names)
 # Each function member: the parameters it takes, and the module (below the episode package) that defines it.
 SIGNATURES = MappingProxyType({
@@ -264,6 +271,8 @@ SIGNATURES = MappingProxyType({
     'outcome_pending': ('summary', 'records', 'position'),
     'resume_action': ('summary', 'records', 'ctx'),
     'items_remaining': ('summary',),
+    'service_used': ('summary', 'records', 'action_type'),
+    'service_result': ('summary', 'records', 'position'),
     'situations': ('summary', 'records', 'action_type', 'arguments', 'ctx'),
     'offered_actions': ('summary', 'ctx'),
     'yield_controller': ('initial_credit', 'settings', 'parent_input'),
@@ -274,7 +283,7 @@ SIGNATURES = MappingProxyType({
     'final_to_parent': ('summary', 'completion', 'selection'),
 })
 FILE_OF = MappingProxyType({
-    'decide': 'task', 'action': 'task', 'offered_actions': 'task', 'credit': 'credit', 'ceiling': 'credit', 'best_arguments': 'credit', 'outcome_pending': 'credit', 'resume_action': 'task', 'yield_controller': 'yield_estimator', 'items_remaining': 'yield_estimator', 'situations': 'credit',
+    'decide': 'task', 'action': 'task', 'offered_actions': 'task', 'credit': 'credit', 'ceiling': 'credit', 'best_arguments': 'credit', 'outcome_pending': 'credit', 'resume_action': 'task', 'yield_controller': 'yield_estimator', 'items_remaining': 'yield_estimator', 'situations': 'credit', 'service_used': 'credit', 'service_result': 'credit',
     'read_from_parent': 'messages.read_from_parent', 'msg_to_child': 'messages.msg_to_child',
     'read_from_child': 'messages.read_from_child', 'internal_summary': 'messages.internal_summary',
     'final_to_parent': 'messages.final_to_parent'})
@@ -680,7 +689,22 @@ class _SystemSource:
         situations = self._situations(summary, {name: None for name in offered}, context, forecast=True)
         if situations is not None:
             facts.update(situation=chosen['situation'], next_situations=situations)
+        services = self._services(summary, context, offered)
+        if services is not None:
+            result = self._call(type(self._binding).service_result, summary, self._bound.reader, position)
+            facts['services'] = {**services, 'event': None if result is None else {
+                **result, 'at': self._bound.progress.receipt(position)['captured_at']}}
         return facts
+
+    def _services(self, summary, context, offered):
+        """What the pricing of a service's unavailability reads (``yield_control.ForecastCost``), from the episode's
+        optional ``service_used``: ``None`` when it supplies none, else ``{'uses': {action type: its service or None},
+        'now': the decision's recorded clock reading}``."""
+        member = getattr(type(self._binding), 'service_used', None)
+        if member is None:
+            return None
+        return {'uses': {name: self._call(member, summary, self._bound.reader, name) for name in offered},
+                'now': context.clock.now}
 
     def _resume(self, summary, context, *, forecast):
         """The resume the Episode owes, from its optional ``resume_action`` (module docstring, step 3): ``None``, or
@@ -759,14 +783,15 @@ class _SystemSource:
             found[action_type] = [list(situation) for situation in listed]
         return found
 
-    def _forecast_rows(self, view, offered, situations):
+    def _forecast_rows(self, view, offered, situations, summary, context):
         """The forecast of every offered action, from what the controller has learned (``None`` when the Episode's
         controller is not a ``ForecastYieldController``). ``situations``: what ``_situations`` gave for the same
         actions and arguments the ceilings of ``offered`` were asked with."""
         if not isinstance(view.controller_state, ForecastYieldState):
             return None
         return self._call(view.controller_state.forecast,
-                          {name: _written(ceiling) for name, ceiling in offered.items()}, situations)
+                          {name: _written(ceiling) for name, ceiling in offered.items()}, situations,
+                          self._services(summary, context, offered))
 
     def _best(self, summary, action_type, context):
         """The arguments of the commission that reaches the action's ceiling asked with ``arguments`` None, from the
@@ -788,6 +813,8 @@ class _SystemSource:
                     'forecast_gain': 'unknown' if row['forecast_gain'] is None else row['forecast_gain'],
                     'expected_seconds': 'unknown' if row['expected_seconds'] is None else row['expected_seconds'],
                     'worth': row['worth']}
+            if row['seconds_basis'].startswith('service_unavailable_until:'):
+                item['seconds_basis'] = row['seconds_basis']
             if 'situations' in row:
                 item['situations'] = [
                     {'situation': entry['situation'],
@@ -817,7 +844,7 @@ class _SystemSource:
                                       forecast=isinstance(view.controller_state, ForecastYieldState))
         if situations is not None:
             (chosen['situation'],) = situations[action_type]
-        rows = self._forecast_rows(view, {action_type: ceiling}, situations)
+        rows = self._forecast_rows(view, {action_type: ceiling}, situations, summary, context)
         if rows is not None:
             self._bound.forecast_ledger.expect(position, action_type, rows[0], context.clock.now)
         return chosen
@@ -867,7 +894,8 @@ class _SystemSource:
         situations = self._situations(summary, {name: None for name in offered}, context,
                                       forecast=isinstance(view.controller_state, ForecastYieldState))
         if resume is not None and (resume['due']
-                                   or not any(row['worth'] for row in self._forecast_rows(view, offered, situations))):
+                                   or not any(row['worth'] for row in self._forecast_rows(view, offered, situations,
+                                                                                          summary, context))):
             # The owed resume is the unit (module docstring, step 3): due, or no offered action is worth its cost and the
             # Episode may not stop. The model is not asked.
             decision = self._resume_call(resume)
@@ -875,7 +903,7 @@ class _SystemSource:
         decide, act = self._binding._member('decide'), self._binding._member('action')
         decision = self._call(decide, summary, context)
         if isinstance(decision, ModelRequest):
-            rows = self._forecast_rows(view, offered, situations)
+            rows = self._forecast_rows(view, offered, situations, summary, context)
             if rows is not None:
                 decision = replace(decision, context={**decision.context, FORECASTS_KEY: self._shown(rows, summary, context)})
             response = await self._bound.model.complete(decision.role, decision.instructions, decision.context,

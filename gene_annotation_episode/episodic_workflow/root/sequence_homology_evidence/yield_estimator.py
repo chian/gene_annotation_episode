@@ -38,13 +38,23 @@ from yield_control import deciding_seconds, expected_seconds_from_history, situa
 from .credit import CEILINGS, A101DifferentialCredit
 
 
+# The owner (2026-11-28): "services are down for set periods of time and the question is do i try in an hour? in 6 hours? in
+# 24 hours?" After the k-th consecutive failure of a service (the job service reported its job failed, or could not be
+# reached; a successful job resets the count) the actions that use it are priced at forecast 0 and unbounded seconds for
+# UNAVAILABLE_HOURS[k - 1] hours of real clock time (the last value for every later failure; ``yield_control.ForecastCost``).
+# The declaration's ``cost`` (the continuation's ``sequence_homology_evidence.yield_bindings.<task>.cost``) may state
+# ``unavailable_hours`` in place of this list.
+UNAVAILABLE_HOURS = (1, 6, 24)
+
+
 def yield_controller(initial_credit, settings, parent_input):
     projector = A101DifferentialCredit()
     declaration = checked_yield_declaration(settings['yield_bindings'], parent_input['yield_task'],
                                             credit_definition=projector.as_record(),
                                             yield_method=projector.yield_method, code_prefix='scientific')
     return open_yield_controller(declaration['kind'], epoch='sequence_homology_evidence', initial_credit=initial_credit,
-                                 parameters=declaration['parameters'], cost=declaration['cost'],
+                                 parameters=declaration['parameters'],
+                                 cost={'unavailable_hours': UNAVAILABLE_HOURS, **declaration['cost']},
                                  cost_estimator=expected_seconds,
                                  forget_old_rows=declaration['forget_old_rows'],
                                  definition=forecast_definitions(projector.as_record(), CEILINGS))

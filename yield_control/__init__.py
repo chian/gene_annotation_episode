@@ -36,6 +36,7 @@ bands subtract to an approximate, uncalibrated signed interval.
 """
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 import math
 from numbers import Real
 from statistics import NormalDist, median
@@ -1823,11 +1824,22 @@ class ForecastCost:
 
     ``exchange_rate``: credit per second; an action is worth taking while its forecast gain exceeds its expected
     seconds times this rate. ``job_kinds``: action type -> the prefix of the ledger kinds of the jobs that
-    action launches, whose measured jobs the load of the ledger then gives the cost estimator."""
+    action launches, whose measured jobs the load of the ledger then gives the cost estimator.
+    ``unavailable_hours``: for an episode whose actions use a service (the episode's ``service_used`` and
+    ``service_result``, ``method_loop.episode_type``): after the k-th consecutive failure of a service it is unavailable for
+    ``unavailable_hours[k - 1]`` hours of real clock time (the last value for every later failure); while it is, every
+    action that uses it is priced with forecast 0 and unbounded seconds, with the basis
+    ``service_unavailable_until:<time>``, and stays offered. The times are the recorded clock readings of the units and
+    decisions (``estimation_context['forecast']['services']``), so a resumed run replays the same pricing; a period that ran
+    out while the run was stopped is over at the first decision made after the resume (its clock reading is later than
+    the end), and the action is priced normally."""
     exchange_rate: float
     job_kinds: Mapping
+    unavailable_hours: tuple = ()
 
     def __post_init__(self):
+        object.__setattr__(self, "unavailable_hours",
+                           tuple(_finite_number("unavailable_hours", hours) for hours in self.unavailable_hours))
         rate = _finite_number("exchange_rate", self.exchange_rate)
         if rate < 0:
             raise ValueError("exchange_rate_must_not_be_negative")
@@ -1838,7 +1850,8 @@ class ForecastCost:
         object.__setattr__(self, "job_kinds", dict(self.job_kinds))
 
     def as_record(self):
-        return {"exchange_rate": self.exchange_rate, "job_kinds": dict(self.job_kinds)}
+        return {"exchange_rate": self.exchange_rate, "job_kinds": dict(self.job_kinds),
+                **({"unavailable_hours": list(self.unavailable_hours)} if self.unavailable_hours else {})}
 
 
 def _forecast_cost(value):
@@ -1889,11 +1902,24 @@ def _forecast_context(context):
     required = {"action_type", "ceiling", "unit_seconds", "decision_seconds", "pending", "refused", "must_continue",
                 "next_offered"}
     situated = {"situation", "next_situations"}
+    serviced = {"services"}
     if not isinstance(context, Mapping) or not isinstance(context.get("forecast"), Mapping):
         raise ValueError("forecast_controller_requires_estimation_context_forecast")
     facts = context["forecast"]
-    if set(facts) not in (required, required | situated):
-        raise ValueError(f"forecast_context_requires_exactly:{sorted(required)}:alone_or_with:{sorted(situated)}")
+    if set(facts) - required not in (set(), situated, serviced, situated | serviced) or not required <= set(facts):
+        raise ValueError(f"forecast_context_requires_exactly:{sorted(required)}:alone_or_with:{sorted(situated)}"
+                         f":or_{sorted(serviced)}")
+    if "services" in facts:
+        services = facts["services"]
+        if (not isinstance(services, Mapping) or set(services) != {"event", "uses", "now"}
+                or not isinstance(services["uses"], Mapping) or set(services["uses"]) != set(facts["next_offered"])
+                or any(use is not None and (type(use) is not str or not use) for use in services["uses"].values())):
+            raise ValueError("forecast_services_must_state_event_uses_of_exactly_the_next_offered_actions_and_now")
+        datetime.fromisoformat(services["now"])
+        event = services["event"]
+        if event is not None and (not isinstance(event, Mapping) or set(event) != {"service", "failed", "at"}
+                                  or type(event["service"]) is not str or type(event["failed"]) is not bool):
+            raise ValueError("forecast_service_event_must_be_none_or_service_failed_at")
     if type(facts["action_type"]) is not str or not facts["action_type"]:
         raise ValueError("forecast_action_type_required")
     for name in ("unit_seconds", "decision_seconds"):
@@ -2162,17 +2188,20 @@ class ForecastYieldState:
     ``cost`` the cost's and ``forget_old_rows`` that of the one load of the ledger both sides read."""
 
     def __init__(self, epoch, initial_credit, current_credit, history, decision, parameters, cost, forget_old_rows,
-                 forecast):
+                 forecast, outages):
         self.epoch, self.initial_credit, self.current_credit = epoch, initial_credit, current_credit
         self.history, self.decision, self.parameters, self._forecast = history, decision, parameters, forecast
-        self.cost, self.forget_old_rows = cost, forget_old_rows
+        self.cost, self.forget_old_rows, self.outages = cost, forget_old_rows, outages
 
     @property
     def stop(self):
         return self.decision.stop
 
-    def forecast(self, offered, situations):
-        return self._forecast(offered, situations)
+    def forecast(self, offered, situations, services=None):
+        """``services``: ``None``, or ``{'uses': {action type: the service it uses, or None}, 'now': the decision's clock
+        reading}`` for an episode that supplies ``service_used``. ``outages``: per service its consecutive failures and
+        the time it is unavailable until (``{service: {'failures', 'until'}}``)."""
+        return self._forecast(offered, situations, services)
 
     def as_record(self):
         return {"epoch": self.epoch, "initial_credit": self.initial_credit, "current_credit": self.current_credit,
@@ -2229,7 +2258,7 @@ class ForecastYieldController:
         self.settings = _forecast_parameters(settings)
         self.exchange_rate = self.cost.exchange_rate
         self.estimator = ForecastYieldEstimator(self.settings)
-        self._ledger, self._timings = None, ()
+        self._ledger, self._timings, self._outages = None, (), {}
         self._current_credit = self.initial_credit
         self._decision = ForecastDecision(False, (), False)
 
@@ -2249,7 +2278,20 @@ class ForecastYieldController:
         return {action_type: self._ledger.history(action_type, self.cost.job_kinds.get(action_type),
                                                   self.forget_old_rows) for action_type in offered}
 
-    def _rows(self, estimate, timings, offered, situations):
+    def _after(self, event):
+        """The outages once a unit with the service ``event`` (``None``, or ``{'service', 'failed', 'at'}``) completed: a
+        success of a service resets its failures; its k-th consecutive failure makes it unavailable from ``at`` for
+        ``cost.unavailable_hours[k - 1]`` hours (the last value for every later one)."""
+        if event is None:
+            return self._outages
+        if not event["failed"]:
+            return {**self._outages, event["service"]: {"failures": 0, "until": None}}
+        failures = self._outages.get(event["service"], {"failures": 0})["failures"] + 1
+        hours = self.cost.unavailable_hours
+        until = datetime.fromisoformat(event["at"]) + timedelta(hours=hours[min(failures, len(hours)) - 1])
+        return {**self._outages, event["service"]: {"failures": failures, "until": until.isoformat()}}
+
+    def _rows(self, estimate, timings, offered, situations, services=None, outages=None):
         """One row per offered action (``{action type: ceiling number or 'unbounded'}``): the gain ``estimate`` (the
         estimator's, ``ForecastYieldEstimate``) expects of it from the ledger's shares, beside its cost from the
         ledger's seconds and jobs and this episode's ``timings`` (the episode's cost estimator), and whether the gain
@@ -2283,6 +2325,12 @@ class ForecastYieldController:
             if situations is not None:
                 row["situations"] = [{"situation": list(situation), "forecast_gain": value, "worth": worth}
                                      for (situation, value), worth in zip(situated, held)]
+            until = None if services is None else (outages or {}).get(services["uses"][action_type], {}).get("until")
+            if until is not None and datetime.fromisoformat(services["now"]) < datetime.fromisoformat(until):
+                row.update(forecast_gain=0.0, expected_seconds=UNBOUNDED_TEXT, threshold=UNBOUNDED_TEXT, worth=False,
+                           seconds_basis="service_unavailable_until:" + until)
+                if situations is not None:
+                    row["situations"] = [{**entry, "forecast_gain": 0.0, "worth": False} for entry in row["situations"]]
             rows.append(row)
         return tuple(rows)
 
@@ -2296,14 +2344,20 @@ class ForecastYieldController:
             "decision_seconds": facts["decision_seconds"], "pending": facts["pending"],
             "refused": facts["refused"], "situation": facts.get("situation", ())})
         self._current_credit = cumulative
+        services = facts.get("services")
+        if services is not None:
+            self._outages = self._after(services["event"])
         # The facts carry ``situation`` and ``next_situations`` together or neither (``_forecast_context``).
-        rows = self._rows(estimate, self._timings, facts["next_offered"], facts.get("next_situations"))
+        rows = self._rows(estimate, self._timings, facts["next_offered"], facts.get("next_situations"), services,
+                          self._outages)
         must_continue = facts["must_continue"]
         self._decision = ForecastDecision(not must_continue and not any(row["worth"] for row in rows), rows, must_continue)
         return ForecastStep(str(unit_label), cumulative, delta, self._decision, bool(is_root))
 
     def state(self):
-        estimate, timings = self.estimator.state(), self._timings
+        estimate, timings, outages = self.estimator.state(), self._timings, self._outages
         return ForecastYieldState(self.epoch, self.initial_credit, self._current_credit, self.estimator.scores,
                                   self._decision, self.settings, self.cost, self.forget_old_rows,
-                                  lambda offered, situations: self._rows(estimate, timings, offered, situations))
+                                  lambda offered, situations, services: self._rows(estimate, timings, offered,
+                                                                                   situations, services, outages),
+                                  outages)
