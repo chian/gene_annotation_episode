@@ -91,6 +91,7 @@ FORM_TEXT = {
                  'the query; candidates: two or more of the product names admitted from it (msa_options), exactly as '
                  'shown; per_candidate: how many sequences of each. An alignment earns by the target positions its '
                  'stretches of a candidate newly cover (divided by 70): held_alignments, jobs and commissioned show what was already aligned. '
+                 'A plan whose sequences all lie inside the sequences of one held alignment of the query earns nothing. '
                  + UNTIL_TEXT,
     'bvbrc_metacats': 'The child tests one held alignment with MetaCATS, with groups built by code from its candidates. '
                       'alignment_ref: a row of metacats_options. A report earns by the target positions its confirmed stretches newly cover (divided by 70): '

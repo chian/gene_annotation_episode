@@ -9,9 +9,10 @@ The alignment's own facts: ``sequences``, ``columns`` and the target's row.
 
 The CONSERVED-SITE GRADING (``conserved_sites``, the owner's rule of 2026-11-21, from the alignment already read, no new job)
 is the section the head's credit reads. The groups are the alignment's candidate groups (the reference sequences of each
-product candidate; the target is in no group). A conserved site of a group is an alignment column where at least
-``MINIMUM_SHARE`` of the group's sequences carry the same residue (not a gap), for a group of at least ``MINIMUM_GROUP_SIZE``
-sequences. A distinguishing site is a conserved site of a group whose residue differs from the residue another group
+product candidate; the target is in no group). A group conserves its most frequent residue at an alignment column when the
+column's information content, counting the group's n non-gap residues, ``log2(20) - H - e(n)`` (H the Shannon entropy in bits of
+the residues present, ``e(n) = (20 - 1) / (2 ln 2 n)`` the small-sample correction, Schneider 1986), is at least
+``MINIMUM_INFORMATION_BITS``: that residue is a conserved site of the group. A distinguishing site is a conserved site of a group whose residue differs from the residue another group
 conserves at the same column; each pair of groups at a column is recorded once (``pairs``) and each group's site once
 (``sites``, with the groups it differs from). Every column maps to the target's residue position through the target's row; a
 column where the target has a gap maps to no position and is recorded as ``target_gap`` (it is neither matched nor
@@ -22,23 +23,37 @@ target (``matched_stretches``): a run of its matched sites on target positions i
 ``STRETCH_GAP`` positions apart, spanning its first to its last site position (inclusive).
 Nothing here reads a file or a service."""
 import hashlib
+from math import log, log2
 
 from gene_annotation_episode.episodic_workflow.episode_support.readers.phylogeny.phylogeny_formats import (
     parse_aligned_fasta)
 
 SCHEMA = 'msa_alignment_sheet'
-# the owner accepted: at least 80% of the group's sequences share the residue, and the group has at least 3 sequences
-MINIMUM_SHARE = 0.8
-MINIMUM_GROUP_SIZE = 3
+# a group conserves its most frequent residue at a column when the column's corrected information content is at least this many bits
+MINIMUM_INFORMATION_BITS = 2.5
+ALPHABET_SIZE = 20
 # consecutive matched sites at most this many target positions apart are one stretch
 STRETCH_GAP = 5
+
+
+def information_bits(counts):
+    """The corrected information content in bits of a column whose residues have the counts ``counts``
+    (``{residue: count}``, gaps not counted): ``log2(20) - H - e(n)``."""
+    total = sum(counts.values())
+    entropy = -sum(count / total * log2(count / total) for count in counts.values())
+    return log2(ALPHABET_SIZE) - entropy - (ALPHABET_SIZE - 1) / (2 * log(2) * total)
+
+
+def group_can_conserve(size):
+    """Whether a group of ``size`` sequences can conserve any column: the information content of ``size`` identical residues
+    reaches ``MINIMUM_INFORMATION_BITS``."""
+    return information_bits({'-': size}) >= MINIMUM_INFORMATION_BITS
 
 
 def conserved_sites(rows, groups, target_name):
     """The conserved-site grading of an alignment: ``rows`` is ``{row name: aligned sequence}``, ``groups`` is
     ``{candidate: [row names of its reference sequences]}``. Returns the section described at the top of this module:
-    ``minimum_share``, ``minimum_group_size``, ``groups`` (each candidate with its ``size`` and ``conserved_count``;
-    a group smaller than ``MINIMUM_GROUP_SIZE`` has none), ``sites`` (each distinguishing site of a group: ``column``
+    ``minimum_information_bits``, ``groups`` (each candidate with its ``size`` and ``conserved_count``), ``sites`` (each distinguishing site of a group: ``column``
     (1-based), ``target_position`` (1-based, ``None`` at a target gap), ``target_gap``, ``target_residue``, ``candidate``,
     ``residue``, ``differs_from`` (the other candidates conserving another residue there), ``matched``), ``pairs`` (each
     pair of groups that conserve different residues at a column, once), ``candidates`` (each candidate's
@@ -52,17 +67,14 @@ def conserved_sites(rows, groups, target_name):
         positions.append(None if residue == '-' else position)
     conserved = {}
     for candidate, names in groups.items():
-        if len(names) < MINIMUM_GROUP_SIZE:
-            continue
         for column in range(len(target)):
             counts = {}
             for name in names:
                 residue = rows[name][column].upper()
                 if residue != '-':
                     counts[residue] = counts.get(residue, 0) + 1
-            for residue, count in counts.items():
-                if count / len(names) >= MINIMUM_SHARE:
-                    conserved[candidate, column] = residue
+            if counts and information_bits(counts) >= MINIMUM_INFORMATION_BITS:
+                conserved[candidate, column] = max(counts, key=counts.get)
     sites, pairs = [], []
     for (candidate, column), residue in conserved.items():
         others = [other for other in groups if other != candidate and (other, column) in conserved
@@ -81,7 +93,7 @@ def conserved_sites(rows, groups, target_name):
                                   'first': {'candidate': first, 'residue': conserved[first, column]},
                                   'second': {'candidate': second, 'residue': conserved[second, column]}})
     sites.sort(key=lambda site: (site['column'], order.index(site['candidate'])))
-    return {'minimum_share': MINIMUM_SHARE, 'minimum_group_size': MINIMUM_GROUP_SIZE,
+    return {'minimum_information_bits': MINIMUM_INFORMATION_BITS,
             'groups': [{'candidate': candidate, 'size': len(names),
                         'conserved_count': sum(1 for key in conserved if key[0] == candidate)}
                        for candidate, names in groups.items()],
@@ -157,4 +169,5 @@ def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_re
                       'conserved_sites': conserved_sites(rows, groups, target_name)}}
 
 
-__all__ = ['MINIMUM_GROUP_SIZE', 'MINIMUM_SHARE', 'SCHEMA', 'STRETCH_GAP', 'conserved_sites', 'grade_alignment', 'matched_stretches']
+__all__ = ['MINIMUM_INFORMATION_BITS', 'SCHEMA', 'STRETCH_GAP', 'conserved_sites', 'grade_alignment', 'group_can_conserve',
+           'information_bits', 'matched_stretches']

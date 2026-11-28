@@ -327,23 +327,29 @@ def _covered(target, candidate, stretches):
             for position in range(stretch['first_position'], stretch['last_position'] + 1)}
 
 
-def _held_msa(source, grading, shown):
+def _held_msa(source, grading, shown, earlier):
     """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; one
     measurement per candidate the alignment has a distinguishing site of, matched or mismatched (a candidate whose sites
     are all mismatched is measured at 0: the alignment told it apart from the others):
     its candidate is the ``product`` the search gave it (the same candidate identity, so the same candidate on the list).
     ``shown`` is the set of the positions the earlier alignments covered (target, candidate, target position), which this
     call extends. The value is the positions covered by the sheet's ``shown_stretches`` that no earlier alignment's sheet
-    covered for the candidate / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``."""
+    covered for the candidate / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``. ``earlier`` is the
+    list of the member sets (``(candidate, aa_sequence_md5)`` of the reference sequences) of the target's earlier held
+    alignments, which this call extends: an alignment whose members all lie inside one earlier alignment's members is a repeat
+    and counts no new positions."""
     sheet = grading['sheet']
     test = 'msa:' + source['provider'] + ':' + sheet['aligner'] + ':' + sheet['alphabet']
     target, found = source['operand_refs'][0], []
+    members = frozenset((row['candidate'], row['aa_sequence_md5']) for row in sheet['references'])
+    repeat = any(members <= other for other in earlier)
+    earlier.append(members)
     held = {row['candidate']: row['stretches'] for row in sheet['conserved_sites']['shown_stretches']}
     for row in sheet['conserved_sites']['candidates']:
         if row['matched_sites'] + row['mismatched_sites'] == 0:
             continue
         covered = _covered(target, row['candidate'], held.get(row['candidate'], []))
-        new = covered - shown
+        new = set() if repeat else covered - shown
         shown.update(new)
         found.append((test, 'product', row['candidate'], None,
                       len(new) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
@@ -420,7 +426,7 @@ def _read(reader, scope, sources):
     measurements, unnamed = [], {target: {'not_asked': 0, 'no_product': 0, 'uncharacterized': [], 'families': {},
                                           'taxa': {}, 'feature_types': {}}
                                  for target in wanted}
-    shown, confirmed = set(), set()
+    shown, confirmed, earlier = set(), set(), {}
     for reference in sources:
         source = reader.get(reference)
         for entry in source_tool_grading_entries(reader, reference):
@@ -431,7 +437,7 @@ def _read(reader, scope, sources):
             elif sheet['schema'] == PROFILE_SHEET and sheet['operation']['program'] == 'hmmscan':
                 read = _profile_scan
             elif sheet['schema'] == MSA_SHEET:
-                read = lambda s, g, v: _held_msa(s, g, shown)
+                read = lambda s, g, v: _held_msa(s, g, shown, earlier.setdefault(s['operand_refs'][0], []))
             elif sheet['schema'] == CLUSTER_SHEET:
                 read = lambda s, g, v: _held_cluster(s, g)
             elif sheet['schema'] == METACATS_SHEET:
@@ -513,7 +519,7 @@ def positions_shown(reader, scope, sources):
 
 def alignment_contexts(reader, scope, sources):
     """Per target of the scope, the held alignments' inputs: one frozenset per held alignment of ``(candidate name, aa_sequence_md5)``
-    for its reference sequences. Two alignments with the same set (the same candidates and sequences, in any order) are the same input."""
+    for its reference sequences. A plan whose set lies inside a held alignment's set is a repeat."""
     scope = reader.validate_scope(scope)
     contexts = {target: [] for target in targets(reader, scope)}
     for reference in sources:

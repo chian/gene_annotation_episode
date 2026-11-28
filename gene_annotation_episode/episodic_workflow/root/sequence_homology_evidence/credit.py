@@ -34,7 +34,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
     DATABASES as BVBRC_DATABASES)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
-    MINIMUM_GROUP_SIZE)
+    group_can_conserve)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
     PER_CANDIDATE_RANGE, commission_size as msa_commission_size, plan_rows, search_rows)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.all_vs_all_run import (
@@ -150,7 +150,7 @@ def msa_state(summary, records):
 
 def msa_value(state, records, query, search_ref, names, per_candidate):
     """The proved maximum of one commission of ``bvbrc_msa`` (see ``ceiling``): 0 unless two candidates each have at least
-    ``MINIMUM_GROUP_SIZE`` sequences in the plan and the plan is not exactly a held alignment's input; else
+    enough sequences in the plan to conserve a column (``group_can_conserve``) and the plan's sequences do not all lie inside one held alignment's; else
     ``differential_credit.msa_test_ceiling`` over the eligible candidates."""
     if search_ref not in state['rows']:
         state['rows'][search_ref] = search_rows(records, {'subject_refs': [query]}, search_ref)
@@ -159,10 +159,11 @@ def msa_value(state, records, query, search_ref, names, per_candidate):
     for name in names:
         plan.extend(state['plans'].setdefault((search_ref, name, per_candidate),
                                               plan_rows(rows, [name], per_candidate)))
-    if frozenset((row['candidate'], row['md5']) for row in plan) in state['contexts'].get(query, ()):
+    members = frozenset((row['candidate'], row['md5']) for row in plan)
+    if any(members <= held for held in state['contexts'].get(query, ())):
         return 0.0
     sizes = {name: sum(1 for row in plan if row['candidate'] == name) for name in names}
-    eligible = ['product:' + name for name in names if sizes[name] >= MINIMUM_GROUP_SIZE]
+    eligible = ['product:' + name for name in names if group_can_conserve(sizes[name])]
     if len(eligible) < 2:
         return 0.0
     length, taken = records.subject_length(query), state['taken'].get(query, {})
@@ -493,9 +494,8 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``bvbrc_msa``: derived from the current state, as a proved maximum (the proof is in
       ``differential_credit.msa_test_ceiling``). For one commission (the target, the search, the candidates named, the
       sequences per candidate) the plan is deterministic (``plan_rows``: each candidate's top hits by value, one per distinct
-      sequence), so each candidate's group size in the alignment is known: a candidate with fewer than ``MINIMUM_GROUP_SIZE``
-      sequences, or fewer than two such candidates, earns 0; an alignment whose input (candidates and sequences, in any order) is
-      exactly a held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``EXPECTED_DISTINGUISHING_SITES``
+      sequence), so each candidate's group size in the alignment is known: a candidate with too few sequences to conserve a column (``group_can_conserve``), or fewer than two such candidates, earns 0; an alignment whose input (candidates and sequences, in any order) lies
+      entirely inside one held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``EXPECTED_DISTINGUISHING_SITES``
       x ``SITE_WEIGHT`` x (the target positions that no held alignment's stretches covered for it:
       ``candidate_measurements.positions_shown``) / ``REGION_RESIDUES`` x the msa sheet's weight and the alignment's rise is at most the entries of the candidates
       it can admit plus the largest of those bounds among the listed candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission

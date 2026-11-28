@@ -33,8 +33,7 @@ CHISQ_FILE = GROUP_HEADER + '-chisqTable.tsv'
 MC_FILE = GROUP_HEADER + '-mcTable.tsv'
 ALIGNMENT_FILE = 'alignment.afa'
 GROUP_FILE = 'groups.tsv'
-# the owner accepted: at least 80% of the group's sequences share the residue, and the group has at least 3 sequences
-# (the rule of the conserved sites, ``msa_alignment_sheet``); the p-value of MetaCATS is not a choice of the model: one fixed value.
+# the p-value of MetaCATS is not a choice of the model: one fixed value.
 P_VALUE = 0.05
 P_VALUES = (P_VALUE,)   # the route (``bvbrc_job_route``) checks a job's p-value against this set: the one fixed value
 SHEET_MEANING = ('the significant positions are columns of the analysed alignment (the job took it without the target row, every '

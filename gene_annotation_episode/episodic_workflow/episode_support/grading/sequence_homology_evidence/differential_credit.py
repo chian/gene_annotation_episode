@@ -397,7 +397,7 @@ def msa_test_ceiling(held, maxima, measurable):
     stand: a PROVED maximum, not a forecast.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) the alignment can measure,
-    each with at least ``MINIMUM_GROUP_SIZE`` sequences in it; ``maxima`` maps each of them to ``m_c``, the most its value
+    each with enough sequences in it to conserve a column (``msa_alignment_sheet.group_can_conserve``); ``maxima`` maps each of them to ``m_c``, the most its value
     can be in this alignment (``W`` x ``room_c`` x ``SHEET_WEIGHT['msa']``, ``W`` = ``EXPECTED_DISTINGUISHING_SITES`` x
     ``SITE_WEIGHT`` / ``REGION_RESIDUES``, where ``room_c`` is the number of positions of the target that no held alignment's
     stretches cover for ``c``: the target's length less ``candidate_measurements.positions_shown``).
@@ -417,9 +417,9 @@ def msa_test_ceiling(held, maxima, measurable):
        two ``m``, hence at most the largest ``m_c`` among the listed candidates; and it needs two listed candidates measured. So the
        rise is at most the sum of ``m_c`` over the unlisted candidates plus, with at least two listed candidates eligible, the
        largest ``m_c`` among the listed ones. It is reached when the partner is measured at 0.
-    4. A candidate with fewer than ``MINIMUM_GROUP_SIZE`` sequences has no conserved site and is no partner, and a site
-       needs two groups, so fewer than two eligible candidates, or an alignment that repeats a held one exactly (the same
-       sequences in the same order: the same input, nothing new), earns 0. The caller passes only eligible candidates and
+    4. A candidate with too few sequences to conserve a column has no conserved site and is no partner, and a site
+       needs two groups, so fewer than two eligible candidates, or an alignment whose sequences all lie inside one held alignment's
+       (nothing new), earns 0. The caller passes only eligible candidates and
        decides the repeat (``credit.ceiling``).
 
     Not bounded further, and why: which columns the aligner gives a group depends on every other group in the alignment
