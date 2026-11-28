@@ -122,7 +122,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.cluster_sheet import (
     SCHEMA as CLUSTER_SHEET, group_values)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.differential_credit import (
-    GROUP_PREFIX, differential_credit, group_key, grouped_credit, regrouped, standing)
+    GROUP_PREFIX, credit_under, dataset_bests_under, differential_credit, group_key, grouped_credit, regrouped, standing)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_features.database_feature_types import (
     bvbrc_feature_kind)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.uncharacterized_labels import is_uncharacterized_label
@@ -465,10 +465,21 @@ def candidate_standing(reader, scope, sources):
 
 def dataset_bests(reader, scope, sources):
     """Per target of the scope, ``{dataset: best}``: for each dataset (the graded search a held clustering's set is drawn from)
-    the largest test credit of its held clusterings (``differential_credit(...)['datasets']``), what the dataset already earned."""
+    the largest test credit of its held clusterings, what the dataset already earned. The target's credit is the highest of
+    ``credit_under`` over the readings (as found, and each non-empty grouping the episode holds; ``grouped_credit``), ``C``. A
+    test of the dataset whose own credit is at most ``U`` raises the credit under reading ``g`` by at most ``max(0, U -
+    best_g)`` (``dataset_bests_under``), so the new highest is at most ``max_g (C_g + max(0, U - best_g))`` and the rise at
+    most ``max(0, U - d)`` with ``d`` the lowest over the readings of ``best_g + C - C_g``: that ``d`` is what is given
+    (with no grouping held, the dataset's best as found)."""
     measurements = _read(reader, scope, sources)[0]
-    return {target: {dataset: held['best'] for dataset, held in differential_credit(rows)['datasets'].items()}
-            for target, rows in _by(measurements, 'target').items()}
+    readings = [()] + [grouping_keys(grouping) for grouping in held_groupings(reader) if grouping]
+    result = {}
+    for target, rows in _by(measurements, 'target').items():
+        credits = [credit_under(rows, groups) for groups in readings]
+        bests = [dataset_bests_under(rows, groups) for groups in readings]
+        result[target] = {dataset: min(best[dataset] + max(credits) - credit for best, credit in zip(bests, credits))
+                          for dataset in bests[0]}
+    return result
 
 
 def unconfirmed_positions(reader, scope, sources, alignment_ref):

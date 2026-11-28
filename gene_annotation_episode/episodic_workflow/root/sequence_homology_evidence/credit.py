@@ -27,7 +27,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
     EXPECTED_DISTINGUISHING_SITES, REGION_RESIDUES, SITE_WEIGHT, candidate_standing, candidate_table,
     dataset_bests, held_groupings, held_sources, unconfirmed_positions)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.differential_credit import (
-    CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, cluster_test_ceiling, metacats_test_ceiling,
+    CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, dataset_test_ceiling, metacats_test_ceiling,
     msa_test_ceiling, test_ceiling)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
     bvbrc_metacats_search as metacats)
@@ -86,6 +86,12 @@ class A101DifferentialCredit:
                 'cluster_evidence': 'top_pair_times_min_r_entry_times_own_r_r_is_n_over_n_plus_pseudo_count_value_stays_share',
                 'cluster_pseudo_count': CLUSTER_PSEUDO_COUNT,
                 'repeat': 'earns_nothing'}
+
+
+def real_groupings(records):
+    """The groupings this episode holds that join something: a joining record with no group is no grouping (the credit reads it
+    as found)."""
+    return [grouping for grouping in held_groupings(records) if grouping]
 
 
 def grouping_in_force(summary, records):
@@ -266,12 +272,19 @@ def all_vs_all_sizes(records, query, search_ref, names, per_candidate, rows=None
     return {'product:' + name: sum(1 for row in plan if row['candidate'] == name) for name in names}
 
 
-def all_vs_all_value(standing, bests, query, search_ref, sizes):
+def all_vs_all_value(standing, bests, query, search_ref, sizes, room):
     """The proved maximum of one commission of ``all_vs_all`` that the head's check accepts (see ``ceiling``):
     ``differential_credit.cluster_test_ceiling`` over the named product candidates with their planned sizes (``all_vs_all_sizes``),
-    less the dataset's (the search's) best test credit so far (``dataset_bests``). ``standing`` and ``bests`` are
+    less the dataset's (the search's) best test credit so far (``dataset_bests``); with a grouping held, the bound of the test
+    plus ``room`` (``grouping_room``) less that best, never below 0. ``standing`` and ``bests`` are
     ``candidate_standing`` and ``dataset_bests`` of the head."""
-    return cluster_test_ceiling(standing.get(query, {}), sizes, bests.get(query, {}).get(search_ref, 0.0))
+    return dataset_test_ceiling(cluster_test_bound(standing.get(query, {}), sizes) + room,
+                                bests.get(query, {}).get(search_ref, 0.0))
+
+
+def all_vs_all_room(summary, records):
+    """What a held grouping can add to the cluster test's bound (``grouping_room``): 0 with no real grouping held (``real_groupings``)."""
+    return grouping_room(summary, records, 'all_vs_all') if real_groupings(records) else 0.0
 
 
 def all_vs_all_best(summary, records):
@@ -282,7 +295,7 @@ def all_vs_all_best(summary, records):
     arguments are ``{'query_ref', 'search_ref', 'candidates', 'per_candidate'}``; ``(0.0, None)`` when none can earn.
 
     The ceiling of a set ``S`` is ``w (sum of r_c over the unlisted c in S + min(r_a, r_b))``, ``a`` and ``b`` the top two listed
-    candidates of ``S`` by score (``cluster_test_ceiling``), less the dataset's best (not while the head holds a grouping: ``ceiling``). It does not fall when ``per_candidate`` rises (a
+    candidates of ``S`` by score (``cluster_test_ceiling``), less the dataset's best (with a grouping held, the bound plus ``all_vs_all_room``: ``all_vs_all_value``). It does not fall when ``per_candidate`` rises (a
     candidate's planned sequences do not fall, so its evidence ``n / (n + 4)`` does not fall, and the top two do not depend on
     it): the commission is at the largest ``per_candidate``, and each candidate's planned size is its own (``plan_rows`` plans each
     candidate alone), so the sizes are planned once. It is NOT monotone in the candidate set (a listed candidate added above the pair
@@ -302,7 +315,7 @@ def all_vs_all_best(summary, records):
         return (0.0, None)
     sources = held_sources(records)
     standing = candidate_standing(records, scope, sources)
-    bests = {} if held_groupings(records) else dataset_bests(records, scope, sources)
+    bests, room = dataset_bests(records, scope, sources), all_vs_all_room(summary, records)
     commissioned, best = all_vs_all_commission_keys(summary), (0.0, None)
     for item in options:
         query, search, names = item['query_ref'], item['search_ref'], list(dict.fromkeys(item['candidates']))
@@ -310,7 +323,7 @@ def all_vs_all_best(summary, records):
         sizes = all_vs_all_sizes(records, query, search, names, high, search_rows(records, {'subject_refs': [query]}, search))
 
         def value(chosen):
-            return all_vs_all_value(standing, bests, query, search, {'product:' + name: sizes['product:' + name] for name in chosen})
+            return all_vs_all_value(standing, bests, query, search, {'product:' + name: sizes['product:' + name] for name in chosen}, room)
         listed = sorted((name for name in names if held.get('product:' + name, {}).get('listed')),
                         key=lambda name: (-held['product:' + name]['score'], 'product:' + name))
         unlisted = [name for name in names if name not in listed]
@@ -471,27 +484,14 @@ CEILINGS = {'execute_selected_tool': 'a101_ceiling',
 def ceiling(summary, records, action_type, arguments, ctx):
     """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit: the ceiling
     proved for the table as found (``found_ceiling``), and, while this episode holds a grouping of its candidates, that
-    plus the one differential a grouping can add (``grouping_room``). A clustering is then bounded by its own test
-    credit (``cluster_test_bound``), not by the improvement over the dataset's best: under a grouping the dataset's
-    best is another number; with ``arguments`` ``None`` it is that bound of the commission ``all_vs_all_best`` names
-    (the largest among the commissions still open), the same number the commission's own ceiling gives. An action that earns
-    nothing as found because it is a repeat (ceiling 0)
+    plus the one differential a grouping can add (``grouping_room``), while it holds a real grouping (``real_groupings``).
+    An ``all_vs_all`` is bounded the same way, by the test's bound plus that room, less the dataset's best so far under the
+    lowest reading of the credit (``dataset_bests``), never below 0 (``all_vs_all_value``): what a clustering of that search
+    can still earn. An action that earns nothing as found because it is a repeat (ceiling 0)
     earns nothing under a grouping either: no test is run."""
     found = found_ceiling(summary, records, action_type, arguments, ctx)
-    if found is UNBOUNDED or not held_groupings(records):
+    if found is UNBOUNDED or action_type == 'all_vs_all' or not real_groupings(records):
         return found
-    if action_type == 'all_vs_all':
-        if arguments is None:
-            arguments = all_vs_all_best(summary, records)[1]
-            if arguments is None:
-                return 0.0
-        if (arguments['search_ref'], sorted(arguments['candidates'])) in all_vs_all_commission_keys(summary):
-            return 0.0
-        standing = candidate_standing(records, summary['scope'], held_sources(records))
-        return (cluster_test_bound(standing.get(arguments['query_ref'], {}),
-                                   all_vs_all_sizes(records, arguments['query_ref'], arguments['search_ref'],
-                                                    arguments['candidates'], arguments['per_candidate']))
-                + grouping_room(summary, records, action_type))
     return 0.0 if found == 0.0 else found + grouping_room(summary, records, action_type)
 
 
@@ -541,7 +541,11 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       candidates plus ``min(r_a, r_b)`` of the top two). Its dataset is the commission's search: all the clusterings of one dataset earn one test's credit together, the largest (the
       owner: "You only can earn one credit for one dataset - you can improve a clustering to earn more, but you cannot
       replicate"), so the ceiling is that bound minus the dataset's best test credit so far, floored at 0
-      (``dataset_test_ceiling``; ``dataset_bests``). A commission identical to one already commissioned or already graded (the
+      (``dataset_test_ceiling``; ``dataset_bests``). With a real grouping held (``real_groupings``) the bound is raised by
+      ``grouping_room`` (one differential under the grouping, at most ``w``; not tight) and the best is ``dataset_bests``' (the
+      lowest over the readings the credit takes the highest of of the dataset's best under the reading plus what the
+      reading is below the credit): the credit rises by at most ``max(0, T_g - best_g)`` under the reading ``g``, ``T_g <=
+      bound + room``. A commission identical to one already commissioned or already graded (the
       search and the candidates, at any sequences per candidate) earns 0. With ``arguments`` ``None``: the largest over every
       commission the head's check would accept now (``all_vs_all_best``), and ``best_arguments`` names that commission.
     * ``bvbrc_metacats``: derived from the current state, as a proved maximum (proof in
@@ -606,7 +610,8 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
             return 0.0
         return all_vs_all_value(standing, dataset_bests(records, scope, held_sources(records)), arguments['query_ref'],
                                 arguments['search_ref'], all_vs_all_sizes(records, arguments['query_ref'], arguments['search_ref'],
-                                                                          arguments['candidates'], arguments['per_candidate']))
+                                                                          arguments['candidates'], arguments['per_candidate']),
+                                all_vs_all_room(summary, records))
     if action_type == 'bvbrc_msa':
         if arguments is None:
             return msa_best(summary, records)[0]

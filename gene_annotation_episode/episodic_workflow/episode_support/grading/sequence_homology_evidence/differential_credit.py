@@ -249,6 +249,29 @@ def regrouped(measurements, groups):
     return rows
 
 
+def _test_credits_under(measurements, groups):
+    """``{test: credit}`` of ``measurements`` with each test's entries as found and its differential taken under the grouping
+    ``groups`` (see ``credit_under``), and ``{test: dataset}``; with no group, the tests' credits as found."""
+    found = differential_credit(measurements)
+    dataset_of = _datasets(measurements)
+    if not groups:
+        return found['test_credits'], dataset_of
+    grouped = differential_credit(regrouped(measurements, groups))
+    return {test: math.fsum([found['entry_credits'][test]]
+                            + [row['value'] for row in grouped['differentials'] if row['test'] == test])
+            for test in found['test_credits']}, dataset_of
+
+
+def dataset_bests_under(measurements, groups):
+    """``{dataset: best}``: the largest test credit of each dataset's tests under the grouping ``groups`` (``credit_under``)."""
+    test_credits, dataset_of = _test_credits_under(measurements, groups)
+    best = {}
+    for test, credit in test_credits.items():
+        if test in dataset_of:
+            best[dataset_of[test]] = max(best.get(dataset_of[test], 0.0), credit)
+    return best
+
+
 def credit_under(measurements, groups):
     """The credit of ``measurements`` with each test's differential taken under the grouping ``groups`` and each test's
     entries taken as found: the entry of a candidate is paid once, by its name as found, and does not change with a
@@ -259,19 +282,9 @@ def credit_under(measurements, groups):
     For a fixed grouping it never falls as measurements are added: a held test's entries and its differential depend
     only on the tests before it, so every term is fixed once computed, the terms are never negative, and a dataset's
     largest test credit can only rise."""
-    found = differential_credit(measurements)
-    if not groups:
-        return found['credit']
-    grouped = differential_credit(regrouped(measurements, groups))
-    dataset_of = _datasets(measurements)
-    test_credits = {test: math.fsum([found['entry_credits'][test]]
-                                    + [row['value'] for row in grouped['differentials'] if row['test'] == test])
-                    for test in found['test_credits']}
-    best = {}
-    for test, credit in test_credits.items():
-        if test in dataset_of:
-            best[dataset_of[test]] = max(best.get(dataset_of[test], 0.0), credit)
-    return math.fsum([credit for test, credit in test_credits.items() if test not in dataset_of] + list(best.values()))
+    test_credits, dataset_of = _test_credits_under(measurements, groups)
+    return math.fsum([credit for test, credit in test_credits.items() if test not in dataset_of]
+                     + list(dataset_bests_under(measurements, groups).values()))
 
 
 def grouped_credit(measurements, groupings):

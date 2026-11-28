@@ -229,7 +229,12 @@ CHILD_DESCRIPTIONS = {
         '(minutes on a local resource). What comes back: the state of the work (nothing_done, database_ready, matrix_ready, tried or '
         'clustered), the sequences and letters of the set, the pairs of the matrix, the number of tries, the committed clustering '
         '(inflation, contrast, cluster count, size of the target\'s cluster), the last failure code and the credit. The set, '
-        'database, matrix and clusters are kept as labelled data products. A set already commissioned earns '
+        'database, matrix and clusters are kept as labelled data products. A clustering is one test and its search is its '
+        'dataset: the clusterings of one search earn together the largest test credit among them, so a later clustering of '
+        'the same search earns only what it adds above the best of that search\'s clusterings so far; its forecast ceiling '
+        'is the most the test can earn (each candidate\'s entry weighted by its sequences, and the one pair of the top two) '
+        'less that best, never below 0; while a grouping of your candidates is held, the most the test can earn is raised by '
+        'one differential. A set already commissioned earns '
         'nothing again.'),
     'bvbrc_metacats': (
         'Test the alignment you hold with MetaCATS through the BV-BRC application service (the MetaCATS application, protein, '
