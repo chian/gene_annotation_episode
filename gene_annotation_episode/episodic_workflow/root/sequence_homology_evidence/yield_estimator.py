@@ -23,15 +23,16 @@ the estimate ledger's shares of an action are only the rows recorded under that 
 seconds are every row of the action, whatever the definition. Changing one action's ceiling therefore discards only that
 action's shares.
 
-The expected seconds of an alignment and of a MetaCATS report are this head's own cost estimator
-(``expected_seconds``, given to the controller): what the job is expected to run for at the size the step's situation
-states (``credit.situations``), from the past jobs the ledger's load gives for the action. The load holds those jobs
+The expected seconds of an alignment (MUSCLE's cost formula, ``muscle_cost_seconds``) and of a MetaCATS report (its
+duration curve) are this head's own cost estimator (``expected_seconds``, given to the controller): what the job is
+expected to run for at the size the step's situation states (``credit.situations``), from the past jobs the ledger's
+load gives for the action. The load holds those jobs
 when the declaration's ``cost`` names their ledger kinds in ``job_kinds``: ``bvbrc_msa`` -> ``bvbrc_msa:`` and
 ``bvbrc_metacats`` -> ``bvbrc_metacats:``."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     checked_yield_declaration, forecast_definitions, open_yield_controller)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
-    bvbrc_metacats_search, bvbrc_msa_alignment)
+    bvbrc_metacats_search)
 from yield_control import deciding_seconds, expected_seconds_from_history, situation_size
 
 from .credit import CEILINGS, A101DifferentialCredit
@@ -50,16 +51,30 @@ def yield_controller(initial_credit, settings, parent_input):
 
 
 def expected_seconds(action_type, situation, ledger_seconds, jobs, timings, cost):
-    """This head's cost estimator (the contract: ``yield_control``, above ``expected_seconds_from_history``). For an
-    alignment (``bvbrc_msa``) and a MetaCATS report (``bvbrc_metacats``) whose situation states the size of the job:
-    what that tool's duration curve, fitted on the past jobs ``jobs``, gives for that size (its
-    ``expected_job_seconds``), plus the deciding as the plain cost estimator adds it. For every other action, and when
-    the situation states no size or the jobs make no curve: the plain cost estimator."""
-    tools = {'bvbrc_msa': bvbrc_msa_alignment, 'bvbrc_metacats': bvbrc_metacats_search}
+    """This head's cost estimator (the contract: ``yield_control``, above ``expected_seconds_from_history``). An
+    alignment (``bvbrc_msa``) whose situation states its size: ``muscle_cost_seconds``, plus the deciding as the plain
+    cost estimator adds it. A MetaCATS report (``bvbrc_metacats``) whose situation states its size: what that tool's
+    duration curve, fitted on the past jobs ``jobs``, gives for that size (its ``expected_job_seconds``), plus the
+    deciding. For every other action, and when the situation states no size or the jobs make no curve: the plain cost
+    estimator."""
     size = situation_size(situation)
-    if action_type in tools and size:
-        seconds = tools[action_type].expected_job_seconds(jobs, size)
+    if action_type == 'bvbrc_msa' and size:
+        decision = deciding_seconds(ledger_seconds, timings)
+        return (muscle_cost_seconds(jobs, size) + (0.0 if decision is None else decision),
+                'muscle_cost_formula_plus_decision')
+    if action_type == 'bvbrc_metacats' and size:
+        seconds = bvbrc_metacats_search.expected_job_seconds(jobs, size)
         if seconds is not None:
             decision = deciding_seconds(ledger_seconds, timings)
             return seconds + (0.0 if decision is None else decision), 'ledger_job_duration_curve_plus_decision'
     return expected_seconds_from_history(action_type, situation, ledger_seconds, jobs, timings, cost)
+
+
+def muscle_cost_seconds(jobs, size):
+    """The seconds MUSCLE is expected to take: ``c * (n^2 * L + n * L^2)``, ``n`` the plan's ``sequences`` (the target
+    included) and ``L`` its ``longest`` (the longest sequence, the plan's alignment length estimate). ``c`` is fitted by
+    least squares through zero on the measured jobs ``jobs`` (each ``size`` and ``seconds``); jobs that record no
+    ``sequences`` and ``longest``, or no job at all, are an error."""
+    cost = lambda size: size['sequences'] ** 2 * size['longest'] + size['sequences'] * size['longest'] ** 2
+    c = (sum(cost(job['size']) * job['seconds'] for job in jobs) / sum(cost(job['size']) ** 2 for job in jobs))
+    return c * cost(size)
