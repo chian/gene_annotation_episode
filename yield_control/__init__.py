@@ -1886,7 +1886,8 @@ def _forecast_context(context):
     """The facts of one completed unit the system puts in its estimation context (``estimation_context['forecast']``):
     the required ones alone, or, for an episode that supplies situations, with both ``situation`` (the unit's) and
     ``next_situations`` (``{action type: [situation, ...]}`` for exactly the actions of ``next_offered``)."""
-    required = {"action_type", "ceiling", "unit_seconds", "decision_seconds", "pending", "must_continue", "next_offered"}
+    required = {"action_type", "ceiling", "unit_seconds", "decision_seconds", "pending", "refused", "must_continue",
+                "next_offered"}
     situated = {"situation", "next_situations"}
     if not isinstance(context, Mapping) or not isinstance(context.get("forecast"), Mapping):
         raise ValueError("forecast_controller_requires_estimation_context_forecast")
@@ -1899,6 +1900,8 @@ def _forecast_context(context):
         _score(facts[name], name)
     if type(facts["pending"]) is not bool:
         raise ValueError("forecast_pending_must_be_a_boolean")
+    if type(facts["refused"]) is not bool:
+        raise ValueError("forecast_refused_must_be_a_boolean")
     if type(facts["must_continue"]) is not bool:
         raise ValueError("forecast_must_continue_must_be_a_boolean")
     if _is_ceiling_number(facts["ceiling"]):
@@ -1993,7 +1996,7 @@ def _situation_value(parameters, bounded, ledger, mine, run, situation):
 @dataclass(frozen=True)
 class ForecastYieldEstimate:
     """What the forecast estimator holds after its observed units (each ``{'action_type', 'ceiling', 'gain', 'pending',
-    'context'}``, ``context`` the unit's estimation context, and ``'situation'`` for an episode that supplies
+    'refused', 'context'}``, ``context`` the unit's estimation context, and ``'situation'`` for an episode that supplies
     situations; a pending unit gives its kind no share or gain). The other estimators' estimate is one band of the
     next gain; this one is asked per offered action (``expected_gains``), since the gain is of that action's ceiling
     and kind."""
@@ -2036,6 +2039,11 @@ class ForecastYieldEstimate:
                           for situation in asked]
                 forecasts = [value * ceiling if bounded and value is not None else value for value in values]
                 forecast = None if any(value is None for value in forecasts) else max(forecasts)
+            tried = [[item for item in self.observations if item["action_type"] == action_type
+                      and list(item.get("situation", ())) == list(situation)] for situation in asked]
+            forecasts = [0.0 if attempts and attempts[-1]["refused"] else value
+                         for attempts, value in zip(tried, forecasts)]
+            forecast = None if any(value is None for value in forecasts) else max(forecasts)
             gains[action_type] = (forecast, list(zip(asked, forecasts)))
         return gains
 
@@ -2055,7 +2063,7 @@ class ForecastYieldEstimator:
     def observe(self, marginal_credit, *, context=None):
         facts = _forecast_context(context)
         observation = {"action_type": facts["action_type"], "ceiling": facts["ceiling"], "gain": marginal_credit,
-                       "pending": facts["pending"], "context": context}
+                       "pending": facts["pending"], "refused": facts["refused"], "context": context}
         if "situation" in facts:
             observation["situation"] = facts["situation"]
         self._observations = (*self._observations, observation)
@@ -2072,7 +2080,8 @@ class ForecastYieldEstimator:
 # ledger holds for the action on the time side, ``ledger_seconds`` (``[{'seconds', 'decision_seconds'}]``, every
 # resolved row of the kind whatever its definition) and ``jobs`` (``[{'seconds', 'size', 'weight'}]``: the measured
 # jobs of the action's job kinds, each with the size its row recorded and its age weight); ``timings``, this
-# episode's own units (each ``{'action_type', 'unit_seconds', 'decision_seconds', 'pending'}``; a pending unit gives
+# episode's own units (each ``{'action_type', 'unit_seconds', 'decision_seconds', 'pending', 'refused', 'situation'}``; ``refused``: the unit
+# failed and was not retryable, so the same action in the same situation is priced at infinite seconds; a pending unit gives
 # its kind no unit seconds); and the cost's settings (``ForecastCost``). It returns ``(seconds, basis)``: the seconds
 # the step is expected to take (``None``: unknown) and what they are from.
 
@@ -2090,6 +2099,10 @@ def expected_seconds_from_history(action_type, situation, ledger_seconds, jobs, 
     duration of the action's measured jobs plus the deciding; else the median measured seconds of the units of the
     action that are not pending (ledger and this episode); else the median unit seconds of this episode so far; else
     unknown. The order is described above."""
+    attempts = [item for item in timings if item["action_type"] == action_type
+                and list(item["situation"]) == list(situation)]
+    if attempts and attempts[-1]["refused"]:
+        return math.inf, "refused_not_retryable"
     unit_pool = [item["unit_seconds"] for item in timings]
     own = [item for item in timings if item["action_type"] == action_type and not item["pending"]]
     decision = deciding_seconds(ledger_seconds, timings)
@@ -2107,7 +2120,7 @@ def expected_seconds_from_history(action_type, situation, ledger_seconds, jobs, 
 def _continuation_cost(cost, seconds):
     """The cost of one more unit of an action expected to take ``seconds`` (``None``: unknown, cost 0): those seconds
     at the exchange rate of the cost's settings (``ForecastCost``)."""
-    return (0.0 if seconds is None else seconds) * cost.exchange_rate
+    return math.inf if seconds == math.inf else (0.0 if seconds is None else seconds) * cost.exchange_rate
 
 
 @dataclass(frozen=True)
@@ -2261,12 +2274,13 @@ class ForecastYieldController:
                                           self.cost)
                       for situation in ([situation for situation, _ in situated] or [()])]
             limits = [_continuation_cost(self.cost, seconds) for seconds, _ in priced]
-            held = [value is None or value > limit for (_, value), limit in zip(situated, limits)]
+            held = [limit != math.inf and (value is None or value > limit) for (_, value), limit in zip(situated, limits)]
             at = next((index for index, (_, value) in enumerate(situated) if value == forecast), 0)
             (seconds, basis), threshold = priced[at], limits[at]
             row = {"action_type": action_type, "ceiling": ceiling if _is_ceiling_number(ceiling) else UNBOUNDED_TEXT,
-                   "forecast_gain": forecast, "expected_seconds": seconds, "seconds_basis": basis,
-                   "threshold": threshold, "worth": any(held) if held else forecast is None or forecast > threshold}
+                   "forecast_gain": forecast, "expected_seconds": UNBOUNDED_TEXT if seconds == math.inf else seconds,
+                   "seconds_basis": basis, "threshold": UNBOUNDED_TEXT if threshold == math.inf else threshold,
+                   "worth": any(held) if held else threshold != math.inf and (forecast is None or forecast > threshold)}
             if situations is not None:
                 row["situations"] = [{"situation": list(situation), "forecast_gain": value, "worth": worth}
                                      for (situation, value), worth in zip(situated, held)]
@@ -2280,7 +2294,8 @@ class ForecastYieldController:
         estimate = self.estimator.observe(delta, context=context)
         self._timings = (*self._timings, {
             "action_type": facts["action_type"], "unit_seconds": facts["unit_seconds"],
-            "decision_seconds": facts["decision_seconds"], "pending": facts["pending"]})
+            "decision_seconds": facts["decision_seconds"], "pending": facts["pending"],
+            "refused": facts["refused"], "situation": facts.get("situation", ())})
         self._current_credit = cumulative
         # The facts carry ``situation`` and ``next_situations`` together or neither (``_forecast_context``).
         rows = self._rows(estimate, self._timings, facts["next_offered"], facts.get("next_situations"))

@@ -610,6 +610,13 @@ def _written(ceiling):
     return UNBOUNDED_TEXT if ceiling is UNBOUNDED else ceiling
 
 
+def _refused(outcome):
+    """Whether a tool's outcome is a failure that is not retryable (its ``retryable`` is at the top or in its ``feedback``)."""
+    value = outcome.get('outcome')
+    return (isinstance(value, Mapping) and value.get('status') == 'failed'
+            and value.get('retryable', value.get('feedback', {}).get('retryable')) is False)
+
+
 class _SystemSource:
     """The ``UnitSource`` of one Episode of an ``EpisodeBinding`` (see the module docstring)."""
 
@@ -625,7 +632,7 @@ class _SystemSource:
         summary = self._binding._summary(view.with_unit(outcome), self._bound)
         context = {'progress_time': self._bound.progress.receipt(position)}
         if isinstance(view.controller_state, ForecastYieldState):
-            context['forecast'] = self._forecast_facts(summary, position, chosen)
+            context['forecast'] = self._forecast_facts(summary, position, chosen, outcome)
         member = getattr(type(self._binding), 'items_remaining', None)
         if member is not None:
             remaining = self._call(member, summary)
@@ -656,7 +663,7 @@ class _SystemSource:
             raise TypeError('episode_outcome_pending_must_be_a_boolean:' + path + ':' + repr(pending))
         return pending
 
-    def _forecast_facts(self, summary, position, chosen):
+    def _forecast_facts(self, summary, position, chosen, outcome):
         """What a ``ForecastYieldController`` is given with the completion of unit ``position``: the action and its
         ceiling, the unit's measured seconds, whether its outcome is pending, and the ceilings the next decision offers
         (computed from the summary after the unit, as that decision will compute them). For an Episode that supplies
@@ -667,7 +674,8 @@ class _SystemSource:
         offered = self._offered_ceilings(summary, context, resume)
         facts = {'action_type': chosen['action_type'], 'ceiling': _written(chosen['ceiling']),
                  'unit_seconds': self._unit_seconds(), 'decision_seconds': chosen['decision_seconds'],
-                 'pending': self._pending(summary, position), 'must_continue': resume is not None,
+                 'pending': self._pending(summary, position),
+                 'refused': _refused(outcome), 'must_continue': resume is not None,
                  'next_offered': {name: _written(ceiling) for name, ceiling in offered.items()}}
         situations = self._situations(summary, {name: None for name in offered}, context, forecast=True)
         if situations is not None:
