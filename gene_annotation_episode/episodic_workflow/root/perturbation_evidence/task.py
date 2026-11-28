@@ -58,7 +58,10 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
     INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.construction_records import (
     CHILD_SELECTION_VERSION, OPTION_REF_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     selection_fields, selector_selection, validate_child_selection, validate_revision_origin, validate_selection)
@@ -570,13 +573,9 @@ def decide(summary, ctx):
                         generation_schema(selection_schema(entries, selected, slots, jobs)))
 
 
-def validate_selection_answer(value, schema):
-    validate_schema(value, schema)
-    return value['selection']
-
-
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission. An answer that does not fit the schema fails. A launch
+    """Turn the model's answer into one tool call or one commission. An answer that cannot be made into a command
+    (it does not fit the schema or names a record this episode does not hold) gets a validity fix. A launch
     commission carries the credit one handoff earns and a monitor commission the credit of one informative
     observation: the episode's settings (``execution_handoff_unit``, ``monitoring_information_unit``), which the
     old child bindings held as configuration; a missing setting fails."""
@@ -588,7 +587,29 @@ def action(response, summary, records, ctx):
     entries = catalog(settings, selection, summary, published)
     selected = selected_catalog(tools, selection)
     schema = selection_schema(entries, selected, slots, summary['outstanding_jobs'])
-    chosen = validate_selection_answer(decode_response(response, schema), schema)
+    try:
+        answer = decode_response(response, schema)
+    except ModelOutputError:
+        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(answer, schema)
+    if not invalid:
+        chosen = answer['selection']
+        held = records.refs()
+        if chosen['kind'] == 'child':
+            named = {'literature': ('question_context_refs',), 'launch': ('record_refs',), 'results': ('handoff_ref',),
+                     'perturbation_evidence': ('evidence_refs',)}.get(chosen['slot'], ())
+            for field in named:
+                value = chosen['arguments'].get(field, [])
+                for index, reference in (enumerate(value) if isinstance(value, list) else [(None, value)]):
+                    if reference not in held:
+                        invalid.append(missing(['selection', 'arguments', field] + ([] if index is None else [index]),
+                                               reference, held))
+        elif chosen['tool'] == 'report':
+            invalid.extend(missing(['selection', 'arguments', 'sources', index, 'source_ref'], item['source_ref'], held)
+                           for index, item in enumerate(chosen['arguments']['sources'])
+                           if item['source_ref'] not in held)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     if chosen['kind'] == 'child':
         slot, arguments = chosen['slot'], chosen['arguments']
     else:

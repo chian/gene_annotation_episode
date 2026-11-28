@@ -50,6 +50,8 @@ import time
 
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.execution_contracts import (
     obj)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.partner_presence_evidence.execution_guidance import (
@@ -1042,8 +1044,26 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's selection into its step. A tool is called with its arguments and what the commission
-    fixes; a commission is called with the model's arguments and the credit units of its child from the settings."""
-    arguments = json.loads(response['arguments_json'])
+    fixes; a commission is called with the model's arguments and the credit units of its child from the settings.
+    An answer that cannot be made into a command gets a validity fix."""
+    schema = output_schema(offered(ctx))
+    invalid_rows = form_problems(response, schema)
+    if not invalid_rows:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid_rows = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+    if not invalid_rows:
+        invalid_rows = [{'at': ['arguments_json', *row['at']], 'rule': row['rule']}
+                        for row in form_problems(arguments, argument_schema(response['selection']))]
+    if not invalid_rows:
+        plans = {plan['plan_ref']: plan for plan in summary['ledger_view']['plans']}
+        if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
+            invalid_rows.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans))
+        if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
+            invalid_rows.append({'at': ['arguments_json', 'handoff_ref'], 'rule': 'record_not_held'})
+    if invalid_rows:
+        return fix_request(MODEL_ROLE, schema, response, invalid_rows)
     selection = response['selection']
     if selection in TOOLS:
         return ToolCall(selection, owner_arguments(summary, arguments))

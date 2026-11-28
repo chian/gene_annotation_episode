@@ -20,6 +20,8 @@ import json
 
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.partner_presence_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
@@ -221,7 +223,28 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the answer selects: exec_command with the operands the answer gives."""
+    """The one command the answer selects: exec_command with the operands the answer gives. An answer that cannot be
+    made into a command gets a validity fix."""
     _operations(ctx.settings, summary['assignment'])
-    arguments = json.loads(response['arguments_json'])
+    schema = _output_schema()
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+        else:
+            invalid = [{'at': ['arguments_json', *row['at']], 'rule': row['rule']}
+                       for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
+            if not invalid:
+                texts = [arguments['cmd']] if isinstance(arguments['cmd'], str) else arguments['cmd']
+                if any('\x00' in text for text in texts):
+                    invalid.append({'at': ['arguments_json', 'cmd'], 'rule': 'command_text_holds_nul'})
+                if any('=' in key or '\x00' in key or '\x00' in value for key, value in arguments['env'].items()):
+                    invalid.append({'at': ['arguments_json', 'env'], 'rule': 'environment_entry_cannot_be_set'})
+                if arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
+                    invalid.append({'at': ['arguments_json', 'target'], 'rule': 'coordinator_workspace_not_held',
+                                    'choose_from': ['resource']})
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

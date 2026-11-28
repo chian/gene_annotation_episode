@@ -28,6 +28,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -228,9 +230,38 @@ def decide(summary, ctx):
                         generation_schema(_schema(summary)))
 
 
+def _named_refs(value):
+    """The record references a model-built value names: values under ``ref``, ``..._ref`` and ``..._refs``."""
+    found = []
+    if isinstance(value, dict):
+        for name, child in value.items():
+            if name == 'ref' or name.endswith('_ref'):
+                found.append(child)
+            elif name.endswith('_refs'):
+                found.extend(child)
+            else:
+                found.extend(_named_refs(child))
+    elif isinstance(value, list):
+        for child in value:
+            found.extend(_named_refs(child))
+    return found
+
+
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix: the same command asked again in a valid form."""
     schema = _schema(summary)
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+    except ValueError:
+        return fix_request('REASONING', generation_schema(schema), response,
+                           [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if not invalid:
+        invalid = [missing(['selection', 'arguments'], ref, [])
+                   for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original handoff and selector ride in its arguments.
     envelope = {'handoff_ref': summary['handoff_ref'], 'selector': summary['selector']}

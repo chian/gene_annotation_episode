@@ -18,8 +18,12 @@ acquisition tools record a provider request. It is no search response, so it is 
 through custody and runs it."""
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.boundary_validation import (
+    ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     REF, canonical, identity, obj)
@@ -134,10 +138,18 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one written search or one child commission. What ``msg_to_child`` builds is not
-    checked here: a wrong commission fails where the child is built."""
+    """Turn the model's answer into one written search or one child commission. An answer that cannot be made into a
+    command gets a validity fix. What ``msg_to_child`` builds is not checked here: a wrong commission fails where the
+    child is built."""
     schema = selection_schema(summary['input_list'])
-    value = decode_response(response, schema)
+    try:
+        value = decode_response(response, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(value, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = value['selection']
     name, arguments = selection['tool'], selection['arguments']
     if selection['kind'] == 'child':

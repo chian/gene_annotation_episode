@@ -14,6 +14,8 @@ import shlex
 import time
 
 from episode_runtime import ModelRequest, ToolCall
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.gene_context_evidence.execution_guidance import (
@@ -514,5 +516,20 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    arguments = json.loads(response['arguments_json'])
+    """An answer that cannot be made into a command gets a validity fix."""
+    offered = catalog(_memory(ctx))
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['tool', 'arguments_json'],
+              'properties': {'tool': {'type': 'string', 'enum': [entry['name'] for entry in offered]},
+                             'arguments_json': {'type': 'string'}}}
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        else:
+            tool_schema = next(entry['input_schema'] for entry in offered if entry['name'] == response['tool'])
+            invalid = [{**row, 'at': ['arguments_json'] + row['at']} for row in form_problems(arguments, tool_schema)]
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     return ToolCall(response['tool'], {**arguments, 'owner_episode_id': summary['owner_episode_id']})

@@ -35,7 +35,10 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
     REASONING_COMMIT_REQUIREMENT)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -220,10 +223,18 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's answer into the capabilities read, the reasoning commit or the commission of one permitted
-    resource's request. A permitted resource that the run's settings do not bind is a configuration conflict and
-    raises (the old ``execution_resource_not_bound``)."""
+    resource's request. An answer that cannot be made into a command gets a validity fix. A permitted resource that
+    the run's settings do not bind is a configuration conflict and raises (the old ``execution_resource_not_bound``)."""
     schema = selection_schema(summary['input_list'], summary['reasoning_schema'])
-    selection = decode_response(response, schema)['selection']
+    try:
+        value = decode_response(response, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(value, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = value['selection']
     if selection['kind'] == 'tool':
         if selection['tool'] == CAPABILITIES_TOOL:
             return ToolCall(CAPABILITIES_TOOL, {})

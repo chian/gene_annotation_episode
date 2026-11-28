@@ -35,7 +35,10 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting import selected_wait
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.gene_context_evidence.literature_investigation_prompt import (
     INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
@@ -168,10 +171,20 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix: the same command, asked again in a valid
+    form."""
     assignment = summary['assignment']
     catalog = _tools(ctx.services['resources'], assignment)
     schema = _selection_schema(catalog, summary['reasoning_schema'])
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+    except ModelOutputError:
+        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     if selection['kind'] == 'tool':
         return ToolCall('resource_tool', {'tool': selection['tool'], 'arguments': selection['arguments'],
                                           'assignment': assignment})

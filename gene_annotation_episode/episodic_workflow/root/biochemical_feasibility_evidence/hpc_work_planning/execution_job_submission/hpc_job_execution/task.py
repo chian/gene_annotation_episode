@@ -23,8 +23,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.biochemical_feasibility_evidence.terminal_execution import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
@@ -145,8 +148,16 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer is one ``exec_command``."""
-    selected = decode_strict_output(response, ACTION_SCHEMA, **TRANSPORT)
+    """The model's answer is one ``exec_command``; an answer that cannot be made into a command gets a validity fix."""
+    try:
+        selected = decode_strict_output(response, ACTION_SCHEMA, **TRANSPORT)
+        invalid = []
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        invalid = form_problems(selected, ACTION_SCHEMA)
+    if invalid:
+        return fix_request('REASONING', strict_output_schema(ACTION_SCHEMA, **TRANSPORT), response, invalid)
     return ToolCall('exec_command', {'command': selected['arguments'], 'assignment': summary['assignment'],
                                      'context_before': summary['context']})
 

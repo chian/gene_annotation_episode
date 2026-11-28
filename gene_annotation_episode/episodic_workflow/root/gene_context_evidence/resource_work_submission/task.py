@@ -32,6 +32,7 @@ import json
 
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
@@ -40,6 +41,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting import selected_wait
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
     CAPABILITY_SCHEMA, HANDOFF_SCHEMA, RESOURCE_ROLES, SELECTION_SCHEMA, _string, _validate, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -313,10 +316,42 @@ def decide(summary, ctx):
                         generation_schema(_schema(slots)))
 
 
+def _named_refs(value):
+    """The record references a model-built value names (``ref``, ``..._ref``, ``..._refs``), except the
+    ``@alias`` references of a reasoning commit to its own rows."""
+    found = []
+    if isinstance(value, dict):
+        for name, child in value.items():
+            if name == 'ref' or name.endswith('_ref'):
+                found.append(child)
+            elif name.endswith('_refs'):
+                found.extend(child)
+            else:
+                found.extend(_named_refs(child))
+    elif isinstance(value, list):
+        for child in value:
+            found.extend(_named_refs(child))
+    return [ref for ref in found if not (isinstance(ref, str) and ref.startswith('@'))]
+
+
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix."""
     _, slots = _offered(summary, ctx)
     schema = _schema(slots)
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+    except ModelOutputError:
+        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if not invalid and decoded['selection']['kind'] == 'reason':
+        commit = decoded['selection']['commit']
+        invalid = [{'at': ['selection', 'commit', *row['at']], 'rule': row['rule']}
+                   for row in form_problems(commit, records.reasoning_schema())]
+        invalid += [{'at': ['selection', 'commit'], 'rule': 'record_not_held', 'named': ref}
+                    for ref in _named_refs(commit) if not records.holds(ref)]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     kind = selection['kind']
     if kind == 'reason':
         return ToolCall('reason', {'commit': selection['commit'], 'scope': summary['scope']})

@@ -55,7 +55,10 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.reader
     identity_schema, references_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     REF, REFS, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.experimental_database_records import (
@@ -638,12 +641,28 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, as given. What cannot be turned into a
-    step fails with its own error; what ``msg_to_child`` builds is not checked here: a wrong commission fails where
-    the child is built."""
+    """Turn the model's answer into one tool call or one child commission, as given. An answer that cannot be made
+    into a command (it does not fit its schema, or a commission names a record this episode does not hold) gets a
+    validity fix: one model call for the same command in a valid form. What ``msg_to_child`` builds is not checked
+    here: a wrong commission fails where the child is built."""
     names = offered(summary)
     schema = selection_schema(names, summary['reasoning_schema'])
-    selection = decode_strict_output(response, schema, **TRANSPORT)['selection']
+    try:
+        answer = decode_strict_output(response, schema, **TRANSPORT)
+        invalid = form_problems(answer, schema)
+    except ModelOutputError:
+        answer, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid and answer['selection']['kind'] == 'child':
+        assignment = answer['selection']['arguments']['assignment']
+        for field in ('evidence_refs', 'question_context_refs', 'proposed_annotation_ref'):
+            named = assignment.get(field, [])
+            for index, reference in enumerate(named if isinstance(named, list) else [named]):
+                if not records.holds(reference):
+                    invalid.append(missing(['selection', 'arguments', 'assignment', field, str(index)], reference,
+                                           records.refs()))
+    if invalid:
+        return fix_request('REASONING', strict_output_schema(schema, **TRANSPORT), response, invalid)
+    selection = answer['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope'],

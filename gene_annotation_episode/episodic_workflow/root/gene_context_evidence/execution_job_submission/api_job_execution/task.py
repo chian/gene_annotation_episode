@@ -36,10 +36,13 @@ from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.service_calls.api_error_feedback import (
     is_api_error_return)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -411,9 +414,21 @@ def _named_refs(value):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's selection into its step (old ``apply_response`` for a tool or wait)."""
+    """Turn the model's selection into its step (old ``apply_response`` for a tool or wait). An answer that cannot be
+    made into a command gets a validity fix."""
     schema = output_schema(summary, ctx.settings, catalog_of(summary, ctx))
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, schema)
+        if not invalid:
+            invalid = [missing(['selection', 'arguments'], ref, records.refs())
+                       for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     tool, given = selection['tool'], selection['arguments']
     # A tool is handed no summary: the original assignment and the passed records ride in its arguments.
     assignment = assignment_of(summary)

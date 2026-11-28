@@ -15,12 +15,16 @@ name. The task never ends the Episode; the yield controller does. Settings (``ct
 (``yield_estimator.py``)."""
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.acquisition.protein_structure.target_model_sources import (
+    ESMFOLD_MAX_LENGTH)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.foldseek_search import (
-    APPLICATION, obtain_model)
+    APPLICATION, obtain_model, target_sequence)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    ESTIMATE_RANGE, FAILURE_CODES, WAIT_RANGE_MAX, common_instructions, launch_job, learned, minimum_wait, monitor_job,
-    output_schema, record_estimate, timing)
+    ESTIMATE_RANGE, FAILURE_CODES, WAIT_RANGE_MAX, common_instructions, job_view, launch_job, learned, minimum_wait,
+    monitor_job, output_schema, record_estimate, timing)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access', 'estimate_table')
@@ -91,10 +95,30 @@ def offered_actions(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit."""
+    """The model's JSON to a unit; an answer that cannot be made into a command gets a validity fix."""
+    query_ref = summary['query']['subject_ref']
+    invalid = form_problems(response, _schema(summary))
+    if not invalid:
+        chosen = response['action']
+        if chosen['name'] == 'get_model' and chosen['source'] == 'esmfold':
+            length = len(target_sequence(records, query_ref))
+            if length > ESMFOLD_MAX_LENGTH:
+                invalid.append({'at': ['action', 'source'], 'rule': 'sequence_longer_than_the_esmfold_limit',
+                                'maximum': ESMFOLD_MAX_LENGTH, 'length': length})
+        if chosen['name'] == 'launch':
+            resources = [item['resource_id'] for item in ctx.services['job_access'].read('resources')
+                         if item['kind'] == APPLICATION.route_kind]
+            if chosen['resource_id'] not in resources:
+                invalid.append(missing(['action', 'resource_id'], chosen['resource_id'], resources))
+        if chosen['name'] in ('monitor', 'extract'):
+            job = job_view(records, APPLICATION)
+            held = [] if job is None else [job['handoff']['id']]
+            if chosen['handoff_ref'] not in held:
+                invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
+    if invalid:
+        return fix_request('REASONING', _schema(summary), response, invalid)
     chosen = response['action']
     name, facts, model = chosen['name'], summary['state_facts'], summary['model']
-    query_ref = summary['query']['subject_ref']
     commission = {'query_ref': query_ref}
     if name == 'get_model':
         return ToolCall('get_model', {'source': chosen['source'], 'query_ref': query_ref})

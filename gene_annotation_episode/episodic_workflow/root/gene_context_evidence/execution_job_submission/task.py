@@ -45,8 +45,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.gene_context_evidence.terminal_execution import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     ToolKnowledge, catalog as knowledge_catalog)
 
@@ -271,8 +274,17 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """The unit of the chosen action: the commission of the chosen resource's request on the launch child that owns
-    the resource's kind, or one operation of a library."""
-    chosen = decode_response(response, answer_schema(summary))['action']
+    the resource's kind, or one operation of a library. An answer that cannot be made into a command gets a validity
+    fix."""
+    schema = answer_schema(summary)
+    try:
+        decoded = decode_response(response, schema)
+    except ModelOutputError:
+        return fix_request('REASONING', output_schema(summary), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', output_schema(summary), response, invalid)
+    chosen = decoded['action']
     if chosen['name'] == 'commission_launch':
         return ChildCall(summary['permitted'][chosen['resource_id']]['slot'], {'resource_id': chosen['resource_id']})
     return ToolCall(chosen['name'], {'operation': chosen['operation'], 'arguments': chosen['arguments']})

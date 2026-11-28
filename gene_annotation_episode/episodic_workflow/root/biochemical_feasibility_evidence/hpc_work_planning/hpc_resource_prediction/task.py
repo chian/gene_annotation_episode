@@ -10,7 +10,7 @@ Carried from the old ``task.py`` (``ResourcePredictionTask.next``, ``apply_respo
 ``report_update`` the model wrote with each decision, the checkpoint/restore, the redelivery, the wait
 (``waiting.py``) and the operation ledger (``ledger.cached``/``save_action``/``once``: the system's attempts
 journal, ``ctx.operation_key``) are not carried (README 3a, 3b, 3e). The task always offers a unit and never ends
-the Episode: ``action`` accepts a tool at every decision and rejects an answer that selects none.
+the Episode: ``action`` accepts a tool at every decision; an answer that selects none gets a validity fix.
 
 The ledger. The old ``HPCLedger`` was a SQLite file of the parent that every sister opened by path. Here it is the
 work table ``HPC_EVIDENCE`` (``evidence_id``, ``kind``, ``body``), under custody: this Episode reads the rows its
@@ -58,9 +58,12 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.biochemi
     validate_commission)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.biochemical_feasibility_evidence.hpc_resource_prediction import (
     physical_attempt_key)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.own_outcomes import outcome_page
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -538,7 +541,16 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema(catalog(memory_configured(ctx.settings)))
-    decoded = decode_strict_output(response, schema, **TRANSPORT)
+    try:
+        decoded = decode_strict_output(response, schema, **TRANSPORT)
+        invalid = []
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
     selected = decoded['selection']
     return ToolCall(selected['tool'], selected['arguments'])

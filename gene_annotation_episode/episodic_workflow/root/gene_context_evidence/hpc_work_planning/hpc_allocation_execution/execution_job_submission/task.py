@@ -33,6 +33,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -196,8 +198,16 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's selection into the step."""
-    decoded = decode_response(response, output_schema(summary))
+    """Turn the model's selection into the step. An answer that cannot be made into a command gets a validity fix."""
+    schema = output_schema(summary)
+    try:
+        decoded = decode_response(response, schema)
+    except ValueError:
+        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = decoded['selection']
     if selection == CAPABILITIES:
         return ToolCall(CAPABILITIES, {})

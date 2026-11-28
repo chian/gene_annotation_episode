@@ -62,6 +62,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionar
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -767,9 +769,17 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call. The tool travels with the ledger owner, because a tool is handed
-    no summary."""
+    """Turn the model's answer into one tool call; an answer that cannot be made into a command gets a validity fix.
+    The tool travels with the ledger owner, because a tool is handed no summary."""
     memory = memory_configured(ctx.settings)
     schema = selection_schema(memory)
-    selection = decode_response(response, schema)['selection']
+    try:
+        value = decode_response(response, schema)
+    except ValueError:
+        return fix_request('REASONING', generation_schema(schema), response,
+                           [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(value, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = value['selection']
     return ToolCall(selection['tool'], {**selection['arguments'], 'owner_episode_id': summary['owner_episode_id']})

@@ -58,6 +58,8 @@ from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.execution_contracts import (
     obj)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.communication import (
     plain)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.partner_presence_evidence.execution_guidance import (
@@ -1118,11 +1120,30 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection. The answer is used as given.
+    """Admit the model's selection. The answer is used as given; an answer that cannot be made into a command gets
+    a validity fix.
     A tool is called with its arguments and what the commission fixes; a commission is called with the model's
     arguments and the credit units of its child from the settings."""
+    schema = output_schema(offered(ctx))
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        else:
+            invalid = [{**row, 'at': ['arguments_json', *row['at']]}
+                       for row in form_problems(arguments, argument_schema(response['selection']))]
+            if not invalid:
+                plans = [plan['plan_ref'] for plan in summary['ledger_view']['plans']]
+                handoffs = [ref for item in summary['launches'] for ref in item['handoff_refs']]
+                if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
+                    invalid.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans))
+                if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
+                    invalid.append(missing(['arguments_json', 'handoff_ref'], arguments['handoff_ref'], handoffs))
+    if invalid:
+        return fix_request(MODEL_ROLE, schema, response, invalid)
     selection = response['selection']
-    arguments = json.loads(response['arguments_json'])
     if selection in TOOLS:
         return ToolCall(selection, owner_arguments(summary, arguments))
     units = {'hpc_prediction': (), 'hpc_execution': (), 'launch': ('handoff_unit', 'acquired_record_unit'),

@@ -31,6 +31,9 @@ import hashlib
 from episode_runtime import ModelRequest, ToolCall
 
 from . import goal as goal_file
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import obj
@@ -196,10 +199,17 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one operation the answer selects. Every operand of the tool call that is not the model's own choice is
-    taken from the summary."""
+    """The one operation the answer selects; an answer that cannot be made into a command gets a validity fix. Every
+    operand of the tool call that is not the model's own choice is taken from the summary."""
     schema = _action_schema(_catalog(summary))
-    selection = decode_response(response, schema)['selection']
+    try:
+        answer = decode_response(response, schema)
+        invalid = form_problems(answer, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = answer['selection']
     tool, assignment = selection['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

@@ -7,9 +7,9 @@ Carried from the old ``task.py`` (``ProgressMonitoringTask``), ``task_decision.p
 the wait and the report redelivery are not carried (README 3a, 3b R2, 3e). The task always offers a unit and never
 ends the Episode: ``action`` accepts a progress tool at every decision; the commissioned monitor is offered only while the target exposes direct dependencies.
 
-A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``, a
-progress ref that was not received, a log window that does not exist) returns an ``invalid`` outcome, which is a
-unit with its credit like any other. ``action`` copies what a tool needs of the assignment and of the received
+A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``) returns
+an ``invalid`` outcome, which is a unit with its credit like any other; a progress ref that was not received or a log
+window that does not exist gets a validity fix before the call is made. ``action`` copies what a tool needs of the assignment and of the received
 progress into the tool's arguments (a tool is handed no summary).
 
 Settings this episode reads (``ctx.settings``): ``launch_instructions_directory`` and ``knowledge_library_directory``
@@ -28,6 +28,8 @@ from episode_runtime import ChildCall, ModelRequest, ToolCall
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -211,8 +213,27 @@ def _tool_call(name, selected, summary):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema(summary, describe(summary, ctx))
-    decoded = decode_response(response, schema)
+    try:
+        decoded = decode_response(response, schema)
+    except ValueError:
+        return fix_request(MODEL_ROLE, generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if not invalid:
+        selected = decoded['selection']
+        if selected['kind'] == 'tool' and selected['tool'] in ('progress_read', 'progress_log'):
+            reference = selected['arguments']['progress_ref']
+            held = summary['monitor_received_progress_refs']
+            if reference not in held:
+                invalid.append(missing(['selection', 'arguments', 'progress_ref'], reference, held))
+            elif selected['tool'] == 'progress_log' and summary['progress_snapshots'].get(reference) is not None:
+                windows = summary['progress_snapshots'][reference]['log_windows']
+                if selected['arguments']['log_index'] >= len(windows):
+                    invalid.append(missing(['selection', 'arguments', 'log_index'],
+                                           selected['arguments']['log_index'], range(len(windows))))
+    if invalid:
+        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

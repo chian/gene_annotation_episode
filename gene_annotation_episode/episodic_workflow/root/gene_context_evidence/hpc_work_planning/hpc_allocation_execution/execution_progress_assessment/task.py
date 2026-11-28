@@ -29,11 +29,14 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting import selected_wait
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.gene_context_evidence.source_bytes import (
     source_window)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
-    ContractError, RECORD_SCHEMAS, REF, identity, obj, validate_schema)
+    ContractError, RECORD_SCHEMAS, REF, identity, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -301,11 +304,22 @@ def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call or one monitor commission. A tool is
     handed no summary, so the call carries the assignment slice and the delivered snapshot it works from. An
     observation that expands the requested fields, an unreceived progress reference or an unavailable log window is
-    not rejected here: as before, it is an executed unit whose invalid outcome enters the iterator."""
+    not rejected here: as before, it is an executed unit whose invalid outcome enters the iterator. An answer that
+    cannot be made into a command gets a validity fix."""
     descriptor = describe_target(ctx, summary['target_handle'])
     schema = selection_schema(descriptor, bool(summary['monitor_direct_dependencies']))
-    value = decode_response(response, schema)
-    validate_schema(value, schema)
+    try:
+        value = decode_response(response, schema)
+    except ModelOutputError:
+        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(value, schema)
+    if not invalid and value['selection']['kind'] == 'child':
+        handle = value['selection']['arguments']['dependency_handle']
+        handles = [row['handle'] for row in summary['monitor_direct_dependencies']]
+        if handle not in handles:
+            invalid = [missing(['selection', 'arguments', 'dependency_handle'], handle, handles)]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = value['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

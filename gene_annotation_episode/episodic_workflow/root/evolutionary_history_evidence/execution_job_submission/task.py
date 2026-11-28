@@ -47,6 +47,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     ToolKnowledge, catalog as knowledge_catalog)
 
@@ -267,9 +269,18 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """The unit of the chosen action: the commission of the chosen resource's request on the launch child that owns
-    the resource's kind, or one operation of a library. A lookup's arguments are the model's own; an answer that
-    does not fit the operation's schema fails as an ordinary error."""
-    chosen = decode_response(response, answer_schema(summary))['action']
+    the resource's kind, or one operation of a library. An answer that cannot be made into a command (it does not
+    fit the schema, a resource id outside the permitted ones included) gets a validity fix: the same command in a valid form."""
+    schema = answer_schema(summary)
+    try:
+        decoded = decode_response(response, schema)
+    except ValueError:
+        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', output_schema(summary), response, invalid)
+    chosen = decoded['action']
     if chosen['name'] == 'commission_launch':
         return ChildCall(summary['permitted'][chosen['resource_id']]['slot'], {'resource_id': chosen['resource_id']})
     return ToolCall(chosen['name'], {'operation': chosen['operation'], 'arguments': chosen['arguments']})

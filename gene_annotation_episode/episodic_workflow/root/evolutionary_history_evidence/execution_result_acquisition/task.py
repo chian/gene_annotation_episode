@@ -40,6 +40,8 @@ from episode_runtime import ModelRequest, ToolCall
 from . import goal as goal_file
 from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionary_history_evidence.execution_contracts import (
     canonical, digest, obj)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access',)
@@ -205,9 +207,21 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one operation the answer selects. Every operand of the tool call that is not the model's own choice is
-    taken from the summary."""
-    arguments = json.loads(response['arguments_json'])
+    """The one operation the answer selects; an answer that cannot be made into a command gets a validity fix. Every
+    operand of the tool call that is not the model's own choice is taken from the summary."""
+    catalog = _catalog(summary)
+    schema = _output_schema(catalog)
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        else:
+            input_schema = {entry['name']: entry['input_schema'] for entry in catalog}[response['tool']]
+            invalid = [{**row, 'at': ['arguments_json'] + row['at']} for row in form_problems(arguments, input_schema)]
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     tool, assignment = response['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

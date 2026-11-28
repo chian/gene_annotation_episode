@@ -29,7 +29,11 @@ from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.search_result_assessment import (
     article_sources, assess_search_results as assess_results)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.boundary_validation import (
+    ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -197,6 +201,16 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the fetch of the one hit it picked."""
-    selection = decode_response(response, selection_schema(summary['input_list']))['selection']
+    """Turn the model's answer into the fetch of the one hit it picked. An answer that cannot be made into a command
+    (it does not parse, or does not fit the schema, or names a hit that is not offered) gets a validity fix."""
+    schema = selection_schema(summary['input_list'])
+    try:
+        value = decode_response(response, schema)
+    except ModelOutputError:
+        value, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(value, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = value['selection']
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

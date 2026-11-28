@@ -61,6 +61,9 @@ run's frozen libraries by their digests, which only the run's caller has. ``acti
 Feature calling and the organism identification head take no selection: their assignment is the root's scope."""
 from episode_runtime import ChildCall, ModelRequest
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
+
 from .credit import (ANNOTATION_FINDER, AXIS_WEIGHTS, FEATURE_CREDIT_SCALE, FEATURE_FINDER, K, ORGANISM_FINDER,
                      ORGANISM_WEIGHT, feature_records, root_credit)
 
@@ -232,8 +235,15 @@ def offered_actions(summary, ctx):
 def action(response, summary, records, ctx):
     """The step the model chose: the commission of feature calling or of the organism identification head (on the root's
     scope: no arguments), or of an axis head with the selection the root's settings give that axis (and, for a head that
-    checks claims, the claim; for the annotation finder, the feature record)."""
-    step = choices(summary)[response['choice']]
+    checks claims, the claim; for the annotation finder, the feature record). An answer that cannot be made into a
+    command gets a validity fix."""
+    offered = choices(summary)
+    schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
+              'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
+    invalid = form_problems(response, schema)
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
+    step = offered[response['choice']]
     if step['action'] in (FEATURE_FINDER, ORGANISM_FINDER):
         return ChildCall(step['action'], {})
     arguments = {'selection': ctx.settings['axis_selections'][step['action']]}

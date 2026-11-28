@@ -29,6 +29,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.storag
     LiteratureA108AggregationRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     ContractError, RECORD_SCHEMAS, REF, REFS, identity, obj, source_location_inputs, validate_schema)
@@ -209,10 +211,18 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission. What ``msg_to_child`` builds is not checked
-    here: a wrong commission fails where the child is built."""
+    """Turn the model's answer into one tool call or one child commission; an answer that cannot be made into a
+    command gets a validity fix. What ``msg_to_child`` builds is not checked here: a wrong commission fails where the
+    child is built."""
     schema = selection_schema()
-    selection = decode_response(response, schema)['selection']
+    try:
+        value = decode_response(response, schema)
+        invalid = form_problems(value, schema)
+    except ValueError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = value['selection']
     name, arguments = selection['tool'], selection['arguments']
     if selection['kind'] == 'child':
         return ChildCall(name, arguments)

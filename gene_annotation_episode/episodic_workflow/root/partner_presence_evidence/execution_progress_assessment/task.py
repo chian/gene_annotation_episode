@@ -40,6 +40,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_records import JOB_LEDGER
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 
 from . import goal as goal_file
 
@@ -261,7 +263,12 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    decoded = decode_strict_output(response, selection_schema(summary), **TRANSPORT)
+    """An answer that cannot be made into a command gets a validity fix."""
+    schema = selection_schema(summary)
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
+    invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

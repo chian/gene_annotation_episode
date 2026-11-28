@@ -7,8 +7,7 @@ Carried from the old ``task.py``, ``task_state.py``, ``decision_delivery.py``, `
 ``operations.py``, ``instructions.py``, ``tool_policy.py``, ``child_policy.py`` and ``internal_summary.py``. One unit is
 one model-selected operation or one child commission. The task always offers a unit and never ends the Episode: only
 the yield controller does (the old ``wait`` and ``redeliver_report`` actions, the decision exchange, the saved
-exchanges and the checkpoints are the old runner's and are not carried). A reasoning commit that carries no proposed
-row is rejected as it was (``empty_reasoning_commit``). This file is a private copy: it imports nothing from another
+exchanges and the checkpoints are the old runner's and are not carried). This file is a private copy: it imports nothing from another
 episode.
 
 Grading. The old runner graded every received or published A103 measurement automatically after each outcome
@@ -49,6 +48,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.gene_context_evidence import (
     literature_investigation_prompt)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.construction_records import (
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     scientific_invocation_ref, selector_selection, validate_child_selection, validate_revision_origin)
@@ -494,10 +495,53 @@ def monitor_operands(arguments, settings):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, as given."""
+    """Turn the model's answer into one tool call or one child commission, as given. An answer that cannot be made
+    into a command gets a validity fix."""
     assignment = summary['assignment']
-    name = response['operation']
-    arguments = json.loads(response['arguments_json'])
+    schema = output_schema(offered(summary, ctx.settings))
+    invalid = form_problems(response, schema)
+    if not invalid:
+        name = response['operation']
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+        else:
+            if name == 'reason':
+                invalid = form_problems(arguments, {'type': 'object', 'required': ['commit'],
+                                                    'properties': {'commit': records.reasoning_schema()}})
+            elif name == MONITOR:
+                invalid = form_problems(arguments, {
+                    'type': 'object', 'additionalProperties': False, 'required': ['handoff_ref', 'requested_fields'],
+                    'properties': {'handoff_ref': {'type': 'string'},
+                                   'requested_fields': {'type': 'array', 'uniqueItems': True, 'minItems': 1,
+                                                        'items': {'enum': list(MONITOR_FIELDS)}},
+                                   'select': {'type': 'array', 'uniqueItems': True,
+                                              'items': {'enum': list(MONITOR_RETURN_FIELDS)}}}})
+                handoffs = [job['handoff_ref'] for job in summary['outstanding_jobs']]
+                if not invalid and arguments['handoff_ref'] not in handoffs:
+                    invalid = [missing(['handoff_ref'], arguments['handoff_ref'], handoffs)]
+            elif name in CHILD_SLOTS:
+                invalid = form_problems(arguments, {
+                    'type': 'object', 'required': ['objective', 'purpose', 'assignment'],
+                    'properties': {'objective': {'type': 'string', 'minLength': 1},
+                                   'purpose': {'type': 'string', 'minLength': 1}, 'assignment': {'type': 'object'},
+                                   'select': {'type': 'array', 'items': {'type': 'string'}}}})
+                for field in {'gene_context_evidence': ('evidence_refs', 'scope_refs'),
+                              'execution_job_submission': ('record_refs',),
+                              'execution_result_acquisition': ('handoff_ref', 'initial_result_refs',
+                                                               'initial_result_artifact_refs'),
+                              'hpc_work_planning': ('commission_source_ref', 'input_refs'),
+                              'resource_work_submission': ('scope_refs', 'input_refs')}.get(name, ()):
+                    if not invalid and field in arguments['assignment']:
+                        value = arguments['assignment'][field]
+                        invalid += [missing(['assignment', field], reference, summary['held_record_refs'])
+                                    for reference in (value if isinstance(value, list) else [value])
+                                    if type(reference) is not str or not records.holds(reference)]
+            elif not isinstance(arguments, dict):
+                invalid = form_problems(arguments, {'type': 'object'})
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     if name == 'reason':
         payload = arguments['commit']
     elif name == MONITOR:

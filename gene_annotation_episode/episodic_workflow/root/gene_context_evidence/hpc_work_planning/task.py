@@ -85,6 +85,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.gene_con
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.hpc_queue import canonical, digest
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     RECORD_SCHEMAS)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
@@ -1286,8 +1289,28 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's selection into the step. A tool is called with its arguments and the scope the
-    commission fixes; a commission is called with the model's arguments and, for the three job children, the credit unit of that child from the settings."""
-    selection = decode_response(response, action_schema(ctx))['selection']
+    commission fixes; a commission is called with the model's arguments and, for the three job children, the credit unit of that child from the settings.
+    An answer that cannot be made into a command (it does not fit the schema, or names a plan or record that does not
+    exist) gets a validity fix: the same command asked for again in a valid form."""
+    schema = action_schema(ctx)
+    try:
+        decoded = decode_response(response, schema)
+        invalid = form_problems(decoded, schema)
+    except ModelOutputError:
+        decoded, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        arguments = decoded['selection']['arguments']
+        plans = [plan['plan_ref'] for plan in summary['ledger_view']['plans']]
+        if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
+            invalid.append(missing(['selection', 'arguments', 'plan_ref'], arguments['plan_ref'], plans))
+        if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
+            invalid.append({'at': ['selection', 'arguments', 'handoff_ref'], 'rule': 'record_not_held'})
+        invalid += [{'at': ['selection', 'arguments', 'known_result_refs', str(index)], 'rule': 'record_not_held'}
+                    for index, reference in enumerate(arguments.get('known_result_refs') or [])
+                    if not records.holds(reference)]
+    if invalid:
+        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     arguments = selection['arguments']
     slot = selection.get('slot')
     if selection['kind'] == 'tool':

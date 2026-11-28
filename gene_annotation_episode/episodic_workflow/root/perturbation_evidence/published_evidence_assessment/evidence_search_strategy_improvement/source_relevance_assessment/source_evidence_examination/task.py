@@ -23,6 +23,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.je
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     canonical, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -177,7 +179,17 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one child commission. What the child commission names is not checked here: a wrong
-    commission fails where the child is built."""
-    selection = decode_response(response, selection_schema(summary))['selection']
+    """Turn the model's answer into one child commission. An answer that cannot be made into a command gets a validity
+    fix. What the child commission names is not checked here: a wrong commission fails where the child is built."""
+    schema = selection_schema(summary)
+    try:
+        answer = decode_response(response, schema)
+    except ValueError:
+        answer = None
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(answer, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = answer['selection']
     return ChildCall(selection['slot'], selection['arguments'])

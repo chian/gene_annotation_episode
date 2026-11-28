@@ -13,8 +13,10 @@ offers a unit and never ends the Episode: ``action`` runs the one of the three t
 is still a unit: it returns the old ``invalid`` outcome ``execution_results_assignment_already_completed``
 (``action`` passes whether the endpoint is complete in the arguments, a tool is handed no summary).
 
-A tool call whose arguments break the assignment (a path outside the requested paths, a window outside the
-requested interval) returns an ``invalid`` outcome, which is a unit like any other (the old ``ValueError`` ->
+An answer that cannot be made into a command (it does not fit the schema, or its read path is none of the requested
+paths) gets a validity fix: one model call for the same command in a valid form. A tool call whose arguments break
+the assignment (a window outside the requested interval) returns an ``invalid`` outcome, which is a unit like any
+other (the old ``ValueError`` ->
 ``_outcome(code=...)``). A failed read of one window is kept as a failure of the receipt; the receipt is written
 through ``ctx.store`` (an artifact and a Source of provider ``episode.execution_result``).
 
@@ -29,11 +31,14 @@ from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
     canonical, checked, digest, obj)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import ToolKnowledge
 
@@ -211,9 +216,21 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema()
-    decoded = decode_strict_output(response, schema, **TRANSPORT)
-    selected = decoded['selection']
+    asked = strict_output_schema(schema, **TRANSPORT)
+    try:
+        decoded = decode_strict_output(response, schema, **TRANSPORT)
+    except ModelOutputError:
+        return fix_request(MODEL_ROLE, asked, response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    selected = decoded['selection'] if not invalid else None
+    if selected is not None and selected['tool'] == 'execution_results_read':
+        requested = {row['path'] for row in summary['windows']}
+        if selected['arguments']['path'] not in requested:
+            invalid.append(missing(['selection', 'arguments', 'path'], selected['arguments']['path'], requested))
+    if invalid:
+        return fix_request(MODEL_ROLE, asked, response, invalid)
     return ToolCall(selected['tool'], {'arguments': selected['arguments'], 'handoff_ref': summary['handoff_ref'],
                                        'windows': summary['windows'],
                                        'assignment': {key: summary[key] for key in (

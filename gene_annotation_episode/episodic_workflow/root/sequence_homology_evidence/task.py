@@ -6,8 +6,8 @@ Tools. ``execute_selected_tool`` dispatches a tool the commission
 selected to the library's ``ToolRegistry``, called with ``ctx.store`` (a tool name here has lowercase letters, digits
 and underscores, so the selected name travels as an argument). ``pairwise_blast`` is this episode's own defined tool:
 the model fills out one request (the query, the reference sequence record, the program and a bound resource, each
-from a fixed set). ``action`` runs the library's one deterministic check of that request against what the episode
-holds and the bound resources: the request runs as one unit (``pairwise_blast_comparison``: the search, the
+from a fixed set). An answer that cannot be made into a command gets one validity fix (``action``); the request
+runs as one unit (``pairwise_blast_comparison``: the search, the
 fetch of its report and the grading). The graded comparison is counted by the credit as soon as its sheet is saved (the
 reference sequence is a candidate; ``CREDIT_TEXT`` says how the credit counts).
 
@@ -42,7 +42,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_ho
     VERSION as EVIDENCE_AXIS_VERSION)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.sequence_homology_evidence.literature_investigation_prompt import (
     INSTRUCTIONS)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_homology_evidence.boundary_validation import (
+    ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -599,13 +603,52 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission; an answer that does not fit the schema fails."""
+    """Turn the model's answer into one tool call or one commission. An answer that cannot be made into a command (it
+    does not fit the schema, names what this episode does not hold, or asks for what cannot be run) gets one validity
+    fix: the same command asked for again in a valid form."""
     tools = selected_tools(ctx.settings, summary['selection'])
     resources = bound_resources(ctx)
     schema = selection_schema(summary, tools, resources, ctx.settings.get('profile_databases', {}))
-    if not isinstance(response, dict) or set(response) != {'selection'}:
-        raise ValueError('a101_decision_response_must_be_exactly_selection')
-    selection = decode_response(response, schema)['selection']
+    try:
+        answer = decode_response(response, schema)
+        invalid = form_problems(answer, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        chosen, held = answer['selection'], summary['held_sequences']
+        given = chosen.get('arguments', {})
+        at = ['selection', 'arguments'] if chosen['kind'] == 'tool' else ['selection']
+        if chosen.get('tool') == PAIRWISE_TOOL:
+            queries, references = PROGRAM_MOLECULES[given['program']]
+            if held[given['query_ref']] not in queries or held[given['reference_ref']] not in references:
+                invalid.append({'at': [*at, 'program'], 'rule': 'program_does_not_compare_these_molecules',
+                                'choose_from': [name for name, (takes, against) in PROGRAM_MOLECULES.items()
+                                                if held[given['query_ref']] in takes
+                                                and held[given['reference_ref']] in against]})
+        if chosen.get('tool') in (PAIRWISE_TOOL, PROFILE_TOOL) and resources[given['resource_id']] != 'local':
+            invalid.append({'at': [*at, 'resource_id'], 'rule': 'resource_is_not_local',
+                            'choose_from': [name for name, kind in resources.items() if kind == 'local']})
+        if chosen.get('tool') == PROFILE_TOOL and held[given['query_ref']] != 'protein':
+            invalid.append({'at': [*at, 'query_ref'], 'rule': 'profile_scan_takes_a_protein_query',
+                            'choose_from': [ref for ref, molecule in held.items() if molecule == 'protein']})
+        if chosen.get('slot') == 'bvbrc_blast' and held[chosen['query_ref']] != 'protein':
+            invalid.append({'at': [*at, 'query_ref'], 'rule': 'program_does_not_take_the_query_molecule',
+                            'choose_from': [ref for ref in summary['targets'] if held.get(ref) == 'protein']})
+        if chosen.get('slot') in ('bvbrc_msa', 'all_vs_all'):
+            options = [item for item in summary['msa_options'] if item['query_ref'] == chosen['query_ref']]
+            held_search = [item for item in options if item['search_ref'] == chosen['search_ref']]
+            if not held_search:
+                invalid.append(missing([*at, 'search_ref'], chosen['search_ref'], [item['search_ref'] for item in options]))
+            for index, name in enumerate(chosen['candidates']):
+                if held_search and name not in held_search[0]['candidates']:
+                    invalid.append(missing([*at, 'candidates', index], name, held_search[0]['candidates']))
+        if chosen.get('slot') == 'bvbrc_metacats':
+            (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == chosen['alignment_ref']]
+            if alignment['query_ref'] != chosen['query_ref']:
+                invalid.append(missing([*at, 'query_ref'], chosen['query_ref'], [alignment['query_ref']]))
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = answer['selection']
     if selection['kind'] == 'episode_child':
         arguments = {key: value for key, value in selection.items() if key not in ('kind', 'slot')}
         return ChildCall(selection['slot'], arguments)

@@ -18,6 +18,7 @@ recorded inventory by resource id), ``coordinator_workspace``, ``launch_instruct
 ``tool_knowledge_directory``."""
 import inspect
 import json
+from pathlib import PurePosixPath
 
 from episode_runtime import ModelRequest, ToolCall
 
@@ -27,6 +28,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_instruction_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.partner_presence_evidence.terminal_execution import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.practical_execution_records import (
     canonical, digest)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -239,10 +242,50 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one action the answer selects: the tool it names with the operands it gives."""
+    """The one action the answer selects: the tool it names with the operands it gives. An answer that cannot be made
+    into a command gets a validity fix."""
     _operations(ctx.settings, summary['assignment'])
-    tool = response['tool']
-    arguments = json.loads(response['arguments_json'])
+    schema = _output_schema()
+    invalid = form_problems(response, schema)
+    if not invalid:
+        tool = response['tool']
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+        else:
+            if tool == 'exec_command':
+                invalid = [{**row, 'at': ['arguments_json'] + row['at']}
+                           for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
+                if not invalid:
+                    coordinator = arguments.get('target') == 'coordinator'
+                    root = ctx.settings['coordinator_workspace'] if coordinator else _resource_configuration(
+                        ctx.settings, summary['assignment'])['workspace']
+                    path = PurePosixPath(arguments['workdir'])
+                    if coordinator and root is None:
+                        invalid.append({'at': ['arguments_json', 'target'], 'rule': 'target_unavailable',
+                                        'choose_from': ['resource']})
+                    elif not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root):
+                        invalid.append({'at': ['arguments_json', 'workdir'], 'rule': 'workdir_outside_workspace',
+                                        'choose_from': [root]})
+                    commands = [arguments['cmd']] if isinstance(arguments['cmd'], str) else arguments['cmd']
+                    if any('\x00' in value for value in commands) or (
+                            isinstance(arguments['cmd'], str) and not arguments['cmd'].strip()):
+                        invalid.append({'at': ['arguments_json', 'cmd'], 'rule': 'command_text_unusable'})
+                    if any(not key or '=' in key or '\x00' in key or '\x00' in value for key, value in arguments['env'].items()):
+                        invalid.append({'at': ['arguments_json', 'env'], 'rule': 'invalid_environment_entry'})
+            else:
+                lookups = KNOWLEDGE_LOOKUPS if tool == 'knowledge_lookup' else LAUNCH_LOOKUPS
+                envelope = {'type': 'object', 'required': ['name', 'arguments'], 'additionalProperties': False,
+                            'properties': {'name': {'type': 'string'}}}
+                invalid = [{**row, 'at': ['arguments_json'] + row['at']} for row in form_problems(arguments, envelope)]
+                if not invalid and arguments['name'] not in lookups:
+                    invalid = [missing(['arguments_json', 'name'], arguments['name'], lookups)]
+                elif not invalid:
+                    invalid = [{**row, 'at': ['arguments_json', 'arguments'] + row['at']} for row in form_problems(
+                        arguments['arguments'], lookups[arguments['name']]['input_schema'])]
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     if tool == 'exec_command':
         return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})
     return ToolCall(tool, {'name': arguments['name'], 'arguments': arguments['arguments']})

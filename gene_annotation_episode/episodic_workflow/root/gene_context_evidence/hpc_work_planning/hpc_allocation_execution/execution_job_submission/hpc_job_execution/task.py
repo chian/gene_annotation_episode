@@ -15,8 +15,6 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
-from jsonschema import Draft202012Validator, ValidationError
-
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.gene_context_evidence.acquisition import (
@@ -25,6 +23,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_con
     finalize_scientific_command)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
@@ -149,8 +149,15 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the model chose; an answer that does not fit the schema fails with its error."""
-    selection = decode_response(response, ACTION_SCHEMA)['selection']
-    Draft202012Validator(SELECTION_SCHEMA).validate(selection)
+    """The one command the model chose; an answer that cannot be made into a command gets a validity fix."""
+    try:
+        decoded = decode_response(response, ACTION_SCHEMA)
+    except ValueError:
+        decoded = None
+    invalid = form_problems(decoded, ACTION_SCHEMA) if decoded is not None else [
+        {'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid:
+        return fix_request('REASONING', generation_schema(ACTION_SCHEMA), response, invalid)
+    selection = decoded['selection']
     return ToolCall('exec_command', {'command': selection['arguments'], 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

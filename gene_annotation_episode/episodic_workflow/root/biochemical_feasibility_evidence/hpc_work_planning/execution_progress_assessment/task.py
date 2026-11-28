@@ -8,9 +8,9 @@ the wait (``waiting.py``, the ``wait`` action: it waited for pending child handl
 report redelivery are not carried (README 3a, 3b R2, 3e). The task always offers a unit and never ends the
 Episode: ``action`` accepts a progress tool at every decision, so the answer is used as given; the commissioned monitor is offered only while the target exposes direct dependencies.
 
-A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``, a
-progress ref that was not received, a log window that does not exist) returns an ``invalid`` outcome, which is a
-unit with its credit like any other (the old ``ContractError`` -> ``invalid`` outcome). ``action`` copies what a
+A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``) returns
+an ``invalid`` outcome, which is a unit with its credit like any other (the old ``ContractError`` -> ``invalid``
+outcome); an answer naming a progress ref that was not received or a log window that does not exist gets a validity fix. ``action`` copies what a
 tool needs of the assignment and of the received progress into the tool's arguments (a tool is handed no summary).
 
 Settings this episode reads (``ctx.settings``): ``launch_instructions_directory`` and ``knowledge_library_directory``
@@ -24,15 +24,16 @@ which may carry the ``selected_observation_schema`` of the optional ``native_ope
 same service. Not found anywhere in the library, so used by name only: ``native_observation_options`` (old
 ``episode_bindings``: the ``native_operation`` argument turned into observation options), ``resource_information``
 (old ``initial_information``), ``render_monitor_prompt`` (old ``decision_prompt_renderer``)."""
-from jsonschema import Draft202012Validator
-
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import ToolKnowledge
 
@@ -221,11 +222,31 @@ def _tool_call(name, selected, summary):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command (it does not parse or fit the form, or names a progress
+    reference or log window that does not exist) gets a validity fix."""
     description = ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
     schema = selection_schema(summary, catalog(description))
-    decoded = decode_strict_output(response, schema, **TRANSPORT)
-    Draft202012Validator(schema).validate(decoded)
+    try:
+        decoded = decode_strict_output(response, schema, **TRANSPORT)
+    except ModelOutputError:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response,
+                           [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
     selected = decoded['selection']
+    if selected['kind'] == 'tool' and selected['tool'] in ('progress_read', 'progress_log'):
+        arguments = selected['arguments']
+        received = summary['monitor_received_progress_refs']
+        if arguments['progress_ref'] not in received:
+            invalid.append(missing(['selection', 'arguments', 'progress_ref'], arguments['progress_ref'], received))
+        elif selected['tool'] == 'progress_log' and arguments['progress_ref'] in summary['progress_snapshots']:
+            windows = summary['progress_snapshots'][arguments['progress_ref']]['log_windows']
+            if arguments['log_index'] >= len(windows):
+                invalid.append(missing(['selection', 'arguments', 'log_index'], arguments['log_index'],
+                                       range(len(windows))))
+    if invalid:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})
     return _tool_call(selected['tool'], selected['arguments'], summary)

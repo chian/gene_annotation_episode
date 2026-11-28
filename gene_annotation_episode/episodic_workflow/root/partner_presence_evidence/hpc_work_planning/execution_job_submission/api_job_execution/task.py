@@ -24,6 +24,8 @@ from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -147,9 +149,26 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's selection into its step (old ``apply_response`` for a tool or wait)."""
-    selected = response['action']
-    arguments = json.loads(response['arguments_json']) if response['arguments_json'] else {}
+    """Turn the model's selection into its step (old ``apply_response`` for a tool or wait). An answer that cannot
+    be made into a command gets a validity fix."""
+    schema = output_schema(offered_actions(summary, ctx.settings))
+    invalid = form_problems(response, schema)
+    if not invalid:
+        selected = response['action']
+        arguments = {}
+        if response['arguments_json']:
+            try:
+                arguments = json.loads(response['arguments_json'])
+            except json.JSONDecodeError:
+                invalid.append({'at': ['arguments_json'], 'rule': 'answer_does_not_parse'})
+        if selected == 'service_operation':
+            catalog = catalog_of(summary, ctx)
+            if response['operation'] not in catalog:
+                invalid.append(missing(['operation'], response['operation'], catalog))
+        elif selected in LOOKUP_ACTIONS and not response['operation']:
+            invalid.append({'at': ['operation'], 'rule': 'lookup_requires_the_operation_name'})
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     report = {'report_update': response['report_update']}
     if selected == 'service_operation':
         return ToolCall('service_operation', {

@@ -30,8 +30,11 @@ import hashlib
 
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     canonical, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.practical_execution_records import (
@@ -210,9 +213,17 @@ def decide(summary, ctx):
 def action(response, summary, records, ctx):
     """The one operation the answer selects. Every operand of the tool call that is not the model's own choice is taken from the
     summary, because a tool is handed no summary; a window outside the requested interval is an ``invalid``
-    outcome of the unit."""
+    outcome of the unit. An answer that cannot be made into a command gets a validity fix."""
     schema = selection_schema(operation_catalog(summary))
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+    except ModelOutputError:
+        return fix_request('REASONING', generation_schema(schema), response,
+                           [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     tool, assignment = selection['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

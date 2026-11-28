@@ -13,7 +13,10 @@ from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     canonical, obj, identity)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -149,9 +152,22 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission. What ``msg_to_child`` builds is not checked
-    here: a wrong commission fails where the child is built."""
-    decoded = decode_response(response, selection_schema(summary))
+    """Turn the model's answer into one tool call or one child commission. An answer that cannot be made into a command
+    gets a validity fix. What ``msg_to_child`` builds is not checked here: a wrong commission fails where the child is
+    built."""
+    schema = selection_schema(summary)
+    try:
+        decoded = decode_response(response, schema)
+    except ModelOutputError:
+        return fix_request('REASONING', generation_schema(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if not invalid and decoded['selection']['kind'] == 'child':
+        reference = decoded['selection']['arguments']['search_query_ref']
+        if not records.holds(reference):
+            invalid = [missing(['selection', 'arguments', 'search_query_ref'], reference,
+                               [held for held in summary['input_list'] if records.holds(held)])]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

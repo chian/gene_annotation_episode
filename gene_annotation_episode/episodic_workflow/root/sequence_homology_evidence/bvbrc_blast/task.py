@@ -19,10 +19,10 @@ learned of each kind of search, the seconds since the launch and how far past th
 minimum wait of a status request, and each earlier unit. The task never ends the Episode; the yield controller does.
 
 Settings (``ctx.settings``): ``cost`` and ``parameters`` (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator
-
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_features.blast_claim_keeping import (
@@ -30,8 +30,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_fe
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.blast_search import (
     PROGRAM_UNITS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
-    DATABASES, ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, REQUEST_FIELDS, WAIT_RANGE_MAX, fetch_and_grade_search, launch_search,
-    learned_statistics, minimum_wait, monitor_search, record_estimate, timing)
+    DATABASES, ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, MOLECULE_UNITS, REQUEST_FIELDS, ROUTE_KIND, WAIT_RANGE_MAX,
+    fetch_and_grade_search, launch_search, learned_statistics, minimum_wait, monitor_search, record_estimate, search_view,
+    timing)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access', 'estimate_table')
@@ -149,8 +150,34 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit."""
-    Draft202012Validator(output_schema(summary['state'])).validate(response)
+    """The model's JSON to a unit. An answer that cannot be made into a command gets a validity fix."""
+    schema = output_schema(summary['state'])
+    invalid = form_problems(response, schema)
+    if not invalid:
+        chosen = response['action']
+        name, query = chosen['name'], summary['query']
+        if name in ('estimate', 'launch'):
+            program_units = PROGRAM_UNITS[chosen['program']]
+            if program_units[0] != MOLECULE_UNITS[query['molecule']]:
+                invalid.append({'at': ['action', 'program'], 'rule': 'program_does_not_take_the_query_molecule',
+                                'choose_from': sorted(program for program, units in PROGRAM_UNITS.items()
+                                                      if units[0] == MOLECULE_UNITS[query['molecule']])})
+            if DATABASES[chosen['database']] != program_units[1]:
+                invalid.append({'at': ['action', 'database'], 'rule': 'database_does_not_hold_what_the_program_searches',
+                                'choose_from': sorted(database for database, unit in DATABASES.items()
+                                                      if unit == program_units[1])})
+        if name == 'launch':
+            resources = [item['resource_id'] for item in ctx.services['job_access'].read('resources')
+                         if item['kind'] == ROUTE_KIND]
+            if chosen['resource_id'] not in resources:
+                invalid.append(missing(['action', 'resource_id'], chosen['resource_id'], resources))
+        if name in ('monitor', 'extract'):
+            held = search_view(records)
+            held_refs = [] if held is None else [held['handoff']['id']]
+            if chosen['handoff_ref'] not in held_refs:
+                invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held_refs))
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     chosen = response['action']
     name, query, facts = chosen['name'], summary['query'], summary['state_facts']
     if name == 'estimate':

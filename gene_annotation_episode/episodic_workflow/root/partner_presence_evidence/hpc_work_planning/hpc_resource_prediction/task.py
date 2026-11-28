@@ -48,6 +48,7 @@ import time
 
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.communication import (
     plain)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.partner_presence_evidence.execution_guidance import (
@@ -60,6 +61,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_
     validate_commission)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_presence_evidence.hpc_resource_prediction import (
     physical_attempt_key)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 
@@ -599,8 +602,15 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix: one call for the same command in a valid form."""
     schema = selection_schema(bool(ctx.settings['shared_execution_memory']))
-    decoded = decode_strict_output(response, schema, **TRANSPORT)
+    try:
+        decoded = decode_strict_output(response, schema, **TRANSPORT)
+        invalid = form_problems(decoded, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
     selected = decoded['selection']
     # What a tool needs beside the model's arguments (a tool is handed no summary): the ledger it works on, by its
     # id, and the scope of the assignment.

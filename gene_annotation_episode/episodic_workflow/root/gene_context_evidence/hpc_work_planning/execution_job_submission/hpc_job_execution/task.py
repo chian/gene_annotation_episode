@@ -16,10 +16,13 @@ from gene_annotation_episode.episodic_workflow.episode_support.acquisition.gene_
     AcquisitionError)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_context_evidence.terminal_scientific_evidence import (
     finalize_scientific_command, terminal_artifact_paths)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 
@@ -153,7 +156,24 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer becomes one ``exec_command`` unit."""
-    call = decode_response(response, SELECTION_SCHEMA)['selection']['arguments']
+    """The model's answer becomes one ``exec_command`` unit; an answer that cannot be made into a command gets a
+    validity fix."""
+    try:
+        decoded = decode_response(response, SELECTION_SCHEMA)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, SELECTION_SCHEMA)
+        if not invalid:
+            call = decoded['selection']['arguments']
+            if call.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
+                invalid.append(missing(['selection', 'arguments', 'target'], 'coordinator', ['resource']))
+            command = call['cmd'] if isinstance(call['cmd'], list) else [call['cmd']]
+            if any('\x00' in part for part in command):
+                invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'nul_in_command_text'})
+            if any(not name or '=' in name or '\x00' in name or '\x00' in value for name, value in call['env'].items()):
+                invalid.append({'at': ['selection', 'arguments', 'env'], 'rule': 'invalid_environment_entry'})
+    if invalid:
+        return fix_request('REASONING', generation_schema(SELECTION_SCHEMA), response, invalid)
     return ToolCall('exec_command', {**call, 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

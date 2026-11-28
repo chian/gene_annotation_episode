@@ -16,7 +16,10 @@ item is one unit and the yield estimator's item count is the chunks to do. Every
 gives two records, both filled within the one unit. Grading and judging belong to the page's
 update. There is no model call after the extraction."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    extract_types, method_call, method_request)
+    extract_types, method_call, method_request, method_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
+    generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
 
 CHILD_SLOTS = {}
 SERVICES = ()
@@ -33,6 +36,11 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command (it does not fit the naming's schema) gets a validity fix."""
+    schema = method_schema(summary['claim_predicate'])
+    invalid = form_problems(response, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     return method_call(response, summary['claim_predicate'], summary['chunk'], summary['already_stated_fields'],
                        summary['not_yet_stated_fields'], source_ref=summary['source_ref'], offset=summary['offset'],
                        limit=summary['limit'], assertion_ref=summary['proposed_annotation_ref'])

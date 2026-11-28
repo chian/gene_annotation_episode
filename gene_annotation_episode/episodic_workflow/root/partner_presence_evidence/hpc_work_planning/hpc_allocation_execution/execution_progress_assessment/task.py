@@ -8,7 +8,7 @@ the wait and the report redelivery are not carried (README 3a, 3b R2, 3e). The t
 ends the Episode: ``action`` accepts a progress tool at every decision; the commissioned monitor is offered only while the target exposes direct dependencies.
 
 A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``, a
-progress ref that was not received, a log window that does not exist) returns an ``invalid`` outcome, which is a
+log window that does not exist) returns an ``invalid`` outcome, which is a
 unit with its credit like any other. ``action`` copies what a tool needs of the assignment and of the received
 progress into the tool's arguments (a tool is handed no summary).
 
@@ -30,6 +30,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import ToolKnowledge
 
@@ -212,8 +214,22 @@ def _tool_call(name, selected, summary):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command (it does not fit the form, or names a progress ref that was not
+    received) gets a validity fix."""
     schema = selection_schema(summary, describe(summary, ctx))
-    decoded = decode_strict_output(response, schema, **TRANSPORT)
+    try:
+        decoded = decode_strict_output(response, schema, **TRANSPORT)
+    except ValueError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, schema)
+        if not invalid and 'progress_ref' in decoded['selection'].get('arguments', {}):
+            reference = decoded['selection']['arguments']['progress_ref']
+            if reference not in summary['monitor_received_progress_refs']:
+                invalid = [missing(['selection', 'arguments', 'progress_ref'], reference,
+                                   summary['monitor_received_progress_refs'])]
+    if invalid:
+        return fix_request(MODEL_ROLE, strict_output_schema(schema, **TRANSPORT), response, invalid)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

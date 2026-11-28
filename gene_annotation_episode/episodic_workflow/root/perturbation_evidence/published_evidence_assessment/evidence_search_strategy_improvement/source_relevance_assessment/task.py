@@ -42,7 +42,10 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.reader
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     canonical, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -214,16 +217,19 @@ def decide(summary, ctx):
                         generation_schema(selection_schema(summary['input_list'])))
 
 
-def validate_selection(value, schema):
-    validate_schema(value, schema)
-    return value['selection']
-
-
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the one pick of an unprocessed hit. An answer that cannot be read as one fails."""
+    """Turn the model's answer into the one pick of an unprocessed hit. An answer that cannot be made into a command
+    gets a validity fix."""
     schema = selection_schema(summary['input_list'])
-    selection = validate_selection(decode_response(response, schema), schema)
-    return ToolCall(FETCH, {'arguments': selection['arguments'], 'scope': summary['scope']})
+    try:
+        answer = decode_response(response, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(answer, schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    return ToolCall(FETCH, {'arguments': answer['selection']['arguments'], 'scope': summary['scope']})
 
 
 def offered_actions(summary, ctx):

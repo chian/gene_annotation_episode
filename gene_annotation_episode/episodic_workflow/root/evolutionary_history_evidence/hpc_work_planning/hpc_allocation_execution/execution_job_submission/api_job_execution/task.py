@@ -25,10 +25,13 @@ from copy import deepcopy
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -198,7 +201,19 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    schema = _selection_schema(ctx.services['job_access'].read('launch_catalog', summary['assignment']))
-    selection = decode_response(response, schema)
+    """An answer that cannot be made into a command (it does not fit the schema, whose options are the operations the
+    service offers) gets a validity fix: the same command asked for again in a valid form."""
+    catalog = ctx.services['job_access'].read('launch_catalog', summary['assignment'])
+    schema = _selection_schema(catalog)
+    invalid = []
+    try:
+        selection = decode_response(response, schema)
+    except ModelOutputError:
+        selection = response
+        invalid.append({'at': [], 'rule': 'answer_does_not_parse'})
+    else:
+        invalid.extend(form_problems(selection, schema))
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     return ToolCall('launch_operation', {'operation': selection['tool'], 'arguments': selection['arguments'],
                                          'assignment': summary['assignment'], 'input_refs': summary['input_refs']})

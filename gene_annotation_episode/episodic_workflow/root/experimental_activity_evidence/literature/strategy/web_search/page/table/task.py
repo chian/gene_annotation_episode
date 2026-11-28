@@ -15,7 +15,10 @@ the window. The window is the leaf's one input unit (``input_list``): it is name
 the item is one unit and the yield estimator's item count is the table regions to do. Every method the table region reports is
 named and filled within the one unit, one record per method (owner, 2026-11-22: multiple methods per passage allowed)."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
-    extract_types, method_call, method_request)
+    extract_types, method_call, method_request, method_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
+    decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
 
 CHILD_SLOTS = {}
 SERVICES = ()
@@ -37,6 +40,11 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix: the same naming asked again in a valid form."""
+    schema = method_schema(summary['claim_predicate'])
+    invalid = form_problems(decode_response(response, schema), schema)
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     return method_call(response, summary['claim_predicate'], summary['table'], summary['already_stated_fields'],
                        summary['not_yet_stated_fields'], source_ref=summary['source_ref'], offset=summary['offset'],
                        limit=summary['limit'], assertion_ref=summary['proposed_annotation_ref'])

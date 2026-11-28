@@ -31,6 +31,8 @@ import json
 
 from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.scientific_instruction_text import (
@@ -613,9 +615,34 @@ def action(response, summary, records, ctx):
     """Turn the model's selection into its step.
     A tool is called with its arguments and the scope (and, where the old runner supplied it, the permitted records
     and the selected tool names); a commission is called with the model's arguments and, for the three job
-    children, the credit unit of that child from the settings."""
-    selection = response['selection']
-    arguments = json.loads(response['arguments_json'])
+    children, the credit unit of that child from the settings. An answer that cannot be made into a command (it does
+    not fit its schema, or names a record the episode does not hold) gets a validity fix, never a changed choice."""
+    jobs = summary['outstanding_jobs']
+    names = commissionable(offered(ctx), jobs)
+    schema = output_schema(names)
+    invalid = form_problems(response, schema)
+    if not invalid:
+        selection = response['selection']
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        else:
+            invalid = [{**row, 'at': ['arguments_json', *row['at']]}
+                       for row in form_problems(arguments, argument_schema(selection, jobs))]
+            if not invalid:
+                named = {'biochemical_feasibility_evidence': (('assignment', 'evidence_refs'), ('received_record_refs',)),
+                         'launch': (('input_refs',),), 'results': (('handoff_ref',),),
+                         'hpc': (('input_refs',), ('commission_source_ref',))}
+                for path in named.get(selection, ()):
+                    value = arguments
+                    for key in path:
+                        value = value.get(key) if isinstance(value, dict) else None
+                    for reference in ([value] if isinstance(value, str) else value or []):
+                        if not records.holds(reference):
+                            invalid.append({'at': ['arguments_json', *path], 'rule': 'record_not_held'})
+    if invalid:
+        return fix_request(MODEL_ROLE, schema, response, invalid)
     if selection == 'reason' or selection == 'process_revise':
         injected = {'scope': summary['scope']}
         if selection == 'process_revise':

@@ -11,6 +11,8 @@ from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -101,8 +103,12 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer is one selection."""
-    decoded = decode_strict_output(response, action_schema(summary['eligible']), **TRANSPORT)
+    """The model's answer is one selection; an answer that cannot be made into a command gets a validity fix."""
+    schema = action_schema(summary['eligible'])
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
+    invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', strict_output_schema(schema, **TRANSPORT), response, invalid)
     selection = decoded['selection']
     if selection['kind'] == 'tool':
         return ToolCall(selection['tool'], {})

@@ -21,8 +21,12 @@ which turns the names geNomad and VITAP report into taxon ids). A tool whose set
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_homology_evidence.boundary_validation import (
+    ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sequence_homology_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.genomad_classification import (
@@ -147,9 +151,23 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call."""
-    schema = selection_schema(summary, bound_resources(ctx), configured(ctx))
-    selection = decode_response(response, schema)['selection']
+    """Turn the model's answer into one tool call. An answer that cannot be made into a command (it does not fit the
+    schema, or names a resource the tool cannot run on) gets a validity fix."""
+    resources = bound_resources(ctx)
+    schema = selection_schema(summary, resources, configured(ctx))
+    try:
+        answer = decode_response(response, schema)
+        invalid = form_problems(answer, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        resource_id = answer['selection']['arguments']['resource_id']
+        if resources[resource_id] != 'local':
+            invalid = [{'at': ['selection', 'arguments', 'resource_id'], 'rule': 'resource_is_not_local',
+                        'choose_from': [name for name, kind in resources.items() if kind == 'local']}]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = answer['selection']
     return ToolCall(selection['tool'], dict(selection['arguments']))
 
 

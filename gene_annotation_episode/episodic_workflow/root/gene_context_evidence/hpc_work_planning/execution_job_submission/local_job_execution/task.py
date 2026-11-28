@@ -20,6 +20,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_instruction_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.gene_context_evidence.terminal_execution import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
     canonical, digest)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -192,10 +194,39 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one action the answer selects: the tool it names with the operands it gives."""
+    """The one action the answer selects: the tool it names with the operands it gives. An answer that cannot be made
+    into a command gets a validity fix."""
     _operations(ctx.settings, summary['assignment'])
+    schema = _output_schema()
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid.append({'at': ['arguments_json'], 'rule': 'answer_does_not_parse'})
+        else:
+            inner = []
+            if not isinstance(arguments, dict):
+                inner.append({'at': [], 'rule': 'arguments_json_must_be_a_JSON_object'})
+            elif response['tool'] == 'exec_command':
+                inner = form_problems(arguments, EXEC_COMMAND['input_schema'])
+                if arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
+                    inner.append({'at': ['target'], 'rule': 'coordinator_target_unavailable',
+                                  'choose_from': ['resource']})
+            else:
+                lookups = KNOWLEDGE_LOOKUPS if response['tool'] == 'knowledge_lookup' else LAUNCH_LOOKUPS
+                inner = form_problems(arguments, {'type': 'object', 'additionalProperties': False,
+                                                  'required': ['name', 'arguments'],
+                                                  'properties': {'name': {'type': 'string'}}})
+                if not inner and arguments['name'] not in lookups:
+                    inner.append(missing(['name'], arguments['name'], lookups))
+                elif not inner:
+                    inner = form_problems(arguments['arguments'], lookups[arguments['name']]['input_schema'])
+                    inner = [{**row, 'at': ['arguments', *row['at']]} for row in inner]
+            invalid += [{**row, 'at': ['arguments_json', *row['at']]} for row in inner]
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     tool = response['tool']
-    arguments = json.loads(response['arguments_json'])
     if tool == 'exec_command':
         return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})
     return ToolCall(tool, {'name': arguments['name'], 'arguments': arguments['arguments']})

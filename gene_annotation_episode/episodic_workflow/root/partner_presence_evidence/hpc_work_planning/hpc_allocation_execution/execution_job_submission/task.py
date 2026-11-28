@@ -29,12 +29,16 @@ import json
 
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
+
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.partner_presence_evidence.terminal_execution import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -233,10 +237,21 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """The one unit the answer selects: a lookup of a library, or the commission of a permitted
-    request on the launch child that owns the resource's kind."""
+    request on the launch child that owns the resource's kind. An answer that cannot be made into a command gets a
+    validity fix."""
     schema = _schema(summary)
-    decoded = decode_strict_output(response, schema, open_records_as_text=True,
-                                   argument_transport_error=TRANSPORT_ERROR)
+    try:
+        decoded = decode_strict_output(response, schema, open_records_as_text=True,
+                                       argument_transport_error=TRANSPORT_ERROR)
+    except ModelOutputError:
+        return fix_request('REASONING', strict_output_schema(schema, open_records_as_text=True,
+                                                             argument_transport_error=TRANSPORT_ERROR),
+                           response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if invalid:
+        return fix_request('REASONING', strict_output_schema(schema, open_records_as_text=True,
+                                                             argument_transport_error=TRANSPORT_ERROR),
+                           response, invalid)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], {'resource_id': selection['resource_id']})

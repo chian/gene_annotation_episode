@@ -43,6 +43,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.scie
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.construction_records import (
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest, validate_child_selection,
     validate_revision_origin, validate_selection)
@@ -57,6 +59,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.unit_outcom
 from .goal import GOAL
 from .messages.msg_to_child import SELECTABLE
 from .messages.read_from_parent import TOOL_SELECTOR
+
+# The record-reference arguments of each child commission.
+RECORD_ARGUMENTS = {'partner_presence_evidence': ('evidence_refs',), 'launch': ('record_refs',),
+                    'results': ('record_refs', 'initial_result_refs'), 'monitor': (),
+                    'hpc': ('commission_source_ref', 'received_record_refs', 'input_refs')}
 
 # The old child roles by slot (the old ``child_roles``, without the removed literature child): the head itself,
 # launch, results, monitor and HPC.
@@ -327,10 +334,45 @@ def decide(summary, ctx):
                         transport(action_schema(catalog, summary)))
 
 
+def named_references(value):
+    """Every record a model-written value names: a value under a key ``ref`` or ``..._ref``, or in a list under
+    ``..._refs``."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if (key == 'ref' or key.endswith('_ref')) and isinstance(child, str):
+                yield child
+            elif key.endswith('_refs') and isinstance(child, list):
+                yield from (item for item in child if isinstance(item, str))
+            else:
+                yield from named_references(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from named_references(child)
+
+
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command (it does not fit the schema, or it names a record this episode
+    does not hold) gets a validity fix: the same command asked for again in a valid form."""
     catalog = offered_catalog(summary, ctx)
     schema = action_schema(catalog, summary)
-    decoded = decode_strict_output(response, schema, **TRANSPORT)
+    try:
+        decoded = decode_strict_output(response, schema, **TRANSPORT)
+    except ValueError:
+        return fix_request('REASONING', transport(schema), response, [{'at': [], 'rule': 'answer_does_not_parse'}])
+    invalid = form_problems(decoded, schema)
+    if not invalid:
+        selection = decoded['selection']
+        if selection['kind'] == 'child':
+            named = [(['selection', 'arguments', name], reference) for name in RECORD_ARGUMENTS[selection['slot']]
+                     for reference in selection['arguments'].get(name, [])]
+        elif selection['tool'] in ('reason', 'process.revise', *LIBRARY_TOOLS, *KNOWLEDGE_TOOLS):
+            named = []
+        else:
+            named = [(['selection', 'arguments'], reference) for reference in named_references(selection['arguments'])]
+        invalid = [missing(at, reference, list(records.refs())) for at, reference in named
+                   if not records.holds(reference)]
+    if invalid:
+        return fix_request('REASONING', transport(schema), response, invalid)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

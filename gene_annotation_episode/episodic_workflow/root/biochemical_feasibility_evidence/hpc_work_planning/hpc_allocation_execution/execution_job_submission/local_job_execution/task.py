@@ -17,6 +17,7 @@ recorded inventory by resource id), ``coordinator_workspace``, ``launch_instruct
 ``tool_knowledge_directory``."""
 import inspect
 import json
+from pathlib import PurePosixPath
 
 from episode_runtime import ModelRequest, ToolCall
 
@@ -24,6 +25,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.findings.biochemi
     terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.biochemical_feasibility_evidence.terminal_execution import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.practical_execution_records import (
@@ -208,7 +211,31 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the answer selects: exec_command and its operands as given."""
+    """The one command the answer selects: exec_command and its operands as given. An answer that cannot be made
+    into a command gets a validity fix."""
+    schema = _output_schema()
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        invalid = [{**row, 'at': ['arguments_json', *row['at']]}
+                   for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
+    if not invalid:
+        coordinator = arguments.get('target') == 'coordinator'
+        root = ctx.settings['coordinator_workspace'] if coordinator else _resource_configuration(
+            ctx.settings, summary['assignment'])['workspace']
+        if coordinator and root is None:
+            invalid.append({'at': ['arguments_json', 'target'], 'rule': 'coordinator_workspace_unavailable',
+                            'choose_from': ['resource']})
+        else:
+            path = PurePosixPath(arguments['workdir'])
+            if not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root):
+                invalid.append({'at': ['arguments_json', 'workdir'], 'rule': 'workdir_outside_workspace',
+                                'choose_from': [str(root)]})
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     _operations(ctx.settings, summary['assignment'])
-    arguments = json.loads(response['arguments_json'])
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

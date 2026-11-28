@@ -20,9 +20,13 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.experimental_activity_evidence.literature_page_content import (
     assess_page_content, page_candidates)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.boundary_validation import (
+    ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
     canonical, obj)
@@ -182,8 +186,15 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one child commission. An answer that cannot be turned into one fails; what the child
-    commission names is not checked here: a wrong commission fails where the child is built."""
-    value = decode_response(response, selection_schema(summary))
+    """Turn the model's answer into one child commission. An answer that cannot be made into a command gets a validity
+    fix; what the child commission names is not checked here: a wrong commission fails where the child is built."""
+    schema = selection_schema(summary)
+    try:
+        value = decode_response(response, schema)
+        invalid = form_problems(value, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = value['selection']
     return ChildCall(selection['slot'], selection['arguments'])

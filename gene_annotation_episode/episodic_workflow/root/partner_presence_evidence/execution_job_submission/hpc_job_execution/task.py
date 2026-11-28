@@ -34,12 +34,15 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.partner_presence_evidence.terminal_execution import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
-    obj, validate_schema)
+    obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -207,11 +210,36 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one ``exec_command`` call. The command travels with the assignment and the
-    working context it starts from, because a tool is handed no summary."""
+    """Turn the model's answer into one ``exec_command`` call. An answer that cannot be made into a command (it
+    does not parse or fit the schema, or names a target or workdir the resource cannot take) gets a validity fix.
+    The command travels with the assignment and the working context it starts from, because a tool is handed no
+    summary."""
     schema = selection_schema()
-    value = decode_response(response, schema)
-    validate_schema(value, schema)
-    command = value['selection']['arguments']
+    try:
+        value = decode_response(response, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(value, schema)
+    if not invalid:
+        command = value['selection']['arguments']
+        target = command.get('target', 'resource')
+        coordinator = ctx.settings['coordinator_workspace']
+        root = coordinator if target == 'coordinator' else ctx.settings['resource']['workspace']
+        if root is None:
+            invalid.append({'at': ['selection', 'arguments', 'target'], 'rule': 'target_unavailable',
+                            'choose_from': ['resource']})
+        else:
+            path = PurePosixPath(command['workdir'])
+            if not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root):
+                invalid.append({'at': ['selection', 'arguments', 'workdir'], 'rule': 'workdir_outside_workspace',
+                                'choose_from': [root]})
+        words = [command['cmd']] if isinstance(command['cmd'], str) else command['cmd']
+        if any('\x00' in word or not word.strip() for word in words):
+            invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'command_text_invalid'})
+        if any(not name or '=' in name or '\x00' in name or '\x00' in text for name, text in command['env'].items()):
+            invalid.append({'at': ['selection', 'arguments', 'env'], 'rule': 'environment_not_valid'})
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

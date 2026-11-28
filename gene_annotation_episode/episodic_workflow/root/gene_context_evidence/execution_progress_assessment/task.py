@@ -46,6 +46,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_records 
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
+
 from . import goal as goal_file
 
 CHILD_SLOTS = {'monitor': goal_file.BINDING_PATH}
@@ -264,7 +267,15 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    decoded = decode_response(response, selection_schema(summary))
+    """An answer that cannot be made into a command gets a validity fix."""
+    schema = selection_schema(summary)
+    try:
+        decoded = decode_response(response, schema)
+        invalid = form_problems(decoded, schema)
+    except ValueError:
+        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid:
+        return fix_request(MODEL_ROLE, generation_schema(schema), decoded, invalid)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

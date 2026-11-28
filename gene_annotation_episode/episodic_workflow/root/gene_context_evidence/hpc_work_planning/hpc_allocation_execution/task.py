@@ -67,6 +67,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.hpc_queu
     canonical, digest, features as queue_features)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     obj, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -1115,9 +1117,28 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one tool or child the model chose."""
+    """The one tool or child the model chose. An answer that cannot be made into a command gets a validity fix."""
     schema = action_schema(ctx.settings)
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+    except ValueError:
+        decoded = None
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(decoded, schema)
+    if not invalid:
+        selection = decoded['selection']
+        arguments = selection['arguments']
+        if selection['kind'] == 'tool' and selection['tool'] == 'hpc_handoff' and not records.holds(
+                arguments['handoff_ref']):
+            invalid.append({'at': ['selection', 'arguments', 'handoff_ref'], 'rule': 'handoff_not_received'})
+        if selection['kind'] == 'child' and selection['slot'] in ('launch', 'results') and (
+                arguments['plan_ref'] not in summary['hpc']['plans']):
+            invalid.append(missing(['selection', 'arguments', 'plan_ref'], arguments['plan_ref'],
+                                   summary['hpc']['plans']))
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     arguments = selection['arguments']
     if selection['kind'] == 'tool':
         return ToolCall(selection['tool'], {'operation': arguments, 'owner_episode_id': summary['owner_episode_id'],

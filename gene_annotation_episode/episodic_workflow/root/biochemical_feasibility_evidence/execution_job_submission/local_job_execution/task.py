@@ -19,6 +19,7 @@ credit is the commission's target, or when further actions stop earning."""
 from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.resource_local import execute_on_local_resource
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access',)
@@ -92,7 +93,12 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """The unit of the chosen action. The launch runs the assignment's own job: its command and environment are
-    taken from the assignment here, never from the answer."""
+    taken from the assignment here, never from the answer. An answer that cannot be made into a command gets a
+    validity fix."""
+    schema = output_schema(summary['assignment'])
+    invalid = form_problems(response, schema)
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     chosen = response['action']
     if chosen['name'] == 'hold_launch':
         return ToolCall('hold_launch', {'reason': chosen['reason']})

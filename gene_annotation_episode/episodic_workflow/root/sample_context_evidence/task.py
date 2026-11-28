@@ -64,8 +64,12 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.storag
     COMPONENTS as GRADING_COMPONENTS, LiteratureA108GradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_aggregation import (
     COMPONENTS as AGGREGATION_COMPONENTS)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.boundary_validation import (
+    ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sample_context_evidence.source_locations import (
     locate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sequence_operations.sample_context_evidence.source_sequences import (
@@ -618,9 +622,27 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, as given."""
+    """Turn the model's answer into one tool call or one child commission, as given. An answer that cannot be made into
+    a command (it does not fit its schema, or names a record this episode does not hold) gets a validity fix."""
     names = offered(summary, ctx.settings)
-    value = decode_response(response, selection_schema(summary, names))
+    schema = selection_schema(summary, names)
+    try:
+        value = decode_response(response, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(value, schema)
+        if not invalid:
+            arguments = value['selection']['arguments']
+            at, refs = {'sample_context_evidence': (['selection', 'arguments', 'evidence_refs'],
+                                                    arguments.get('evidence_refs', [])),
+                        'published_evidence_assessment': (['selection', 'arguments', 'assignment', 'question_context_refs'],
+                                                          arguments.get('assignment', {}).get('question_context_refs', []))
+                        }.get(value['selection']['tool'], ([], []))
+            invalid = [missing(at + [str(index)], ref, summary['held_record_refs'])
+                       for index, ref in enumerate(refs) if not records.holds(ref)]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     name, arguments = value['selection']['tool'], value['selection']['arguments']
     if name in CHILD_SLOTS:
         return ChildCall(name, arguments)

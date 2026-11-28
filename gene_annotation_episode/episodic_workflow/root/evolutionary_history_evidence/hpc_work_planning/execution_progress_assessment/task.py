@@ -5,7 +5,7 @@ Carried from the old ``task.py`` (``ProgressMonitoringTask``), ``task_decision.p
 ``progress_operations.py`` (``ProgressOperations.catalog`` and ``execute``), ``decision_state.py`` and
 ``decision_inputs.py``; the old decision-exchange loop, the ``report_update`` the model wrote with each decision,
 the wait and the report redelivery are not carried (README 3a, 3b R2, 3e). The task always offers a unit and never
-ends the Episode: ``action`` accepts a progress tool at every decision, so a selection that names none fails; the commissioned monitor is offered only while the target exposes direct dependencies.
+ends the Episode: ``action`` accepts a progress tool at every decision; the commissioned monitor is offered only while the target exposes direct dependencies.
 
 A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``, a
 progress ref that was not received, a log window that does not exist) returns an ``invalid`` outcome, which is a
@@ -24,7 +24,10 @@ from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -191,7 +194,25 @@ def _tool_call(name, selected, summary):
 
 
 def action(response, summary, records, ctx):
-    decoded = decode_response(response, selection_schema(summary))
+    """An answer that cannot be made into a command gets a validity fix; a valid answer is carried out as given."""
+    schema = selection_schema(summary)
+    try:
+        decoded = decode_response(response, schema)
+        invalid = form_problems(decoded, schema)
+    except ModelOutputError:
+        decoded, invalid = response, [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid and decoded['selection']['kind'] == 'tool' and decoded['selection']['tool'] != 'progress_observe':
+        tool, arguments = decoded['selection']['tool'], decoded['selection']['arguments']
+        if arguments['progress_ref'] not in summary['monitor_received_progress_refs']:
+            invalid.append(missing(['selection', 'arguments', 'progress_ref'], arguments['progress_ref'],
+                                   summary['monitor_received_progress_refs']))
+        elif tool == 'progress_log':
+            windows = len(summary['progress_snapshots'][arguments['progress_ref']]['log_windows'])
+            if arguments['log_index'] >= windows:
+                invalid.append({'at': ['selection', 'arguments', 'log_index'], 'rule': 'log_window_does_not_exist',
+                                'choose_from': list(range(windows))})
+    if invalid:
+        return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

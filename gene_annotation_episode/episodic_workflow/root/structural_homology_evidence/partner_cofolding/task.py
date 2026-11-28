@@ -14,6 +14,8 @@ controller does. Settings (``ctx.settings``): ``cost`` and ``parameters`` (``yie
 (account, queue, select, walltime, filesystems), ``chai_python_executable`` and ``chai_environment`` (the environment exports of the job)."""
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.partner_cofolding import (
     APPLICATION, LIGAND_COUNT)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
@@ -101,7 +103,21 @@ def offered_actions(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit."""
+    """The model's JSON to a unit; an answer that cannot be made into a command gets a validity fix."""
+    schema = _schema(summary)
+    invalid = form_problems(response, schema)
+    if not invalid:
+        chosen, job = response['action'], summary['job']
+        if chosen['name'] in ('monitor', 'extract') and (job is None or chosen['handoff_ref'] != job['handoff_ref']):
+            invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'],
+                                   [] if job is None else [job['handoff_ref']]))
+        if chosen['name'] == 'launch':
+            held = {item['resource_id']: item['kind'] for item in ctx.services['job_access'].read('resources')}
+            if held.get(chosen['resource_id']) != APPLICATION.route_kind:
+                invalid.append(missing(['action', 'resource_id'], chosen['resource_id'],
+                                       [key for key, kind in held.items() if kind == APPLICATION.route_kind]))
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     chosen = response['action']
     name, facts = chosen['name'], summary['state_facts']
     commission = {'query_ref': summary['query']['subject_ref']}

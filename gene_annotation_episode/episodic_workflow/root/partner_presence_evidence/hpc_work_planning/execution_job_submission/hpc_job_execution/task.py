@@ -34,6 +34,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.partner_presence_evidence.terminal_execution import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -206,9 +208,35 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one ``exec_command`` call. The command travels with the assignment and the
-    working context it starts from, because a tool is handed no summary."""
-    value = decode_response(response, selection_schema())
-    command = value['selection']['arguments']
+    """Turn the model's answer into one ``exec_command`` call. An answer that cannot be made into a command (it
+    does not fit the schema, or the command cannot run as written) gets a validity fix. The command travels with
+    the assignment and the working context it starts from, because a tool is handed no summary."""
+    schema = selection_schema()
+    try:
+        value = decode_response(response, schema)
+    except ValueError:
+        value = response
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    else:
+        invalid = form_problems(value, schema)
+    if not invalid:
+        command = value['selection']['arguments']
+        target = command.get('target', 'resource')
+        if target == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
+            invalid.append({'at': ['selection', 'arguments', 'target'], 'rule': 'target_unavailable',
+                            'choose_from': ['resource']})
+        cmd = command['cmd']
+        if not (cmd.strip() and '\x00' not in cmd if isinstance(cmd, str) else all('\x00' not in part for part in cmd)):
+            invalid.append({'at': ['selection', 'arguments', 'cmd'], 'rule': 'command_text_invalid'})
+        root = (ctx.settings['coordinator_workspace'] if target == 'coordinator'
+                else ctx.settings['resource']['workspace'])
+        path = PurePosixPath(command['workdir'])
+        if root is not None and (not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root)):
+            invalid.append({'at': ['selection', 'arguments', 'workdir'], 'rule': 'workdir_outside_workspace',
+                            'choose_from': [root]})
+        if any(not key or '=' in key or '\x00' in key or '\x00' in text for key, text in command['env'].items()):
+            invalid.append({'at': ['selection', 'arguments', 'env'], 'rule': 'environment_invalid'})
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

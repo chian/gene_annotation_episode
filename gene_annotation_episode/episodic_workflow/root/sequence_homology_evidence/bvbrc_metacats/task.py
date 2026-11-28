@@ -15,8 +15,10 @@ from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
-    ESTIMATE_RANGE, FAILURE_CODES, WAIT_RANGE_MAX, common_instructions, launch_job, learned, minimum_wait, monitor_job,
+    ESTIMATE_RANGE, FAILURE_CODES, ROUTE_KIND, WAIT_RANGE_MAX, common_instructions, launch_job, learned, minimum_wait, monitor_job,
     output_schema, record_estimate, timing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_metacats_search import (
     APPLICATION)
@@ -79,7 +81,22 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit."""
+    """The model's JSON to a unit. An answer that cannot be made into a command gets a validity fix."""
+    schema = output_schema(APPLICATION, summary['state'])
+    invalid = form_problems(response, schema)
+    if not invalid:
+        chosen = response['action']
+        if chosen['name'] in ('monitor', 'extract'):
+            held = [] if summary['job'] is None else [summary['job']['handoff']['id']]
+            if chosen['handoff_ref'] not in held:
+                invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
+        if chosen['name'] == 'launch':
+            services = [item['resource_id'] for item in ctx.services['job_access'].read('resources')
+                        if item['kind'] == ROUTE_KIND]
+            if chosen['resource_id'] not in services:
+                invalid.append(missing(['action', 'resource_id'], chosen['resource_id'], services))
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     chosen = response['action']
     name, facts = chosen['name'], summary['state_facts']
     commission = {'query_ref': summary['commission']['query_ref'], 'alignment_ref': summary['commission']['alignment_ref']}

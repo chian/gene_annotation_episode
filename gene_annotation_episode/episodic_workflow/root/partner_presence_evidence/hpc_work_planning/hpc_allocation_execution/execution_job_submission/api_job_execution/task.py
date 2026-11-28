@@ -17,8 +17,11 @@ from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -106,7 +109,7 @@ def _named_refs(value):
             if name == 'ref' or name.endswith('_ref'):
                 found.append(child)
             elif name.endswith('_refs'):
-                found.extend(child)
+                found.extend(child) if isinstance(child, list) else found.append(child)
             else:
                 found.extend(_named_refs(child))
     elif isinstance(value, list):
@@ -232,9 +235,22 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command (it does not fit the schema or names a record that is not held)
+    gets a validity fix: one call asking for the same command in a valid form."""
     schema = _schema(_offered(summary, ctx.settings))
-    decoded = decode_strict_output(response, schema, open_records_as_text=True,
-                                   argument_transport_error=TRANSPORT_ERROR)
+    try:
+        decoded = decode_strict_output(response, schema, open_records_as_text=True,
+                                       argument_transport_error=TRANSPORT_ERROR)
+        invalid = form_problems(decoded, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        invalid = [missing(['selection', 'arguments'], ref, records.refs())
+                   for ref in _named_refs(decoded['selection']['arguments']) if not records.holds(ref)]
+    if invalid:
+        return fix_request('REASONING', strict_output_schema(schema, open_records_as_text=True,
+                                                             argument_transport_error=TRANSPORT_ERROR),
+                           response, invalid)
     selection = decoded['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original assignment and the passed records ride in its arguments.

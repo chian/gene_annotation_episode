@@ -22,8 +22,11 @@ from jsonschema import ValidationError
 from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     RECORD_SCHEMAS, REF, REFS, identity, obj, source_location_inputs, validate_schema)
@@ -183,16 +186,23 @@ def offered_actions(summary, ctx):
     return [*(entry['name'] for entry in catalog()), *offered_slots()]
 
 
-def validate_selection(value, schema):
-    validate_schema(value, schema)
-    return value['selection']
-
-
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission. What cannot be turned into a step fails with
-    its own error."""
+    """Turn the model's answer into one tool call or one commission. An answer that cannot be made into a command
+    (it does not parse or fit the schema, or names a context record this episode does not hold) gets a validity fix."""
     schema = selection_schema()
-    selection = validate_selection(decode_response(response, schema), schema)
+    try:
+        decoded = decode_response(response, schema)
+        invalid = form_problems(decoded, schema)
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid and decoded['selection']['kind'] == 'child':
+        held = records.refs()
+        invalid = [missing(['selection', 'arguments', 'question_context_refs', str(index)], reference, held)
+                   for index, reference in enumerate(decoded['selection']['arguments']['question_context_refs'])
+                   if not records.holds(reference)]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
+    selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

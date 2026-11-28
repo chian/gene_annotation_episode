@@ -25,14 +25,16 @@ minimum wait of a status request, and each earlier unit. The task never ends the
 Settings (``ctx.settings``): ``cost`` and ``parameters`` (``yield_estimator.py``)."""
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_features.blast_claim_keeping import (
     hits_by_bit_score, keep_blast_claims)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.blast_search import (
     PROGRAM_UNITS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
-    ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, NUCLEOTIDE_DATABASES, PRECOMPUTED_DATABASES, REQUEST_FIELDS,
-    WAIT_RANGE_MAX, fetch_and_grade_search,
-    launch_search, learned_statistics, minimum_wait, monitor_search, record_estimate, timing)
+    ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, MOLECULE_UNITS, NUCLEOTIDE_DATABASES, PRECOMPUTED_DATABASES,
+    REQUEST_FIELDS, ROUTE_KIND, WAIT_RANGE_MAX, fetch_and_grade_search,
+    launch_search, learned_statistics, minimum_wait, monitor_search, record_estimate, search_view, timing)
 
 CHILD_SLOTS = {}
 # What a fix may change after a failure: the resource only. The program and the database are the commission's.
@@ -161,7 +163,32 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit, as given."""
+    """The model's JSON to a unit, as given. An answer that cannot be made into a command gets a validity fix."""
+    schema = output_schema(summary['state'])
+    invalid = form_problems(response, schema)
+    if not invalid:
+        chosen, searched = response['action'], summary['searched']
+        if chosen['name'] in ('estimate', 'launch'):
+            units = PROGRAM_UNITS[chosen['program']]
+            if units[0] != MOLECULE_UNITS[searched['molecule']]:
+                invalid.append({'at': ['action', 'program'], 'rule': 'program_does_not_take_the_query_molecule',
+                                'choose_from': [name for name, (unit, *_) in PROGRAM_UNITS.items()
+                                                if unit == MOLECULE_UNITS[searched['molecule']]]})
+            if DATABASES[chosen['database']]['unit'] != units[1]:
+                invalid.append({'at': ['action', 'database'], 'rule': 'database_does_not_hold_what_the_program_searches',
+                                'choose_from': [name for name, entry in DATABASES.items() if entry['unit'] == units[1]]})
+        if chosen['name'] == 'launch':
+            bound = [item['resource_id'] for item in ctx.services['job_access'].read('resources')
+                     if item['kind'] == ROUTE_KIND]
+            if chosen['resource_id'] not in bound:
+                invalid.append(missing(['action', 'resource_id'], chosen['resource_id'], bound))
+        if chosen['name'] in ('monitor', 'extract'):
+            held = search_view(records)
+            held = [] if held is None else [held['handoff']['id']]
+            if chosen['handoff_ref'] not in held:
+                invalid.append(missing(['action', 'handoff_ref'], chosen['handoff_ref'], held))
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     chosen = response['action']
     name, searched, facts = chosen['name'], summary['searched'], summary['state_facts']
     if name == 'estimate':

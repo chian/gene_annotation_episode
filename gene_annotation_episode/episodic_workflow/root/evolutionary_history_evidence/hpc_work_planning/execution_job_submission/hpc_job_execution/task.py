@@ -15,7 +15,7 @@ import inspect
 import json
 from copy import deepcopy
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from episode_runtime import ModelRequest, ToolCall
 
@@ -23,6 +23,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.acquisition.evolu
     AcquisitionError)
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutionary_history_evidence.terminal_scientific_evidence import (
     finalize_scientific_command, terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
@@ -207,8 +209,32 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the answer selects: exec_command with the operands as given."""
-    _operations(ctx.settings, summary['assignment'])
-    arguments = json.loads(response['arguments_json'])
+    """The one command the answer selects: exec_command with the operands as given. An answer that cannot be made
+    into a command gets a validity fix."""
+    operations = _operations(ctx.settings, summary['assignment'])
+    schema = _output_schema()
+    invalid = form_problems(response, schema)
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if not invalid:
+        invalid = [{'at': ['arguments_json', *row['at']], 'rule': row['rule']}
+                   for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
+    if not invalid:
+        target = arguments.get('target', 'resource')
+        root = operations.configuration['workspace'] if target == 'resource' else operations.coordinator_workspace
+        if root is None:
+            invalid.append({'at': ['arguments_json', 'target'], 'rule': 'target_unavailable',
+                            'choose_from': ['resource']})
+        else:
+            path = PurePosixPath(arguments['workdir'])
+            if not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root):
+                invalid.append({'at': ['arguments_json', 'workdir'], 'rule': 'workdir_outside_workspace'})
+        if any('=' in key or '\x00' in key or '\x00' in value for key, value in arguments['env'].items()):
+            invalid.append({'at': ['arguments_json', 'env'], 'rule': 'invalid_environment'})
+    if invalid:
+        return fix_request('REASONING', schema, response, invalid)
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

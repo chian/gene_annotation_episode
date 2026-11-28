@@ -36,6 +36,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     obj)
@@ -206,9 +208,21 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one ``exec_command`` call. The command travels with the assignment and the
-    working context it starts from, because a tool is handed no summary."""
-    value = decode_response(response, selection_schema())
+    """Turn the model's answer into one ``exec_command`` call. An answer that cannot be made into a command (it does
+    not fit the schema, or its command text or environment cannot be run) gets a validity fix. The command travels
+    with the assignment and the working context it starts from, because a tool is handed no summary."""
+    schema = selection_schema()
+    value = decode_response(response, schema)
+    invalid = form_problems(value, schema)
+    if not invalid:
+        command = value['selection']['arguments']
+        text = [command['cmd']] if isinstance(command['cmd'], str) else command['cmd']
+        invalid = ([{'at': ['selection', 'arguments', 'cmd'], 'rule': 'contains_nul_byte'}]
+                   if any('\x00' in part for part in text) else [])
+        invalid += [{'at': ['selection', 'arguments', 'env', name], 'rule': 'not_an_environment_entry'}
+                    for name, setting in command['env'].items() if not name or '=' in name or '\x00' in name + setting]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     command = value['selection']['arguments']
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

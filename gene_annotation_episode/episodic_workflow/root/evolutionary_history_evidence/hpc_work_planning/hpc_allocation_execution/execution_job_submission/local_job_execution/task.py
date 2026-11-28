@@ -22,6 +22,8 @@ from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import (
     TerminalExecution)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutionary_history_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
@@ -205,7 +207,28 @@ def decide(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the answer selects: exec_command and the operands as given."""
+    """The one command the answer selects: exec_command and the operands as given. An answer that cannot be made into
+    a command gets a validity fix."""
     _operations(ctx.settings, summary['assignment'])
-    arguments = json.loads(response['arguments_json'])
+    invalid = form_problems(response, _output_schema())
+    if not invalid:
+        try:
+            arguments = json.loads(response['arguments_json'])
+        except json.JSONDecodeError:
+            invalid = [{'at': ['arguments_json'], 'rule': 'answer_does_not_parse'}]
+        else:
+            invalid = [{**row, 'at': ['arguments_json', *row['at']]}
+                       for row in form_problems(arguments, EXEC_COMMAND['input_schema'])]
+            if not invalid:
+                command = arguments['cmd'] if isinstance(arguments['cmd'], list) else [arguments['cmd']]
+                if any('\x00' in part for part in command):
+                    invalid.append({'at': ['arguments_json', 'cmd'], 'rule': 'contains_nul_character'})
+                if any(not key or '=' in key or '\x00' in key or '\x00' in value
+                       for key, value in arguments['env'].items()):
+                    invalid.append({'at': ['arguments_json', 'env'], 'rule': 'invalid_environment_entry'})
+                if arguments.get('target') == 'coordinator' and ctx.settings['coordinator_workspace'] is None:
+                    invalid.append({'at': ['arguments_json', 'target'], 'rule': 'coordinator_not_available',
+                                    'choose_from': ['resource']})
+    if invalid:
+        return fix_request('REASONING', _output_schema(), response, invalid)
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

@@ -29,6 +29,7 @@ import json
 
 from episode_runtime import ModelRequest, ToolCall
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
@@ -37,6 +38,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
     INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
     CAPABILITY_SCHEMA, RESOURCE_ROLES, _validate, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -281,8 +284,24 @@ def _named_refs(value):
 
 
 def action(response, summary, records, ctx):
+    """An answer that cannot be made into a command gets a validity fix: the same command, in a valid form."""
     schema = _schema(_catalog(summary, ctx))
-    selection = decode_response(response, schema)['selection']
+    try:
+        decoded = decode_response(response, schema)
+        invalid = None
+    except ModelOutputError:
+        invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
+    if invalid is None:
+        invalid = form_problems(decoded, schema)
+    if not invalid:
+        selection = decoded['selection']
+        invalid = [missing(['selection'], ref, records.refs()) for ref in _named_refs(selection)
+                   if not (isinstance(ref, str) and records.holds(ref))]
+        if selection['kind'] == 'reason':
+            invalid += [{**row, 'at': ['selection', 'commit', *row['at']]}
+                        for row in form_problems(selection['commit'], records.reasoning_schema())]
+    if invalid:
+        return fix_request('REASONING', generation_schema(schema), response, invalid)
     kind = selection['kind']
     if kind == 'reason':
         return ToolCall('reason', {'commit': selection['commit'], 'scope': summary['scope']})
