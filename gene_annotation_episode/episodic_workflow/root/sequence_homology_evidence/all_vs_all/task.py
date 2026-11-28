@@ -1,7 +1,6 @@
 """The task: one all-vs-all of the assigned target with the sequences of chosen candidates of a graded BV-BRC search, done in
 one loop of three one-shot tools. The model is the router: it answers with one defined action as JSON (``output_schema``); each
-tool has ONE deterministic check over the filled JSON and what the episode holds (``all_vs_all_run.check_*``); a check with
-problems makes ``action`` raise ``Rejected`` (no unit). A passed check runs as one unit by one library function:
+tool runs as one unit by one library function:
 
 * ``prepare_database`` (``resource_id``): fetch the set's sequences once (the target and the chosen candidates' hits), build the
   BLAST database on the local resource and keep both as labelled data products.
@@ -12,21 +11,17 @@ problems makes ``action`` raise ``Rejected`` (no unit). A passed check runs as o
   matrix is held); the clusters are kept as a working result and the model is shown controlled facts of them. Nothing is graded.
 * ``commit_clustering`` (``clusters_ref``): REQUIRES a held clustering (``all_vs_all_run.committable``): it is graded into the cluster sheet, the graded
   source of the head's credit. Tries neither add to nor dilute that credit.
-* ``hold`` (a reason): nothing is run; always a valid answer, so a model with no valid tool is never stuck in rejections.
+* ``hold`` (a reason): nothing is run; always a valid answer.
 
 The decision shows the commission, the planned set, the held products, the facts of each held matrix's score ratios
 (``matrix_facts``), the tries made (their controlled facts), the committed
 clustering (each candidate's share of its sequences in the target's cluster), the credit units and each earlier unit. The task never ends the Episode; the yield
 controller does. Settings (``ctx.settings``): ``blast_executable_directory``, ``mcl_executable_directory``, ``python_executable``,
 ``cost`` and ``parameters`` (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
     all_vs_all_run as run)
 
@@ -40,7 +35,7 @@ INSTRUCTIONS = (
     '(target, r1, r2 ...). Credit counts what you establish, once each: the prepared database, the matrix of bit scores of '
     'every ordered pair, and the committed clustering (tries earn nothing).\n'
     '\n'
-    'You do not write a command. You answer with one action as JSON; code checks it before anything runs and runs the job.\n'
+    'You do not write a command. You answer with one action as JSON; code runs the job.\n'
     '- prepare_database, with resource_id (a bound local resource, local_resources): fetches the set\'s sequences, builds the BLAST '
     'database and keeps both.\n'
     '- all_vs_all_blast, with resource_id and database_ref (a held blast_protein_database product, products): runs blastp of every '
@@ -62,8 +57,7 @@ INSTRUCTIONS = (
     'nothing more: commit the one that '
     'best shows where the target falls among the candidates.\n'
     '- hold, with a reason: do nothing now.\n'
-    'If a check finds something wrong you are told each problem as a code with its field (`problems` in each entry of feedback) and nothing has run. '
-    'A call that passed its check works; a failure after it is the environment\'s and is reported as failed. '
+    'A failure of a run is the environment\'s and is reported as failed. '
     'The yield table shows what each unit earned. You cannot end the episode; the yield controller does.')
 
 
@@ -73,7 +67,7 @@ def local_resources(ctx):
 
 
 def output_schema(summary, resources):
-    """The answer: one defined action with its controlled fields; only the tools that can pass their check now are offered."""
+    """The answer: one defined action with its controlled fields; only the tools whose inputs are held are offered."""
     def one(name, **fields):
         return {'type': 'object', 'additionalProperties': False, 'required': ['name', *fields],
                 'properties': {'name': {'type': 'string', 'enum': [name]}, **fields}}
@@ -93,7 +87,7 @@ def output_schema(summary, resources):
     return {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'anyOf': options}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     resources = local_resources(ctx)
     context = {'commission': summary['commission'], 'planned_set': summary['planned'],
                'credit': {**summary['units'], 'target': summary['target'],
@@ -102,7 +96,7 @@ def decide(summary, feedback, ctx):
                'products': summary['products'], 'matrix_facts': summary['matrix_facts'], 'tries': summary['tries'],
                'clusterings': summary['clusterings'],
                'failed': summary['failed'],
-               'unit_rows': summary['unit_rows'], 'yield_table': summary['yield_table'], 'feedback': feedback}
+               'unit_rows': summary['unit_rows'], 'yield_table': summary['yield_table']}
     return ModelRequest('REASONING', INSTRUCTIONS, {key: value for key, value in context.items() if value is not None},
                         output_schema(summary, resources))
 
@@ -114,32 +108,11 @@ def offered_actions(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit; the tool's one check runs here, before anything runs."""
-    resources = local_resources(ctx)
-    try:
-        Draft202012Validator(output_schema(summary, resources)).validate(response)
-    except ValidationError as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
-    chosen, commission, per_candidate = response['action'], summary['commission'], summary['commission']['per_candidate']
+    """The model's JSON to a unit."""
+    chosen, commission = response['action'], summary['commission']
     name = chosen['name']
     if name == 'hold':
         return ToolCall('hold', {'reason': chosen['reason']})
-    settings = ctx.settings
-    if name == 'prepare_database':
-        problems = run.check_prepare(chosen, commission=commission, per_candidate=per_candidate, reader=records,
-                                     resources=resources, blast_directory=settings['blast_executable_directory'],
-                                     python=settings['python_executable'])
-    elif name == 'all_vs_all_blast':
-        problems = run.check_blast(chosen, reader=records, resources=resources,
-                                   blast_directory=settings['blast_executable_directory'],
-                                   python=settings['python_executable'])
-    elif name == 'cluster':
-        problems = run.check_cluster(chosen, reader=records, ids=summary['set_ids'], resources=resources,
-                                     mcl_directory=settings['mcl_executable_directory'])
-    else:
-        problems = run.check_commit(chosen, reader=records)
-    if problems:
-        raise Rejected({'status': 'invalid', 'category': name + '_check', 'problems': problems})
     arguments = {'call': {key: value for key, value in chosen.items() if key != 'name'}, 'commission': commission}
     if name == 'commit_clustering':
         arguments.update(scope=summary['scope'], organism=summary['organism'])

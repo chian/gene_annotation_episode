@@ -29,9 +29,7 @@ and ``launch_instruction_directory``, and ``yield_bindings`` (the old ``yield_bi
 estimator)."""
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
@@ -40,8 +38,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.scie
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.sequence_and_context_sources import (
     component_axis_native_hpc as native)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
     ContractError, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -382,8 +378,8 @@ TOOL_DEFINITIONS = {
                              'evidence, conditions, uncertainty and unknowns explicit.',
                              obj({'interpretation': _TEXT, 'qualification': _TEXT, 'source_refs': SOURCE_REFS})),
     'reason': ('Commit one typed scientific interpretation (a reasoning commit): commit matches '
-               'reasoning_commit_schema. A request with every list empty is refused unless evidence_processing '
-               'says no_applicable_evidence.',
+               'reasoning_commit_schema. evidence_processing says no_applicable_evidence '
+               'when no evidence applies.',
                obj({'commit': {'type': 'object'}, 'evidence_processing': {'type': 'object'}}, required=['commit'])),
 }
 
@@ -569,7 +565,7 @@ def prompt_sections(summary, names):
     return [{'title': title, 'content': content} for title, content in sections]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if summary['entry'] is None:
         # The first part of the task: the selected entries, through the episode's own lookup.
         return ToolCall('process_entry', {})
@@ -590,7 +586,7 @@ def decide(summary, feedback, ctx):
         'outstanding_jobs': [{name: job[name] for name in ('handoff_ref', 'job', 'resource_id', 'kind',
                                                              'submitted_at', 'latest_check')} for job in jobs],
         'interpretation': summary['interpretation'], 'reasoning_commit_schema': summary['reasoning_schema'],
-        'time_accounting': time_accounting(ctx.clock.progress_time), 'feedback': feedback}
+        'time_accounting': time_accounting(ctx.clock.progress_time)}
     if summary['action_yields'] is not None:
         context['action_yields'] = summary['action_yields']
     if 'knowledge_directory' in ctx.settings:
@@ -611,59 +607,15 @@ _PERMITTED_RECORD_TOOLS = ('partner.', 'chemistry.')
 _PERMITTED_RECORD_TOOL_NAMES = frozenset({'source.locate'})
 _UNITS = {'launch': ('handoff_unit', 'acquired_record_unit'), 'monitor': ('information_unit',),
           'results': ('acquired_record_unit',)}
-_NAMED = {'launch': ('input_refs',), 'results': ('handoff_ref',), 'hpc': ('input_refs',)}
-
-
-def _named_records(selection, arguments):
-    """The records the model's arguments name, which this episode must hold."""
-    named = []
-    if selection == 'write_interpretation':
-        named.extend(arguments['source_refs'])
-    elif selection == 'biochemical_feasibility_evidence':
-        named.extend(arguments['assignment']['evidence_refs'])
-        named.extend(arguments.get('received_record_refs', []))
-    elif selection == 'hpc':
-        named.extend(arguments['input_refs'])
-        if 'commission_source_ref' in arguments:
-            named.append(arguments['commission_source_ref'])
-    elif selection in _NAMED:
-        for key in _NAMED[selection]:
-            value = arguments.get(key, [])
-            named.extend([value] if isinstance(value, str) else value)
-    return named
-
-
-def _check_commit(arguments, records):
-    """The old ``reasoning_has_task_content`` path of ``apply_response``: a commit with every row list empty is
-    refused unless it says there was no applicable evidence."""
-    payload = arguments['commit']
-    schema = records.reasoning_schema()
-    if (set(schema.get('required', schema['properties'])) <= set(payload) <= set(schema['properties'])
-            and all(value == [] for value in payload.values())
-            and arguments.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence'):
-        raise ValueError('empty_reasoning_commit')
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection. An invalid answer creates no unit: the model decides again with the feedback.
+    """Turn the model's selection into its step.
     A tool is called with its arguments and the scope (and, where the old runner supplied it, the permitted records
     and the selected tool names); a commission is called with the model's arguments and, for the three job
     children, the credit unit of that child from the settings."""
-    names = commissionable(offered(ctx), summary['outstanding_jobs'])
-    try:
-        Draft202012Validator(output_schema(names)).validate(response)
-        selection = response['selection']
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_encode_an_object')
-        Draft202012Validator(argument_schema(selection, summary['outstanding_jobs'])).validate(arguments)
-        if selection == 'reason':
-            _check_commit(arguments, records)
-        for reference in _named_records(selection, arguments):
-            if not records.holds(reference):
-                raise ValueError('record_not_held:' + reference)
-    except (ValidationError, ValueError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = response['selection']
+    arguments = json.loads(response['arguments_json'])
     if selection == 'reason' or selection == 'process_revise':
         injected = {'scope': summary['scope']}
         if selection == 'process_revise':

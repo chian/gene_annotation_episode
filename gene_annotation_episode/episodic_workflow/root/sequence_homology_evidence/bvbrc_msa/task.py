@@ -1,31 +1,24 @@
 """The task: one BV-BRC multiple sequence alignment of the assigned target with chosen candidates' sequences, done in one
 loop. The model is the router: it answers with one defined action as JSON (``bvbrc_job_child.output_schema``); each action
-has ONE deterministic check over the filled JSON and what the episode holds (``bvbrc_job_child.check_*``); a check with
-problems makes ``action`` raise ``Rejected`` (no unit). A passed check runs as one unit by one library function:
+runs as one unit by one library function:
 
 * ``estimate``: ``per_candidate`` (how many sequences of each candidate; the job's size) and the expected seconds with the
   basis; code records it as the expectation of the launch.
 * ``launch``: submit the ``MSA`` job (code fetches the sequences it chose, keeps them, labels them as a data product).
-  Gated: refused unless an estimate is held, and refused when the alignment of the same inputs and settings is held.
 * ``fix`` (after a failure), ``monitor`` and ``extract`` as in ``bvbrc_job_child``.
 
 The decision shows the commission, the state, the held estimate, the planned size of the job and what the ledger has
 learned of this kind of job, the seconds since the launch, the minimum wait and each earlier unit. The task never ends the
 Episode; the yield controller does. Settings (``ctx.settings``): ``cost`` and ``parameters`` (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
-    ESTIMATE_RANGE, FAILURE_CODES, WAIT_RANGE_MAX, check_estimate, check_extract, check_fix, check_launch, check_monitor,
-    common_instructions, job_view, launch_job, learned, minimum_wait, monitor_job, output_schema, record_estimate,
-    search_facts, timing)
+    ESTIMATE_RANGE, FAILURE_CODES, WAIT_RANGE_MAX, common_instructions, launch_job, learned, minimum_wait, monitor_job,
+    output_schema, record_estimate, timing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
-    APPLICATION, PER_CANDIDATE_RANGE, reusable_alignment)
+    APPLICATION, PER_CANDIDATE_RANGE)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access', 'estimate_table')
@@ -52,7 +45,7 @@ def _trend(summary, ctx):
     return learned(ctx.services['estimate_table'], APPLICATION, summary['fields'], summary['planned'], ctx.clock.now)
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     fields, job, facts = summary['fields'], summary['job'], summary['state_facts']
     description = ctx.services['job_access'].read('describe', _resource(summary))
     context = {
@@ -67,7 +60,7 @@ def decide(summary, feedback, ctx):
         'service': {'request_spacing_seconds': description['request_spacing_seconds'],
                     'poll_spacing_seconds': description['poll_spacing_seconds']},
         'wait_seconds_range': {'maximum': WAIT_RANGE_MAX}, 'estimate_seconds_range': list(ESTIMATE_RANGE),
-        'failure_codes': list(FAILURE_CODES), 'yield_table': summary['yield_table'], 'feedback': feedback}
+        'failure_codes': list(FAILURE_CODES), 'yield_table': summary['yield_table']}
     if job is not None:
         context['job'] = job
         context['timing'] = timing(job, ctx.clock.now)
@@ -83,33 +76,11 @@ def offered_actions(summary, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit; the action's one check runs here, before anything runs."""
-    try:
-        Draft202012Validator(output_schema(APPLICATION, summary['state'])).validate(response)
-    except ValidationError as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    """The model's JSON to a unit."""
     chosen = response['action']
-    name, fields, facts = chosen['name'], summary['fields'], summary['state_facts']
+    name, facts = chosen['name'], summary['state_facts']
     commission = {'query_ref': summary['commission']['query_ref'], 'search_ref': summary['commission']['search_ref'],
                   'candidates': summary['commission']['candidates']}
-    job = job_view(records, APPLICATION)
-    if name == 'estimate':
-        problems = check_estimate(APPLICATION, chosen, state=facts, learned_trend=_trend(summary, ctx), commission=commission)
-    elif name == 'launch':
-        resources = {item['resource_id']: item['kind'] for item in ctx.services['job_access'].read('resources')}
-        reusable = reusable_alignment(records, commission, chosen['per_candidate'])
-        problems = check_launch(APPLICATION, chosen, state=facts, fields=fields, resources=resources,
-                                commission=commission, reusable=reusable)
-    elif name == 'fix':
-        problems = check_fix(APPLICATION, chosen, state=facts)
-    elif name == 'monitor':
-        description = ctx.services['job_access'].read('describe', _resource(summary))
-        minimum = 0 if job is None else minimum_wait(description, search_facts(job), ctx.clock.now)
-        problems = check_monitor(chosen, state=facts, job=job, minimum=minimum)
-    else:
-        problems = check_extract(chosen, state=facts, job=job)
-    if problems:
-        raise Rejected({'status': 'invalid', 'category': name + '_check', 'problems': problems})
     if name == 'estimate':
         return ToolCall('estimate', {'estimate': {key: chosen[key] for key in ('per_candidate', 'expected_seconds',
                                                                                'basis')}})

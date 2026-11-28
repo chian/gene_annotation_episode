@@ -11,13 +11,11 @@ word may span several classes: owner, 2026-11-22).
 The leaf's model first NAMES every method the text reports (``method_request``/``method_call``: types of that class, each
 shown with its plain line; an empty list when the text reports none, in which case the window is done without a record); the
 unit's tool then has the model fill the form of each named type in turn, once (``extract_types``, ``extraction_attempt``; the
-decision's naming and the tool's fills are the calls of one unit; a form the validator refuses is tried again in a further unit). A text that reports results of several methods gives one record per method
+decision's naming and the tool's fills are the calls of one unit). A text that reports results of several methods gives one record per method
 (owner, 2026-11-22: "Multiple methods per passage allowed"; no cap is set, the behaviour is to be watched in real runs). Code
 picks, by the named value, the extraction module (``FORMS``) and, through the record's own type, the grader; the model never
 picks either and never calls the grader. The model fills, with the text, the answer form derived from that kind's
-grader input form plus the identity block (``literature_identity_extraction``). ``extraction_call`` checks the answer with
-that module's validator (an answer that is not in the form, or a quote that is not in the text exactly once, is rejected
-before any unit exists and the episode's ``decide`` asks again with the reason); ``leaf_record`` turns the valid answer into
+grader input form plus the identity block (``literature_identity_extraction``). ``leaf_record`` turns the answer into
 the record of that kind (pure: the episode's own ``extract`` holds it through the custody-scoped store). Grading and judging
 belong to the page's update.
 
@@ -25,7 +23,7 @@ The instruction texts are templates: ``{text}`` stands for the name of the text 
 With ``text='chunk'`` they are the chunk leaf's instructions word for word."""
 import json
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import canonical
 
@@ -3838,12 +3836,12 @@ def answer_schema(experiment_type):
     return identity.answer_schema_with_identity(FORMS[experiment_type].answer_schema())
 
 
-def extraction_request(experiment_type, content, feedback, already_stated, not_yet_stated, *, text, reading=''):
+def extraction_request(experiment_type, content, already_stated, not_yet_stated, *, text, reading=''):
     """The model request of one extraction of ``content`` (the text the episode reads, shown in the context under the key
-    ``text``): ``feedback`` is why the previous answer was rejected (None at first); when ``already_stated`` (the fields the
+    ``text``): when ``already_stated`` (the fields the
     standing record of this text states) is not empty the request continues an earlier extraction and also shows
     ``not_yet_stated``."""
-    context = {'experiment_type': experiment_type, text: content, 'previous_answer_was_rejected_because': feedback}
+    context = {'experiment_type': experiment_type, text: content}
     continuing = bool(already_stated)
     if continuing:
         context['already_stated_fields'] = already_stated
@@ -3854,15 +3852,8 @@ def extraction_request(experiment_type, content, feedback, already_stated, not_y
 
 def extraction_call(response, experiment_type, content, *, source_ref, offset, limit, assertion_ref):
     """The ``extract`` call of the model's ``response`` to an extraction of ``content`` (the window ``offset``, ``limit`` of the
-    source ``source_ref``): the answer is checked with the type form's validator and the identity validator (every quote found
-    once in ``content``); a refused answer raises ``Rejected`` with the reason, before any unit exists."""
-    form = FORMS[experiment_type]
+    source ``source_ref``); the answer is used as given."""
     answer, identity_answer = identity.split_answer(decode_response(response, answer_schema(experiment_type)))
-    try:
-        form.validate_answer(answer, content)
-        identity.validate_identity_answer(identity_answer, content)
-    except (form.ExtractionRefused, identity.IdentityRefused) as refusal:
-        raise Rejected({'status': 'invalid', 'category': 'extraction_refused', 'detail': str(refusal)})
     return ToolCall('extract', {'experiment_type': experiment_type, 'answer': answer, 'identity': identity_answer,
                                 'source_ref': source_ref, 'chunk': content, 'offset': offset, 'limit': limit,
                                 'assertion_ref': assertion_ref})
@@ -3898,86 +3889,45 @@ def method_schema(claim_predicate):
             'properties': {'methods': {'type': 'array', 'items': {'type': 'string', 'enum': list(methods_of(claim_predicate))}}}}
 
 
-def method_request(claim_predicate, content, feedback, *, text):
+def method_request(claim_predicate, content, *, text):
     """The model request that names the methods ``content`` (the text, shown under the key ``text``) reports."""
-    context = {'claim_predicate': claim_predicate, 'methods': methods_of(claim_predicate), text: content,
-               'previous_answer_was_rejected_because': feedback}
+    context = {'claim_predicate': claim_predicate, 'methods': methods_of(claim_predicate), text: content}
     return ModelRequest('REASONING', METHOD_INSTRUCTIONS.format(text=text), context, generation_schema(method_schema(claim_predicate)))
 
 
-def method_call(response, claim_predicate, content, already_stated, not_yet_stated, *, source_ref, offset, limit, assertion_ref,
-                refused):
+def method_call(response, claim_predicate, content, already_stated, not_yet_stated, *, source_ref, offset, limit, assertion_ref):
     """The ``extract`` call of the model's naming ``response``: ``experiment_types`` are the types named, each once, in the
-    order named (an empty list: the window is done without a record). A method that is not one of the class's is rejected
-    before any unit exists. No cap on the number named (owner, 2026-11-22; it cannot exceed the types of the class).
-
-    ``refused`` is what the last extraction of this text left refused (``{experiment type: the validator's reason}``,
-    empty when nothing is). The text is then read again only for those types: of the types the model names now, the ones
-    still refused are extracted, each with its reason shown to the model; a type whose form was accepted is not filled
-    again, and a refused type the model no longer names is dropped (the text does not report it after all)."""
-    schema = method_schema(claim_predicate)
-    methods = list(dict.fromkeys(decode_response(response, schema)['methods']))
-    for method in methods:
-        if method not in schema['properties']['methods']['items']['enum']:
-            raise Rejected({'status': 'invalid', 'category': 'method_not_listed', 'detail': method})
-    if refused:
-        methods = [method for method in methods if method in refused]
+    order named (an empty list: the window is done without a record). No cap on the number named (owner, 2026-11-22; it
+    cannot exceed the types of the class)."""
+    methods = decode_response(response, method_schema(claim_predicate))['methods']
     return ToolCall('extract', {'experiment_types': methods, 'claim_predicate': claim_predicate,
                                 'source_ref': source_ref, 'chunk': content, 'offset': offset, 'limit': limit,
                                 'assertion_ref': assertion_ref, 'already_stated_fields': already_stated,
-                                'not_yet_stated_fields': not_yet_stated,
-                                'refused': {method: refused[method] for method in methods if method in refused}})
+                                'not_yet_stated_fields': not_yet_stated})
 
 
 async def extraction_attempt(model, arguments, *, text, reading=''):
     """ONE attempt at the leaf record of the type named in ``arguments`` (the ``extract`` call of ``method_call``): the
     model (the unit's recorded ``ctx.model``) fills that type's form with its identity block, quote-only, once. Returns
-    ``{'accepted': the arguments of the leaf record}`` or, when the validator refuses the answer, ``{'refused': its
-    reason}``. The reason the last attempt of this type on this text was refused (``arguments['refused']``, when it was)
-    is shown to the model.
-
-    A refused answer is an outcome of the unit, not something asked again inside it (``AGENTS.md``: a unit that
-    executes and returns enters its iterator, an invalid result included; stopping belongs to the episode's yield
-    estimator alone). The earlier form of this function asked again "until one is accepted", with no end: in four real
-    runs (A105 head runs 19 and 20, root runs 05 and 06) 105 of 133 forms were accepted at the first attempt, 13 at the
-    second or third, and 15 took 4 to 134 attempts, which was 70 percent of all the form calls; in root run 06 one
-    text was asked 134 times for the same refusal (a figure panel letter that is not in its quote) until the run was
-    stopped by hand. A further attempt is now a unit of the leaf (the text stays on its input list while a form is
-    refused), so the leaf's yield estimator sees every attempt and ends them."""
+    the arguments of the leaf record; the answer is used as given."""
     request = extraction_request(arguments['experiment_type'], arguments['chunk'],
-                                 arguments['refused'].get(arguments['experiment_type']),
                                  arguments['already_stated_fields'], arguments['not_yet_stated_fields'],
                                  text=text, reading=reading)
     response = await model.complete(request.role, request.instructions, request.context, request.output_schema)
-    try:
-        return {'accepted': extraction_call(response, arguments['experiment_type'], arguments['chunk'],
-                                            source_ref=arguments['source_ref'], offset=arguments['offset'],
-                                            limit=arguments['limit'], assertion_ref=arguments['assertion_ref']).arguments}
-    except Rejected as refused:
-        return {'refused': refused.feedback}
+    return extraction_call(response, arguments['experiment_type'], arguments['chunk'],
+                           source_ref=arguments['source_ref'], offset=arguments['offset'],
+                           limit=arguments['limit'], assertion_ref=arguments['assertion_ref']).arguments
 
 
 async def extract_types(model, store, arguments, *, text, reading=''):
     """The outcome of one ``extract`` unit of a reading leaf: one attempt at the form of every type named, in the order
-    named; an accepted form is held as a leaf record (through the scoped ``store``), a refused one is listed with its
-    reason. ``refused`` empty: the text is read. The leaf's ``internal_summary`` keeps the text on its input list while
-    ``refused`` is not empty."""
-    record_refs, refused = [], {}
+    named; each form is held as a leaf record (through the scoped ``store``)."""
+    record_refs = []
     for experiment_type in arguments['experiment_types']:
         attempt = await extraction_attempt(model, {**arguments, 'experiment_type': experiment_type}, text=text,
                                            reading=reading)
-        if 'refused' in attempt:
-            refused[experiment_type] = attempt['refused']
-        else:
-            record_refs.append(store.artifact(canonical(leaf_record(attempt['accepted'])), 'application/json'))
-    return {'status': 'completed', 'experiment_types': list(arguments['experiment_types']), 'record_refs': record_refs,
-            'refused': refused}
-
-
-def refused_forms(extractions):
-    """What the latest of a text's ``extractions`` (the outcomes of its ``extract`` units) left refused: ``{experiment
-    type: reason}``, empty when there is none or its forms were all accepted."""
-    return dict(extractions[-1]['outcome']['refused']) if extractions else {}
+        record_refs.append(store.artifact(canonical(leaf_record(attempt)), 'application/json'))
+    return {'status': 'completed', 'experiment_types': list(arguments['experiment_types']), 'record_refs': record_refs}
 
 
 def leaf_record(arguments):

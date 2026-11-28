@@ -25,20 +25,16 @@ Settings read (``ctx.settings``): ``tool_registry`` (the JSON keyword arguments 
 ``.env`` at run time (``jev_client``); a missing key or a failed call raises."""
 import json
 
-from jsonschema import ValidationError
-
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.search_result_assessment import (
     article_sources, assess_search_results as assess_results)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
-    canonical, identity, obj, validate_schema)
+    canonical, identity, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sample_context_evidence.tools import ToolRegistry
 from gene_annotation_episode.episodic_workflow.episode_support.tools.unit_outcomes import failure_outcome
 
@@ -169,7 +165,7 @@ async def fetch_search_hit(arguments, ctx):
 TOOLS = {RUN_SEARCH: run_search, ASSESS: assess_search_results, FETCH: fetch_search_hit}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Before the provider search ran the decision is that search, made by code with no model call; before Jev has
     measured the hits it is that measurement, also by code (nano-graphrag assesses every buffered result before its page
     proposer is asked); straight after the fetch of a picked hit completed it is the page on the fetched article, also
@@ -193,7 +189,7 @@ def decide(summary, feedback, ctx):
                'held_record_refs': summary['held_record_refs'], 'child_returns': summary['child_reports'],
                'input_list': summary['input_list'], 'consumed_inputs': summary['consumed_inputs'],
                'page_candidates': summary['search_planner_context'], 'hit_fetches': summary['hit_fetches'],
-               'tools': catalog(summary['input_list']), 'feedback': feedback,
+               'tools': catalog(summary['input_list']),
                'action_yields': summary['action_yields'],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     return ModelRequest('REASONING', instructions(), context,
@@ -201,13 +197,6 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the fetch of the one hit it picked, or reject it (no unit). An answer that selects
-    no offered hit or arguments that do not fit the schema is invalid (validation of the model's own answer)."""
-    schema = selection_schema(summary['input_list'])
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's answer into the fetch of the one hit it picked."""
+    selection = decode_response(response, selection_schema(summary['input_list']))['selection']
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

@@ -20,7 +20,7 @@ information unit. ``results``: the results assignment as selected, with the one 
 the resource (``hpc``: the resource of this episode is a ``pbs_ssh`` resource) and the acquired-record unit. The old
 report-contract declaration, the receipt inheritance (``assemble_request``) and the comparison of the launch with the
 plan's ledger rows (``authenticate_launch``: one reservation per plan, none after the plan is closed) are old-runner
-machinery or moved: ``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the
+machinery or moved: ``task.py`` ``action`` does not check a second launch of a plan or a launch of a closed plan, and the
 system's unit journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
 wrong commission fails."""
 from episode_runtime import ChildMessage

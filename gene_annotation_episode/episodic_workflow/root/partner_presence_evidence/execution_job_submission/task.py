@@ -243,7 +243,7 @@ def output_schema(summary):
     return strict_output_schema(answer_schema(summary), **_TRANSPORT)
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The lookup of the configured resources first (after they accepted the requests); then one action: the model
     chooses it from the assignment, the resources, what its actions returned so far and their credit."""
     if summary['capabilities'] is None:

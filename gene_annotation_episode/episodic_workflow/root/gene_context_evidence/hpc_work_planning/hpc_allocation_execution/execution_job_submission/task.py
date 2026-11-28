@@ -27,16 +27,12 @@ module, and ``native_profile_scientific_job_view``: the context travels as the n
 native HMMER job in a ``scientific_task`` raises."""
 from copy import deepcopy
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -160,7 +156,7 @@ def selected_execution_task(summary, settings):
             'constraints': summary['constraints']}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     settings = ctx.settings
     library_directory = settings.get('launch_instructions_directory')
     if library_directory is None and summary['launch_instructions'] is not None:
@@ -171,7 +167,6 @@ def decide(summary, feedback, ctx):
         'permitted_resource_ids': summary['permitted_resource_ids'],
         'execution_progress': summary['progress'],
         'handoff_unit': summary['handoff_unit'],
-        'feedback': feedback,
         'time_accounting': time_accounting(ctx.clock.progress_time),
         # BLOCKED-ON-JOB-SERVICE: estimate_table; wanted call: the read below. No such service exists yet.
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates', 'launch'),
@@ -201,14 +196,8 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection. A selection outside the offered ones creates no unit: the model decides again
-    with the feedback."""
-    schema = output_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's selection into the step."""
+    decoded = decode_response(response, output_schema(summary))
     selection = decoded['selection']
     if selection == CAPABILITIES:
         return ToolCall(CAPABILITIES, {})

@@ -36,8 +36,7 @@ the annotation finder on each feature record of the sheet, each claim check; the
 feature record on which a head left a job outstanding is owed that head's return (``resume_action``, not due).
 
 The root's controller is the forecast yield controller (``yield_estimator.py``): the system adds to what the model is
-shown the forecast of every offered action (``action_forecasts``), refuses a chosen step whose forecast is not worth
-its cost, and ends the episode when no offered step is worth its cost and no work is owed.
+shown the forecast of every offered action (``action_forecasts``), and ends the episode when no offered step is worth its cost and no work is owed.
 
 What the model is shown is controlled data only: the root's credit; feature calling's credit, the credit at each of its
 returns, how often it was commissioned, how many jobs it left outstanding and what one more unit of its credit would add;
@@ -120,8 +119,7 @@ The `credit` is v_o * (1 + s * v_f * prod_i (1 + k * v_i) ** w_i): v_o is the cr
 
 `feature_calling` shows: `credit`; `credit_after_each_return`; `commissions`; `outstanding_jobs`; and `gain_of_one_credit`. `axes` shows for each axis: `credit`; `credit_after_each_return`; `commissions`; `finding` (the numbers and flags of its latest finding); `outstanding_jobs` (how many jobs its episode left running); and `gain_of_one_credit`. A job that is still running is not evidence: take other steps and return to that axis later.
 
-`action_forecasts` gives, for each kind of step offered, what steps of that kind have earned before (`forecast_gain`), how long they took (`expected_seconds`) and whether one is worth its cost now (`worth`). For `sequence_homology_evidence` its `situations` give the forecast by the feature call's type, whether a database hit lies behind it and whether it is the first commission on it or a further one. A step that is not worth its cost is refused.
-
+`action_forecasts` gives, for each kind of step offered, what steps of that kind have earned before (`forecast_gain`), how long they took (`expected_seconds`) and whether one is worth its cost now (`worth`). For `sequence_homology_evidence` its `situations` give the forecast by the feature call's type, whether a database hit lies behind it and whether it is the first commission on it or a further one.
 Spend the expensive steps where they tell the leading annotations apart: a claim that the leading annotation makes and its rival does not is worth more than one both make. Choose the step you expect to raise the credit most. You cannot end this episode: its controller ends it when no step is worth its cost."""
 
 
@@ -201,7 +199,7 @@ def resume_action(summary, records, ctx):
     return None
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model which step to take next."""
     feature_credit, organism_credit = summary['features']['credit'], summary['organism']['credit']
     credits = {slot: summary['axes'][slot]['credit'] for slot in AXIS_WEIGHTS}
@@ -220,8 +218,7 @@ def decide(summary, feedback, ctx):
                             'waiting_claim_count': len(summary['organism']['waiting_claims']),
                             'gain_of_one_credit': root_credit(feature_credit, credits, organism_credit + 1.0) - current},
                'choices': [{name: value for name, value in step.items() if name not in ('claim_ref', 'feature_ref')}
-                           for step in offered],
-               'feedback': feedback}
+                           for step in offered]}
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
               'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
     return ModelRequest('REASONING', INSTRUCTIONS, context, schema)

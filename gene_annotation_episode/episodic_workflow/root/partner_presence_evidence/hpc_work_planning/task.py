@@ -54,9 +54,7 @@ import json
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.execution_contracts import (
     obj)
@@ -77,8 +75,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_
     MonitorCronController)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_presence_evidence.hpc_resource_prediction import (
     forecast_metric, measured_value, pbs_resource_metrics, physical_attempt_key)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
     RECORD_SCHEMAS)
 
@@ -1098,7 +1094,7 @@ def owner_arguments(summary, arguments):
     return {**arguments, **{name: summary[name] for name in INJECTED}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The first unit opens the ledger (no model is asked). After it the model is shown the commission, the
     resource, the ledger, what the sisters and the job children returned, the credit and what it did so far, and
     selects one action. The yield controller's own state and the progress clock are not shown: nothing in them
@@ -1112,7 +1108,7 @@ def decide(summary, feedback, ctx):
         'ledger': summary['ledger_state'], 'predictions': summary['predictions'],
         'executions': summary['executions'], 'launches': summary['launches'], 'monitors': summary['monitors'],
         'acquisitions': summary['acquisitions'], 'credit': summary['credit'],
-        'units_so_far': summary['units_so_far'], 'last_outcome': summary['last_outcome'], 'feedback': feedback,
+        'units_so_far': summary['units_so_far'], 'last_outcome': summary['last_outcome'],
         'actions': [{'selection': name, 'description': (TOOL_CATALOG.get(name) or CHILD_CATALOG[name])[0],
                      'input_schema': argument_schema(name)} for name in names]}
     if memory_enabled(ctx):
@@ -1122,35 +1118,11 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection. An invalid answer creates no unit: the model decides again with the feedback.
+    """Admit the model's selection. The answer is used as given.
     A tool is called with its arguments and what the commission fixes; a commission is called with the model's
     arguments and the credit units of its child from the settings."""
-    names = offered(ctx)
-    try:
-        Draft202012Validator(output_schema(names)).validate(response)
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_encode_an_object')
-        Draft202012Validator(argument_schema(response['selection'])).validate(arguments)
-        selection = response['selection']
-        plans = {plan['plan_ref']: plan for plan in summary['ledger_view']['plans']}
-        if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
-            raise ValueError('unknown_plan_ref:' + arguments['plan_ref'])
-        if selection == 'launch':
-            plan = plans[arguments['plan_ref']]
-            if plan['closed']:
-                raise ValueError('hpc_allocation_already_closed')
-            if plan['handed_off'] or any(item['plan_ref'] == arguments['plan_ref'] for item in summary['launches']):
-                raise ValueError('hpc_plan_already_launched_once')
-        if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
-            raise ValueError('record_not_held:' + arguments['handoff_ref'])
-        if selection == 'hpc_handoff' and not any(
-                item['plan_ref'] == arguments['plan_ref'] and arguments['handoff_ref'] in item['handoff_refs']
-                for item in summary['launches']):
-            # The handoff of a plan is the one the launch of that plan returned.
-            raise ValueError('handoff_does_not_match_frozen_portfolio')
-    except (ValidationError, ValueError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = response['selection']
+    arguments = json.loads(response['arguments_json'])
     if selection in TOOLS:
         return ToolCall(selection, owner_arguments(summary, arguments))
     units = {'hpc_prediction': (), 'hpc_execution': (), 'launch': ('handoff_unit', 'acquired_record_unit'),

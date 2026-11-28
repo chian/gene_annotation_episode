@@ -28,15 +28,11 @@ Settings (``ctx.settings``): ``log_window_bytes`` (the bound of the first window
 retains of each requested path) and the yield profiles (``yield_estimator.py``)."""
 import hashlib
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from . import goal as goal_file
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
     canonical, digest)
@@ -176,11 +172,10 @@ def _instructions(catalog):
     return goal_file.GOAL + RESULT_INSTRUCTIONS + '\n\nOperations available now:' + operations + ANSWER_INSTRUCTION
 
 
-def _context(summary, feedback, settings):
+def _context(summary, settings):
     """What the decision needs: the job, what was requested, what was acquired so far and the credit."""
     job, fetched = summary['job'], summary['fetched_files']
-    return {'feedback': feedback,
-            'job': {'handoff_ref': summary['assignment']['handoff_ref'], 'job': job['job'],
+    return {'job': {'handoff_ref': summary['assignment']['handoff_ref'], 'job': job['job'],
                     'resource_id': job['resource_id'], 'kind': job['kind'], 'submitted_at': job['submitted_at'],
                     'last_observed_state': job['last_observed_state'] or 'not_observed',
                     'last_observed_at': job['last_observed_at'], 'results_fetched': job['closed']},
@@ -192,23 +187,19 @@ def _context(summary, feedback, settings):
             'credit': summary['credit_view']}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """One operation: the model selects it from the job, what was requested, what was acquired so far and the
     credit."""
     catalog = _catalog(summary)
-    return ModelRequest('REASONING', _instructions(catalog), _context(summary, feedback, ctx.settings),
+    return ModelRequest('REASONING', _instructions(catalog), _context(summary, ctx.settings),
                         generation_schema(_action_schema(catalog)))
 
 
 def action(response, summary, records, ctx):
-    """The one operation the answer selects, or a rejection: it names an offered operation with operands that fit
-    its schema. Every operand of the tool call that is not the model's own choice is taken from the summary."""
+    """The one operation the answer selects. Every operand of the tool call that is not the model's own choice is
+    taken from the summary."""
     schema = _action_schema(_catalog(summary))
-    try:
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, schema)['selection']
     tool, assignment = selection['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

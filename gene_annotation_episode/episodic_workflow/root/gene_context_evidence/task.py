@@ -35,9 +35,9 @@ Settings the episode reads (``ctx.settings``): ``library_directory`` (the frozen
 the values its form needs and the old configuration held) and ``yield_bindings`` (``yield_estimator.py``)."""
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.gene_context_evidence.process_options import (
@@ -49,8 +49,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.gene_context_evidence import (
     literature_investigation_prompt)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.construction_records import (
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     scientific_invocation_ref, selector_selection, validate_child_selection, validate_revision_origin)
@@ -105,17 +103,6 @@ LOOKUPS = {'process.search': 'process_search', 'process.entry': 'process_entry',
 KNOWLEDGE = ('knowledge.search', 'knowledge.entry', 'knowledge.read')
 THOUGHT_FIELDS = ('id', 'name', 'description', 'use_when', 'live_alternatives', 'decision_guidance',
                   'outcome_contingencies', 'boundary')
-# The fields of each child's assignment that are ``record_refs`` fields of the child's form: the parent names them, and
-# the model's answer may only name records this episode holds (the provisional held-record check of ``action``).
-RECORD_REFS = {
-    'gene_context_evidence': ('evidence_refs', 'scope_refs'),
-    'execution_job_submission': ('record_refs',),
-    'execution_progress_assessment': (),
-    'execution_result_acquisition': ('handoff_ref', 'initial_result_refs', 'initial_result_artifact_refs'),
-    'hpc_work_planning': ('commission_source_ref', 'input_refs'),
-    'resource_work_submission': ('scope_refs', 'input_refs'),
-    'resource_result_acquisition': (),
-}
 # What the model writes in ``assignment`` for each child (the parent's own text; the child's form admits or refuses it).
 CHILD_ASSIGNMENTS = {
     'gene_context_evidence': 'a narrower A103 investigation: {"selection": <gene_context_evidence_selection record: '
@@ -450,7 +437,7 @@ def present(summary, text, settings):
     return '\n'.join(parts)
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The two lookups first (the selected process, then the tool catalog: one unit each); then ask the model for the
     next operation, shown the assignment, the selected process, its credit view, its own outcomes, what its children
     returned, the finding so far, the pixels of a completed image view, the measured time and the yield table (the old
@@ -482,84 +469,41 @@ def decide(summary, feedback, ctx):
                'visual_evidence': summary['visual_evidence'],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': summary['action_yields'],
+        'action_yields': summary['action_yields'],
         'tool_knowledge': knowledge, 'launch_instruction_library': launch},
         conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', text, context, output_schema(offered(summary, ctx.settings)))
 
 
-def child_operands(name, arguments, records, settings):
-    """The model's operands of a child commission: the objective and purpose texts, the typed assignment, the optional
-    fact sources it selects and, for each record the assignment names, a record this episode holds. The child's own
-    values come from the settings."""
-    for key in ('objective', 'purpose'):
-        if type(arguments.get(key)) is not str or not arguments[key].strip():
-            raise ValueError('child_operands_need_a_' + key + '_text')
-    assignment, select = arguments.get('assignment'), arguments.get('select', [])
-    if not isinstance(assignment, dict):
-        raise ValueError('child_operands_need_an_assignment_record')
-    if not isinstance(select, list) or any(type(item) is not str for item in select):
-        raise ValueError('child_select_must_be_a_list_of_field_names')
-    for field in RECORD_REFS[name]:
-        if field in assignment:
-            value = assignment[field]
-            for reference in value if isinstance(value, list) else [value]:
-                if type(reference) is not str or not records.holds(reference):
-                    raise ValueError('child_record_not_held:' + field + ':' + repr(reference))
-    return {'objective': arguments['objective'], 'purpose': arguments['purpose'], 'assignment': assignment,
-            'select': select, 'child_values': dict(settings.get('child_values', {}).get(name, {}))}
+def child_operands(name, arguments, settings):
+    """The model's operands of a child commission: the objective and purpose texts, the typed assignment and the
+    optional fact sources it selects. The child's own values come from the settings."""
+    return {'objective': arguments['objective'], 'purpose': arguments['purpose'],
+            'assignment': arguments['assignment'], 'select': arguments.get('select', []),
+            'child_values': dict(settings.get('child_values', {}).get(name, {}))}
 
 
-def monitor_operands(arguments, summary, settings):
+def monitor_operands(arguments, settings):
     """The model's operands of a monitor commission, controlled values only: the handoff record of one outstanding
     job this episode holds (the only way to name the job), what the monitor may observe of it and the measurements
     to return. ``msg_to_child`` builds the monitor's assignment from the rows this episode holds of that job; the
     monitor's own values come from the settings."""
-    fields = {'handoff_ref': {'enum': [job['handoff_ref'] for job in summary['outstanding_jobs']]},
-              'requested_fields': {'type': 'array', 'uniqueItems': True, 'minItems': 1,
-                                   'items': {'enum': list(MONITOR_FIELDS)}},
-              'select': {'type': 'array', 'uniqueItems': True, 'items': {'enum': list(MONITOR_RETURN_FIELDS)}}}
-    Draft202012Validator({'type': 'object', 'additionalProperties': False, 'properties': fields,
-                          'required': ['handoff_ref', 'requested_fields']}).validate(arguments)
     return {'handoff_ref': arguments['handoff_ref'], 'requested_fields': arguments['requested_fields'],
             'select': arguments.get('select', []),
             'child_values': dict(settings.get('child_values', {}).get(MONITOR, {}))}
 
 
-def reasoning_payload(arguments, records):
-    """The old admission of a ``reason`` selection: the payload fits the Store's reasoning schema, and a commit with
-    every section empty is rejected before acquisition unless the selection declares ``no_applicable_evidence`` (the
-    old ``empty_reasoning_commit``; the binding had no ``reasoning_has_task_content``)."""
-    payload = arguments['commit']
-    schema = records.reasoning_schema()
-    Draft202012Validator(schema).validate(payload)
-    if (set(schema.get('required', schema['properties'])) <= set(payload) <= set(schema['properties'])
-            and all(value == [] for value in payload.values())
-            and arguments.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence'):
-        raise ValueError('empty_reasoning_commit')
-    return payload
-
-
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, or reject it (no unit): the answer names
-    an offered operation and closed JSON operands; a reasoning payload fits the Store's schema and is not empty; a
-    child commission names only records this episode holds."""
+    """Turn the model's answer into one tool call or one child commission, as given."""
     assignment = summary['assignment']
-    try:
-        name = response['operation']
-        if name not in offered(summary, ctx.settings):
-            raise ValueError('operation_not_offered:' + repr(name))
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_be_a_JSON_object')
-        if name == 'reason':
-            payload = reasoning_payload(arguments, records)
-        elif name == MONITOR:
-            arguments = monitor_operands(arguments, summary, ctx.settings)
-        elif name in CHILD_SLOTS:
-            arguments = child_operands(name, arguments, records, ctx.settings)
-    except (KeyError, TypeError, ValueError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    name = response['operation']
+    arguments = json.loads(response['arguments_json'])
+    if name == 'reason':
+        payload = arguments['commit']
+    elif name == MONITOR:
+        arguments = monitor_operands(arguments, ctx.settings)
+    elif name in CHILD_SLOTS:
+        arguments = child_operands(name, arguments, ctx.settings)
     if name in CHILD_SLOTS:
         return ChildCall(name, arguments)
     if name in LOOKUPS:

@@ -42,9 +42,7 @@ import shlex
 import time
 from copy import deepcopy
 
-from jsonschema import ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionary_history_evidence.execution_contracts import (
     obj)
@@ -64,14 +62,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionar
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
-from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
-    validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
-from gene_annotation_episode.domain import ContractError
 
 from .goal import GOAL
 
@@ -735,7 +728,7 @@ def execution_context(ctx, job_assignment):
     return additions
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The first unit is the initialization of the ledger state; then ask the model for the next action, shown the
     assignment, the ledger state (the old ``hpc_*`` decision context), the credit, the last outcome, the tools, the
     measured time, the yield table, the library listings and the execution context."""
@@ -760,7 +753,7 @@ def decide(summary, feedback, ctx):
                'completed_action_reports': summary['completed_action_reports'], 'tools': operation_catalog(memory),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': yields, 'tool_knowledge': knowledge,
+        'action_yields': yields, 'tool_knowledge': knowledge,
         'launch_instruction_library': None if launch is None else launch.context(),
         'selected_launch_instructions': selected_launch,
         'initial_information': settings.get('initial_information'),
@@ -774,14 +767,9 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call, or reject it (no unit). The tool travels with the ledger owner,
-    because a tool is handed no summary."""
+    """Turn the model's answer into one tool call. The tool travels with the ledger owner, because a tool is handed
+    no summary."""
     memory = memory_configured(ctx.settings)
     schema = selection_schema(memory)
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='selection'))
+    selection = decode_response(response, schema)['selection']
     return ToolCall(selection['tool'], {**selection['arguments'], 'owner_episode_id': summary['owner_episode_id']})

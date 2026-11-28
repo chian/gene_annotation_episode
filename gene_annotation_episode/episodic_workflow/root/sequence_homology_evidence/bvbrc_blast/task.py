@@ -1,16 +1,13 @@
 """The task: one BV-BRC database search of the assigned query, done in one loop.
 
-The model is the router. It answers with one defined action as JSON, each with ONE deterministic check over the filled
-JSON and what the episode holds (``bvbrc_blast_search.check_*``): if the check names problems ``action`` raises
-``Rejected`` with them (each a field and a code, and what to choose from): no unit is made and the model answers again.
-A passed check runs as one unit, by one library function; a fault after a passed check is the environment's, reported
-once as failed and not retried.
+The model is the router. It answers with one defined action as JSON.
+JSON: ``action`` makes the unit from it and the unit runs, by one library function; a fault is the environment's,
+reported once as failed and not retried.
 
 * ``estimate``: the expected duration of the coming search (seconds) and the basis it rests on, made before anything is
   launched and again to revise it; code records it on the estimate table as the expectation of the launch.
-* ``launch``: submit the ``Homology`` search. Gated: refused unless an estimate is held.
-* ``fix``: offered after a failure: the failure code addressed and the request field that will change. After it a launch
-  is accepted, one whose request differs from the failed one in that field.
+* ``launch``: submit the ``Homology`` search.
+* ``fix``: offered after a failure: the failure code addressed and the request field that will change.
 * ``monitor``: one status request after a wait the model chooses (its lower end is what the service's spacing needs);
   the model gives with it the expected remaining seconds, recorded while the search is not finished; the first request
   that shows the search ended resolves the estimate with the measured duration.
@@ -22,22 +19,19 @@ learned of each kind of search, the seconds since the launch and how far past th
 minimum wait of a status request, and each earlier unit. The task never ends the Episode; the yield controller does.
 
 Settings (``ctx.settings``): ``cost`` and ``parameters`` (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
     settle_annotations)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_features.blast_claim_keeping import (
     keep_taxon_claims)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.blast_search import (
     PROGRAM_UNITS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
-    DATABASES, ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, REQUEST_FIELDS, WAIT_RANGE_MAX, check_estimate,
-    check_extract, check_fix, check_launch, check_monitor, fetch_and_grade_search, launch_search,
-    learned_statistics, minimum_wait, monitor_search, record_estimate, search_facts, search_view, timing)
+    DATABASES, ESTIMATE_BASES, ESTIMATE_RANGE, FAILURE_CODES, REQUEST_FIELDS, WAIT_RANGE_MAX, fetch_and_grade_search, launch_search,
+    learned_statistics, minimum_wait, monitor_search, record_estimate, timing)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access', 'estimate_table')
@@ -54,7 +48,7 @@ INSTRUCTIONS = (
     'launched by an earlier commission (state launched or finished): do not estimate or launch, monitor it and extract. '
     'The episode ends by itself when its credit reaches the target of the commission; you cannot end it.\n'
     '\n'
-    'You do not write a request. You answer with one action as JSON; code checks your JSON before anything runs and runs '
+    'You do not write a request. You answer with one action as JSON; code runs '
     'the job.\n'
     '- estimate: before anything is launched, the program and database you will search, and the seconds the search is '
     'expected to take (expected_seconds) and their basis, both exactly as learned_durations gives them for that '
@@ -63,9 +57,9 @@ INSTRUCTIONS = (
     'the curve of seconds against query length they make, with its seconds for this query) the basis is '
     'duration_curve_of_earlier_jobs and the seconds are duration_curve.seconds when the curve is present, else '
     'learned_from_earlier_searches and typical_seconds; with none the basis is no_earlier_measurement and the seconds are '
-    'the fixed first figure. Any other figure is refused.\n'
-    '- launch: the search, with program, database and resource_id as the commission gives them. Refused unless an '
-    'estimate is held (state estimated). One launch per estimate.\n'
+    'the fixed first figure.\n'
+    '- launch: the search, with program, database and resource_id as the commission gives them (a launch follows an '
+    'estimate, state estimated).\n'
     '- monitor: one status request of the launched search (handoff_ref: the handoff record in search). wait_seconds is '
     'how long the unit waits before it asks: at least minimum_wait_seconds (the service allows a status request only a '
     'set time after the last contact) and at most the maximum shown. expected_remaining_seconds is your revised '
@@ -74,10 +68,8 @@ INSTRUCTIONS = (
     '- extract: only when the latest monitor shows the search finished (state finished). Code fetches the result files '
     'and grades them in the same unit; nothing more is needed for the result to count.\n'
     '- fix: only after a failure (state failed): the failure code you address (last_failure_code) and the request field '
-    'you will change (program, database or resource_id). Only after a fix does a launch pass, with a request that '
-    'differs from the failed one in that field, after a new estimate.\n'
-    'If your JSON is wrong you are told each problem as a code with the field it concerns (`problems` in each entry of feedback) and '
-    'nothing has run; fix those fields and answer again. A correct action works on the first try.\n'
+    'you will change (program, database or resource_id); a launch with a request that differs from the failed one in '
+    'that field follows, after a new estimate.\n'
     '\n'
     'What you are shown. state: no_estimate, estimated, launched, finished, extracted or failed. unit_rows: each earlier '
     'action with its status, failure_code (a fixed vocabulary) and retryable. timing: the seconds since the launch, the '
@@ -127,7 +119,7 @@ def _resource(summary):
     return summary['fields']['resource_id'] if request is None else request['resource_id']
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     fields, search, facts = summary['fields'], summary['search'], summary['state_facts']
     description = ctx.services['job_access'].read('describe', _resource(summary))
     context = {
@@ -145,7 +137,7 @@ def decide(summary, feedback, ctx):
         'service': {'request_spacing_seconds': description['request_spacing_seconds'],
                     'poll_spacing_seconds': description['poll_spacing_seconds']},
         'wait_seconds_range': {'maximum': WAIT_RANGE_MAX}, 'estimate_seconds_range': list(ESTIMATE_RANGE),
-        'failure_codes': list(FAILURE_CODES), 'yield_table': summary['yield_table'], 'feedback': feedback}
+        'failure_codes': list(FAILURE_CODES), 'yield_table': summary['yield_table']}
     if search is not None:
         context['search'] = search
         context['timing'] = timing(search, ctx.clock.now)
@@ -155,36 +147,10 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's JSON to a unit. The action's one check runs here, before anything runs; an action with problems is
-    rejected with the list of them (no unit, no observation)."""
-    try:
-        Draft202012Validator(output_schema(summary['state'])).validate(response)
-    except ValidationError as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    """The model's JSON to a unit."""
+    Draft202012Validator(output_schema(summary['state'])).validate(response)
     chosen = response['action']
-    name, fields, query, facts = chosen['name'], summary['fields'], summary['query'], summary['state_facts']
-    search = search_view(records)
-    if name == 'estimate':
-        learned = learned_statistics(ctx.services['estimate_table'], query['length'], ctx.clock.now)
-        problems = check_estimate(chosen, state=facts, learned=learned, query_molecule=query['molecule'])
-    elif name == 'launch':
-        resources = {item['resource_id']: item['kind'] for item in ctx.services['job_access'].read('resources')}
-        problems = check_launch(chosen, state=facts, fields=fields, query_molecule=query['molecule'],
-                                resources=resources)
-    elif name == 'fix':
-        problems = check_fix(chosen, state=facts)
-    elif name == 'monitor':
-        problems = []
-        if search is not None:
-            description = ctx.services['job_access'].read('describe', _resource(summary))
-            minimum = minimum_wait(description, search_facts(search), ctx.clock.now)
-            problems = check_monitor(chosen, state=facts, search=search, minimum=minimum)
-        else:
-            problems = check_monitor(chosen, state=facts, search=None, minimum=0)
-    else:
-        problems = check_extract(chosen, state=facts, search=search)
-    if problems:
-        raise Rejected({'status': 'invalid', 'category': name + '_check', 'problems': problems})
+    name, query, facts = chosen['name'], summary['query'], summary['state_facts']
     if name == 'estimate':
         return ToolCall('estimate', {'estimate': {key: chosen[key] for key in ('program', 'database', 'expected_seconds',
                                                                                'basis')}})

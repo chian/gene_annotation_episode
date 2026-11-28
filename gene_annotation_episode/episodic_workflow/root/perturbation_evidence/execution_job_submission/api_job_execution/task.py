@@ -7,7 +7,7 @@ Each decision the model selects one of: ``service_operation`` (one operation of 
 remotely: always, for an AppService job), and, when the settings name the libraries,
 ``launch_instructions`` and ``tool_knowledge`` lookups. This episode has no ``reason`` action (the old launch loop
 without the reasoning path). The model's ``report_update`` (its current interpretation for the parent) rides in the
-arguments of the unit it selects. A selection that fails admission is rejected and creates no unit. The task offers a
+arguments of the unit it selects. The task offers a
 unit at every decision and never ends the Episode: the yield controller does. The old goal text replaced the default
 instructions (``replaces_default_instructions``); it is the instruction text here.
 
@@ -29,14 +29,10 @@ handoff row of a declared job ledger work table, and the receipts of AppService 
 
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -112,7 +108,7 @@ def catalog_of(summary, ctx):
     return catalog
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     context = {'goal': GOAL_TEXT.format(service=summary['service']), 'execution_assignment': {
                    name: summary[name] for name in ('service', 'algorithm', 'database', 'resource_id',
                                                     'request', 'immutable_input_versions')},
@@ -125,7 +121,7 @@ def decide(summary, feedback, ctx):
                                       'facts': summary['facts']},
                'current_credit': summary['credit'], 'controller': summary['controller'],
                'time_accounting': time_accounting(ctx.clock.progress_time),
-               'current_report_update': summary['report_update'], 'feedback': feedback}
+               'current_report_update': summary['report_update']}
     context.update(ctx.services['job_access'].read('api_decision_context', summary['resource_id'],
                                                    summary['service']))
     if 'launch_instructions_directory' in ctx.settings:
@@ -141,18 +137,9 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection (old ``apply_response`` for a tool or wait): a rejection creates no unit."""
-    try:
-        Draft202012Validator(output_schema(offered_actions(summary, ctx.settings))).validate(response)
-        selected = response['action']
-        arguments = json.loads(response['arguments_json']) if response['arguments_json'] else {}
-        if selected == 'service_operation':
-            if response['operation'] not in catalog_of(summary, ctx):
-                raise ValueError('operation_not_in_the_service_catalog:' + response['operation'])
-        elif selected in LOOKUP_ACTIONS and not response['operation']:
-            raise ValueError('lookup_requires_the_operation_name')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='selection'))
+    """The model's selection becomes the step (old ``apply_response`` for a tool or wait)."""
+    selected = response['action']
+    arguments = json.loads(response['arguments_json']) if response['arguments_json'] else {}
     report = {'report_update': response['report_update']}
     if selected == 'service_operation':
         return ToolCall('service_operation', {

@@ -6,8 +6,8 @@ Carried from the old ``task.py`` (``ResourcePredictionTask``), ``task_decision.p
 ``decision_inputs.py`` (the part that comes from outside the Episode) and ``decision_state.py``. The old
 decision-exchange loop, the saved decision exchanges, the action cache of the ledger (``cached`` /
 ``save_action``: the system journals each unit), checkpoints and the report redelivery are not carried. The task
-always offers a unit and never ends the Episode: ``action`` accepts one of the offered tools at every decision, a
-selection that names none is rejected with feedback and no unit.
+always offers a unit and never ends the Episode: ``action`` turns the model's selection of one of the offered tools
+into the unit.
 
 **The ledger** is the work table ``HPC_LEDGER`` in custody (``episode_support/jobs/hpc_ledger.py``), not a service
 and not a file. ``hpc_open`` (the first unit: ``decide`` issues it, the model is not offered it) opens the ledger
@@ -46,9 +46,7 @@ import json
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.communication import (
     plain)
@@ -62,8 +60,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_
     validate_commission)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_presence_evidence.hpc_resource_prediction import (
     physical_attempt_key)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 
@@ -583,7 +579,7 @@ def selection_schema(memory_configured):
     return _object({'selection': {'anyOf': options}})
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The first unit opens the ledger (no model is asked). After it the model is shown the commission, the
     measured cases, the ledger, this episode's credit and what it did so far, and selects one tool. The yield
     controller's own state and the progress clock are not shown: nothing in them is the model's to decide."""
@@ -594,7 +590,7 @@ def decide(summary, feedback, ctx):
     context = {'commission': summary['commission'], 'resource': summary['resource'],
                'measured_cases': summary['measured_cases'], 'ledger': summary['ledger_state'],
                'credit': summary['hpc_credit'], 'units_so_far': summary['units_so_far'],
-               'last_outcome': summary['last_outcome'], 'feedback': feedback,
+               'last_outcome': summary['last_outcome'],
                'tools': catalog(memory_configured)}
     if memory_configured:
         context['shared_memory'] = ctx.services['estimate_table'].read('as_record')
@@ -604,11 +600,7 @@ def decide(summary, feedback, ctx):
 
 def action(response, summary, records, ctx):
     schema = selection_schema(bool(ctx.settings['shared_execution_memory']))
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
     selected = decoded['selection']
     # What a tool needs beside the model's arguments (a tool is handed no summary): the ledger it works on, by its
     # id, and the scope of the assignment.

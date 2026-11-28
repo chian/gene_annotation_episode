@@ -37,9 +37,7 @@ and ``tool_knowledge_directory`` (the frozen directory of each library) and ``ta
 from copy import deepcopy
 import inspect
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import (
     TerminalExecution)
@@ -49,8 +47,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     ToolKnowledge, catalog as knowledge_catalog)
 
@@ -249,7 +245,7 @@ def output_schema(summary):
     return generation_schema(answer_schema(summary))
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The lookup of the configured resources first (after they accepted the requests); then one action: the model
     chooses it from the assignment, the resources, what its actions returned so far and their credit."""
     if summary['capabilities'] is None:
@@ -266,21 +262,14 @@ def decide(summary, feedback, ctx):
                'credit': {'handoff_earns_per_resource': summary['handoff_unit'],
                           'resources_with_a_handoff': summary['handoff_resources'],
                           'earned_by_each_action_so_far': summary['credit_by_action']}}
-    if feedback is not None:
-        context['feedback'] = feedback                       # why the last answer was rejected
     return ModelRequest('REASONING', INSTRUCTIONS, context, output_schema(summary))
 
 
 def action(response, summary, records, ctx):
     """The unit of the chosen action: the commission of the chosen resource's request on the launch child that owns
     the resource's kind, or one operation of a library. A lookup's arguments are the model's own; an answer that
-    does not fit the operation's schema is rejected: no unit is created."""
-    schema = answer_schema(summary)
-    try:
-        chosen = decode_response(response, schema)['action']
-        Draft202012Validator(schema).validate({'action': chosen})
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    does not fit the operation's schema fails as an ordinary error."""
+    chosen = decode_response(response, answer_schema(summary))['action']
     if chosen['name'] == 'commission_launch':
         return ChildCall(summary['permitted'][chosen['resource_id']]['slot'], {'resource_id': chosen['resource_id']})
     return ToolCall(chosen['name'], {'operation': chosen['operation'], 'arguments': chosen['arguments']})

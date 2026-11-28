@@ -41,7 +41,7 @@ from dataclasses import dataclass
 
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.sample_context_evidence.process_options import (
     SampleContextEvidenceLibrary, catalog as process_catalog, evidence_axis_instruction_view)
@@ -64,8 +64,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.storag
     COMPONENTS as GRADING_COMPONENTS, LiteratureA108GradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_aggregation import (
     COMPONENTS as AGGREGATION_COMPONENTS)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sample_context_evidence.source_locations import (
@@ -266,8 +264,7 @@ REASON_DESCRIPTION = ('Commit a typed scientific reasoning over the selected tab
                       'with its exact source anchor, together with the contextual grader selected for the '
                       'interpretation (evidence_processing) in this one call. An interpretation is not saved '
                       'without its subscoring sheet; only a source-grounded finding that the examined material has '
-                      'no applicable contextual observation omits grading. A commit with every section empty is '
-                      'rejected.')
+                      'no applicable contextual observation omits grading. ')
 REVISE_DESCRIPTION = (
     "Prepare a different thought pattern and/or selected actual tools for a new child investigating the same "
     "evidence axis. Return its selection for a separately selected child commission with the child's job, scope and "
@@ -585,7 +582,7 @@ TOOLS = {'process_selection': process_selection, 'process_search': process_searc
          'public_taxonomy': public_taxonomy, 'reason': reason}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next tool or child commission, shown the selection and what it names (the evidence axis,
     the thought pattern, the tools), the scope, the finding progress, the working state, its own outcomes, what its
     children returned, the controlled features of the saved sheets, the latest image it looked at, the preparations of revised
@@ -614,45 +611,18 @@ def decide(summary, feedback, ctx):
         'own_outcomes': summary['own_outcomes'], 'last_local_outcome': summary['last_local_outcome'],
         'visual_evidence': summary['visual_evidence'], 'revision_proposals': summary['revision_proposals'],
         'current_findings': summary['finding'], 'child_reports': summary['child_reports'],
-        'tools': catalog(summary, names), 'feedback': feedback, 'tool_knowledge': knowledge,
+        'tools': catalog(summary, names), 'tool_knowledge': knowledge,
     }
     return ModelRequest('REASONING', instructions(process, knowledge), context,
                         generation_schema(selection_schema(summary, names)))
 
 
-def empty_commit(commit, commit_schema):
-    """The old empty-reasoning test: every section the schema names is present or absent and none has a row."""
-    return (set(commit_schema.get('required', commit_schema['properties'])) <= set(commit)
-            <= set(commit_schema['properties']) and all(value == [] for value in commit.values()))
-
-
-def held(records, references):
-    """The old ``reference_in_context`` of the references a model names: each is a record this episode holds."""
-    for reference in references:
-        if not records.holds(reference):
-            raise ContractError('scientific_reference_unavailable', detail={'reference': reference})
-
-
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, or reject it (no unit). An answer that
-    selects no offered tool or child, arguments that do not fit its schema, an empty reasoning commit (except a
-    no-applicable-evidence declaration) or a model-named reference this episode does not hold is invalid."""
+    """Turn the model's answer into one tool call or one child commission, as given."""
     names = offered(summary, ctx.settings)
-    schema = selection_schema(summary, names)
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        name, arguments = value['selection']['tool'], value['selection']['arguments']
-        if name == 'sample_context_evidence':
-            held(records, arguments['evidence_refs'])
-            return ChildCall(name, arguments)
-        if name == 'published_evidence_assessment':
-            held(records, arguments['assignment']['question_context_refs'])
-            return ChildCall(name, arguments)
-        if (name == 'reason' and empty_commit(arguments['commit'], summary['reasoning_schema'])
-                and arguments.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence'):
-            raise ValueError('empty_reasoning_commit')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    value = decode_response(response, selection_schema(summary, names))
+    name, arguments = value['selection']['tool'], value['selection']['arguments']
+    if name in CHILD_SLOTS:
+        return ChildCall(name, arguments)
     return ToolCall(name, {'arguments': arguments, 'scope': summary['scope'], 'selection': summary['selection'],
                            'assignment': summary['assignment']})

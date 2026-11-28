@@ -20,9 +20,7 @@ child writes has no declared table. The calls the episode wants are named in the
 (``handoff_target``) raises where it is reached."""
 from copy import deepcopy
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.perturbation_evidence.execution_contracts import (
     checked)
@@ -30,8 +28,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -198,7 +194,7 @@ def _instructions():
     return GOAL + KNOWLEDGE_INSTRUCTIONS + LAUNCH_INSTRUCTIONS
 
 
-def _context(summary, feedback, ctx):
+def _context(summary, ctx):
     """The old decision context of this episode as named sections of one mapping."""
     return {
         'goal': GOAL,
@@ -221,46 +217,20 @@ def _context(summary, feedback, ctx):
         'returned_feedback': summary['feedback'],
         'requested_information': summary['lookups'],
         'time_accounting': time_accounting(ctx.clock.progress_time),
-        'rejection_feedback': feedback,
         'tool_knowledge': ToolKnowledge(ctx.settings['tool_knowledge_directory']).context(),
         'launch_instruction_library': LaunchInstructions(ctx.settings['launch_instructions_directory']).context()}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if summary['catalog'] is None:
         return ToolCall('result_catalog', {'handoff_ref': summary['handoff_ref'], 'selector': summary['selector']})
-    return ModelRequest('REASONING', _instructions(), _context(summary, feedback, ctx),
+    return ModelRequest('REASONING', _instructions(), _context(summary, ctx),
                         generation_schema(_schema(summary)))
-
-
-def _named_refs(value):
-    """The record references a model-built value names: values under ``ref``, ``..._ref`` and ``..._refs``."""
-    found = []
-    if isinstance(value, dict):
-        for name, child in value.items():
-            if name == 'ref' or name.endswith('_ref'):
-                found.append(child)
-            elif name.endswith('_refs'):
-                found.extend(child)
-            else:
-                found.extend(_named_refs(child))
-    elif isinstance(value, list):
-        for child in value:
-            found.extend(_named_refs(child))
-    return found
 
 
 def action(response, summary, records, ctx):
     schema = _schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-        selection = decoded['selection']
-        unheld = [ref for ref in _named_refs(selection['arguments']) if not records.holds(ref)]
-        if unheld:
-            raise ValueError('record_not_held:' + ','.join(unheld))
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, schema)['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original handoff and selector ride in its arguments.
     envelope = {'handoff_ref': summary['handoff_ref'], 'selector': summary['selector']}

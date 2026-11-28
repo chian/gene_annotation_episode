@@ -25,14 +25,12 @@ search over several returned sources (the search child takes one query), and eve
 ``verified_source_leads``."""
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     RECORD_SCHEMAS, REF, REFS, canonical, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -191,7 +189,7 @@ def write_search(arguments, ctx):
 TOOLS = {'state_query': state_query, WRITE_SEARCH: write_search}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown the assignment, its own outcomes, the searches it wrote and what each
     returned, the controlled features of the A106 sheets saved below, the tools and the search it may commission, the
     measured time and the yield table (the old decision state and inputs, over this episode's summary)."""
@@ -206,7 +204,7 @@ def decide(summary, feedback, ctx):
                'input_list': summary['input_list'], 'consumed_inputs': summary['consumed_inputs'],
                'tools': catalog(), 'child_options': commissions(summary['input_list']),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(), context,
                         generation_schema(selection_schema(summary['input_list'])))
@@ -224,18 +222,9 @@ def validate_selection(value, schema):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission, or reject it (no unit). An answer that selects
-    no offered tool or search, arguments that do not fit its schema, or a search naming a record this episode does
-    not hold is invalid."""
+    """Turn the model's answer into one tool call or one commission."""
     schema = selection_schema(summary['input_list'])
-    try:
-        selection = validate_selection(decode_response(response, schema), schema)
-        if selection['kind'] == 'child':
-            reference = selection['arguments']['search_query_ref']
-            if not records.holds(reference):
-                raise ContractError('literature_reference_unavailable', detail={'reference': reference})
-            return ChildCall(selection['slot'], selection['arguments'])
-        name, arguments = selection['tool'], selection['arguments']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
-    return ToolCall(name, {'arguments': arguments, 'scope': summary['scope']})
+    selection = validate_selection(decode_response(response, schema), schema)
+    if selection['kind'] == 'child':
+        return ChildCall(selection['slot'], selection['arguments'])
+    return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

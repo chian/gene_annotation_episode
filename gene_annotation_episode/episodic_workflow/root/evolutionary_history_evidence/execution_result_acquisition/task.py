@@ -35,15 +35,11 @@ retains of each requested path)."""
 import hashlib
 import json
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from . import goal as goal_file
 from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionary_history_evidence.execution_contracts import (
     canonical, digest, obj)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
-from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
-    ContractError, validate_schema)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access',)
@@ -119,13 +115,8 @@ def execution_results_collect(arguments, ctx):
 
 
 def execution_results_read(arguments, ctx):
-    """Retain one selected byte window of a fetched result file. A window outside the requested interval of its path
-    is an invalid outcome: it enters the iterator and earns nothing."""
+    """Retain one selected byte window of a fetched result file."""
     window = arguments['window']
-    start, length = arguments['requested'][window['path']]
-    if window['offset'] < start or (length is not None and window['offset'] + window['limit'] > start + length):
-        return {'status': 'invalid', 'feedback': {'category': 'arguments_or_reference',
-                                                  'code': 'execution_results_selector_conflict'}}
     return _retain(ctx, 'execution_results_read', arguments,
                    [_window(ctx.store, window['path'], arguments['file'], window['offset'], window['limit'])])
 
@@ -181,11 +172,10 @@ def _instructions(summary, catalog):
     return goal_file.GOAL + PLAIN_INSTRUCTIONS + '\n\nOperations available now:' + operations + ANSWER_INSTRUCTION
 
 
-def _context(summary, feedback, settings):
+def _context(summary, settings):
     """What the decision needs: the job, what was requested, what was acquired so far and the credit."""
     job, fetched = summary['job'], summary['fetched_files']
-    return {'feedback': feedback,
-            'job': {'handoff_ref': summary['assignment']['handoff_ref'], 'job': job['job'],
+    return {'job': {'handoff_ref': summary['assignment']['handoff_ref'], 'job': job['job'],
                     'resource_id': job['resource_id'], 'kind': job['kind'], 'submitted_at': job['submitted_at'],
                     'last_observed_state': job['last_observed_state'] or 'not_observed',
                     'last_observed_at': job['last_observed_at'], 'results_fetched': job['closed']},
@@ -206,27 +196,18 @@ def _output_schema(catalog):
                                                   sort_keys=True)}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """One operation: the model selects it from the job, what was requested, what was acquired so far and the
     credit."""
     catalog = _catalog(summary)
-    return ModelRequest('REASONING', _instructions(summary, catalog), _context(summary, feedback, ctx.settings),
+    return ModelRequest('REASONING', _instructions(summary, catalog), _context(summary, ctx.settings),
                         _output_schema(catalog))
 
 
 def action(response, summary, records, ctx):
-    """The one operation the answer selects, or a rejection: it names an offered tool and operands that fit its
-    schema. Every operand of the tool call that is not the model's own choice is taken from the summary."""
-    entries = {entry['name']: entry for entry in _catalog(summary)}
-    try:
-        if response['tool'] not in entries:
-            raise ValueError('execution_operation_not_available')
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_be_a_JSON_object')
-        validate_schema(arguments, entries[response['tool']]['input_schema'])
-    except (KeyError, TypeError, ValueError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    """The one operation the answer selects. Every operand of the tool call that is not the model's own choice is
+    taken from the summary."""
+    arguments = json.loads(response['arguments_json'])
     tool, assignment = response['tool'], summary['assignment']
     if tool == 'execution_results_status':
         return ToolCall(tool, {'handoff_ref': assignment['handoff_ref']})

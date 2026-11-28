@@ -17,6 +17,5 @@ def yield_controller(initial_credit, settings, parent_input):
 
 
 def items_remaining(summary):
-    """The texts still on the input list: a text leaves it when an extraction of it had every form accepted (or named no
-    method); while a form is refused it stays, and the further attempt is a unit the estimator sees."""
+    """The texts still on the input list: a text leaves it when an extraction of it exists."""
     return len(summary['input_list'])

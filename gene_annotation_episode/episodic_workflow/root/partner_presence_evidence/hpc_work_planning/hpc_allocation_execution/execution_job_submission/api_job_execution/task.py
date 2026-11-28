@@ -13,14 +13,10 @@ the library and no service wraps it. The calls the episode wants are named in th
 from copy import deepcopy
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -202,7 +198,7 @@ def _instructions(summary, settings):
     return text
 
 
-def _context(summary, feedback, ctx):
+def _context(summary, ctx):
     offered = _offered(summary, ctx.settings)
     task = {'assigned_job': summary['message'],
             'execution_assignment': _assignment(summary),
@@ -217,8 +213,7 @@ def _context(summary, feedback, ctx):
                 'latest_own_action': summary['last_local_outcome'],
                 'returned_feedback': summary['feedback'],
                 'requested_information': summary['lookups'],
-                'time_accounting': time_accounting(ctx.clock.progress_time),
-                'rejection_feedback': feedback}
+                'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = {'TASK': task, 'STEERING': steering}
     if 'tool_knowledge_directory' in ctx.settings:
         context['tool_knowledge'] = ToolKnowledge(ctx.settings['tool_knowledge_directory']).context()
@@ -228,26 +223,19 @@ def _context(summary, feedback, ctx):
     return context
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if summary['capabilities'] is None:
         return ToolCall('api_capabilities', {'resource_id': summary['resource_id']})
     schema = strict_output_schema(_schema(_offered(summary, ctx.settings)), open_records_as_text=True,
                                   argument_transport_error=TRANSPORT_ERROR)
-    return ModelRequest('REASONING', _instructions(summary, ctx.settings), _context(summary, feedback, ctx), schema)
+    return ModelRequest('REASONING', _instructions(summary, ctx.settings), _context(summary, ctx), schema)
 
 
 def action(response, summary, records, ctx):
     schema = _schema(_offered(summary, ctx.settings))
-    try:
-        decoded = decode_strict_output(response, schema, open_records_as_text=True,
-                                       argument_transport_error=TRANSPORT_ERROR)
-        Draft202012Validator(schema).validate(decoded)
-        selection = decoded['selection']
-        unheld = [ref for ref in _named_refs(selection['arguments']) if not records.holds(ref)]
-        if unheld:
-            raise ValueError('record_not_held:' + ','.join(unheld))
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    decoded = decode_strict_output(response, schema, open_records_as_text=True,
+                                   argument_transport_error=TRANSPORT_ERROR)
+    selection = decoded['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original assignment and the passed records ride in its arguments.
     envelope = {'assignment': _assignment(summary), 'input_refs': summary['input_refs']}

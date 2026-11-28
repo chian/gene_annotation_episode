@@ -28,9 +28,7 @@ from copy import deepcopy
 import inspect
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import (
     TerminalExecution)
@@ -40,8 +38,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -239,11 +235,11 @@ def _schema(summary):
             'properties': {'selection': {'anyOf': commissions + lookups}}}
 
 
-def _context(summary, feedback, ctx, selected):
+def _context(summary, ctx, selected):
     settings = ctx.settings
     library = LaunchInstructions(settings['launch_instructions_directory'])
     knowledge = ToolKnowledge(settings['tool_knowledge_directory'])
-    context = {'task': _task_text(summary, selected), 'feedback': feedback,
+    context = {'task': _task_text(summary, selected),
                'execution_assignment': summary['assignment'], 'execution_progress': summary['progress'],
                'execution_resource_capabilities': summary['capabilities']['execution_resource_capabilities'],
                'execution_initial_information': summary['capabilities']['execution_initial_information'],
@@ -260,7 +256,7 @@ def _context(summary, feedback, ctx, selected):
     return context
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The lookup of the capabilities first (after the configured resources accepted the requests); then one
     selection: a library lookup or the commission of one permitted request, chosen from the capabilities, the
     inventory, the handoffs received so far and their credit."""
@@ -271,20 +267,16 @@ def decide(summary, feedback, ctx):
     selected = _selected_execution_task(summary, resources)
     instructions = (GOAL + '\n' + ACTION_BOUNDARY + HOST_EXECUTION_GUIDANCE + KNOWLEDGE_INSTRUCTIONS
                     + LAUNCH_INSTRUCTIONS + ANSWER_INSTRUCTION)
-    return ModelRequest('REASONING', instructions, _context(summary, feedback, ctx, selected),
+    return ModelRequest('REASONING', instructions, _context(summary, ctx, selected),
                         generation_schema(_schema(summary)))
 
 
 def action(response, summary, records, ctx):
-    """The one unit the answer selects, or a rejection: a lookup of a library, or the commission of a permitted
+    """The one unit the answer selects: a lookup of a library, or the commission of a permitted
     request on the launch child that owns the resource's kind. The lookups are always acceptable, so a unit is
     always offered."""
     schema = _schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    decoded = decode_response(response, schema)
     selection = decoded['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], {'resource_id': selection['resource_id']})

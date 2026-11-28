@@ -16,17 +16,13 @@ The written search is a ``source`` record of this episode written through the sc
 artifact holds the arguments of the provider literature search (the query, optionally the page size and cursor) as the
 acquisition tools record a provider request. It is no search response, so it is no hit list; the search child reads it
 through custody and runs it."""
-from jsonschema import ValidationError
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
-    REF, canonical, identity, obj, validate_schema)
+    REF, canonical, identity, obj)
 
 from .goal import GOAL
 
@@ -120,7 +116,7 @@ def offered_actions(summary, ctx):
     return [entry['name'] for entry in catalog(summary['input_list'])]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next search or child commission, shown the assignment, the searches it wrote, the input
     list, what the child returned, the credit definition, the tools, the measured time and the yield table."""
     context = {'goal': GOAL, 'scope': summary['scope'], 'literature_assignment': summary['literature_assignment'],
@@ -131,27 +127,19 @@ def decide(summary, feedback, ctx):
                'held_record_refs': summary['held_record_refs'], 'written_searches': summary['written_searches'],
                'input_list': summary['input_list'], 'consumed_inputs': summary['consumed_inputs'],
                'child_returns': summary['child_reports'], 'tools': catalog(summary['input_list']),
-               'feedback': feedback, 'action_yields': summary['action_yields'],
+               'action_yields': summary['action_yields'],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     return ModelRequest('REASONING', instructions(), context,
                         generation_schema(selection_schema(summary['input_list'])))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one written search or one child commission, or reject it (no unit). An answer that
-    selects no offered tool or slot, arguments that do not fit its schema, or a search this episode does not hold is
-    invalid (validation of the model's own answer). What ``msg_to_child`` builds is not checked here: a wrong
-    commission fails where the child is built."""
+    """Turn the model's answer into one written search or one child commission. What ``msg_to_child`` builds is not
+    checked here: a wrong commission fails where the child is built."""
     schema = selection_schema(summary['input_list'])
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-        name, arguments = selection['tool'], selection['arguments']
-        if selection['kind'] == 'child' and not records.holds(arguments['search_query_ref']):
-            raise ValueError('literature_reference_unavailable:' + arguments['search_query_ref'])
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    value = decode_response(response, schema)
+    selection = value['selection']
+    name, arguments = selection['tool'], selection['arguments']
     if selection['kind'] == 'child':
         return ChildCall(name, arguments)
     return ToolCall(name, {'arguments': arguments, 'scope': summary['scope']})

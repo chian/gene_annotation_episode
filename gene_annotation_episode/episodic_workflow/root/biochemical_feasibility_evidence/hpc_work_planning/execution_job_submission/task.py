@@ -7,14 +7,10 @@ controller stops the Episode.
 
 Submitting is the route child's: this episode calls no job service itself (``SERVICES = ()``); the services the
 route children need are theirs."""
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -80,7 +76,7 @@ def _launch_instruction_context(settings, summary):
     return context
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     context = {'goal': GOAL,
                'execution_assignment': {name: summary[name] for name in
                                         ('requests', 'immutable_input_versions', 'constraints')},
@@ -92,7 +88,6 @@ def decide(summary, feedback, ctx):
                'completed_action_reports': [*summary['commissioned'], *summary['lookups']],
                'child_options': CHILD_OPTIONS,
                'tools': TOOL_DESCRIPTIONS,
-               'feedback': feedback,
                'controller': summary['controller'],
                'time_accounting': time_accounting(ctx.clock.progress_time),
                **_launch_instruction_context(ctx.settings, summary)}
@@ -106,13 +101,8 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer is one selection; an answer that is not one is rejected."""
-    schema = action_schema(summary['eligible'])
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='invalid_action'))
+    """The model's answer is one selection."""
+    decoded = decode_strict_output(response, action_schema(summary['eligible']), **TRANSPORT)
     selection = decoded['selection']
     if selection['kind'] == 'tool':
         return ToolCall(selection['tool'], {})

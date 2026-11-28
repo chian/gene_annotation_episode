@@ -29,12 +29,11 @@ def ceiling(summary, records, action_type, arguments, ctx):
     The credit is four terms, each earned once and only for what is new in this
     commission: an estimate held (information_unit), the job launched (handoff_unit), the job known ended (information_unit)
     and the graded alignment held (graded_unit; only when ``until`` is ``extracted``). A unit can add at most the terms it
-    can still newly earn; each action's checks (``bvbrc_job_child.check_*``) refuse it outside one state, and a refused action
-    has ceiling 0.
+    can still newly earn; outside the state where it can earn, an action has ceiling 0.
 
     * ``estimate``: the estimate term, once: information_unit, unless the commission resumes a job (nothing of it is new),
       an estimate was already completed (the term is held for good), or a job is launched, finished or failed (refused).
-    * ``launch``: the handoff term, once: handoff_unit, only in state ``estimated`` (the gate: an estimate held, no job
+    * ``launch``: the handoff term, once: handoff_unit, only in state ``estimated`` (an estimate held, no job
       running, finished or extracted, no failure waiting), not resumed, and not when a launch already completed.
     * ``monitor``: the ended term: information_unit, only when ``until`` is ``extracted``, the state is ``launched`` (the
       only state the check accepts), the job was not already known ended and no status already showed it ended.

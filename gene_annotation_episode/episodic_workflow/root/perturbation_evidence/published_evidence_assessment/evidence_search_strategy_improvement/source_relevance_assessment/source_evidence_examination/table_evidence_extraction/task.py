@@ -1,8 +1,7 @@
 """The task: one action, ``extract``, on ONE table region (a byte window of the page's source that holds a table). The model
 is asked, with the table, to fill the perturbation form (the library's ``literature_leaf_extraction``: quotations only, every
-quotation found once in the table; the model is told how a table states a value, ``READING``). ``action`` checks the answer
-(an answer that is not in the form, or a quotation that is not in the table exactly once, is rejected before any unit exists
-and ``decide`` asks again with the reason). The unit, ``extract``, saves the perturbation sheet through the population route
+quotation found once in the table; the model is told how a table states a value, ``READING``). ``action`` turns the answer into the
+step (an answer that is not in the form, or a quotation that is not in the table exactly once, is an error). The unit, ``extract``, saves the perturbation sheet through the population route
 over the custody-scoped store; a refusal of the route is the unit's ``invalid`` outcome and enters the iterator. The region is
 the leaf's one input unit (``input_list``): once extracted it is consumed (nano-graphrag's selected table region) and never
 offered again. The selection is a byte window only: the leaf has no reading tool for a sheet's rows, no reasoning commit, no
@@ -22,12 +21,12 @@ READING = (
     'than once, extend the quotation along its row until it occurs once.')
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The extraction of the table region while it is unread (``input_list``); once extracted it is consumed, the yield
     estimator ends the episode, and a decision asked for with an empty input list is an error."""
     if not summary['input_list']:
         raise LookupError('leaf_input_list_empty:' + TEXT)
-    return extraction_request(summary['table'], feedback, text=TEXT, reading=READING)
+    return extraction_request(summary['table'], None, text=TEXT, reading=READING)
 
 
 def action(response, summary, records, ctx):

@@ -2,7 +2,7 @@
 
 REASONING_COMMIT_REQUIREMENT = (
     'A common scientific reason action needs at least one proposed commit row. '
-    'A request with every commit section empty is rejected before acquisition '
+    'A request with every commit section empty fails before acquisition '
     'and creates no completed-action observation. A return-form update alone '
     'does not make that request executable. Where the supplied action schema '
     'explicitly permits evidence_processing.kind=no_applicable_evidence, its '
@@ -186,9 +186,7 @@ of your own actual prior decisions, not a generated scientific summary. Use the
 ordinary episode.history tool when an older selected action, exact outcome or
 admitted direct-child form matters. Its indices belong only to this Episode;
 another Episode's same index names different work. A failed saved outcome stays
-failed. Where the journal retained a pre-execution rejection, its status is
-rejected and view=records supplies the original rejection_feedback separately
-from an executed outcome. Reading history does not execute that work again.
+failed. Reading history does not execute that work again.
 A selected history read is one ordinary action with its actual zero or changed progress, while
 automatic context restoration creates no completed action. Current report
 values retain their actual current_report_basis_refs, not a later tool result.

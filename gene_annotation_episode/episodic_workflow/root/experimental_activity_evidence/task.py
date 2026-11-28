@@ -33,7 +33,7 @@ children), never prose. The owner's grading instructions are part of every decis
 
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.experimental_activity_evidence.experimental_database_acquisition import (
@@ -46,7 +46,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.expe
     VERSION as INSTRUCTION_VERSION, instruction_view)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
 from gene_annotation_episode.episodic_workflow.episode_support.literature.grading.experimental_activity_evidence.literature_reasoning import (
-    REASON_DESCRIPTION, empty_commit, reason as reasoning_unit, reason_schema as reasoning_schema)
+    REASON_DESCRIPTION, reason as reasoning_unit, reason_schema as reasoning_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_grading_instructions import (
     grading_section)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.experimental_activity_evidence.literature_investigation_prompt import (
@@ -56,8 +56,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.reader
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     REF, REFS, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.experimental_database_records import (
@@ -599,7 +597,7 @@ def instructions(goal_text, *, knowledge):
     return text + CHILD_GUIDANCE
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next tool or child, shown the commission, the evidence-axis and thought-pattern
     guidance, the working state, the records it holds, the finding progress and its credit definition, its own
     outcomes, the children's returns, the tools, the measured time and the yield table (the old decision inputs
@@ -632,48 +630,22 @@ def decide(summary, feedback, ctx):
                'child_options': child_options(), 'tools': catalog(names, commit_schema),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': summary['action_yields'],
+        'action_yields': summary['action_yields'],
         'tool_knowledge': None if knowledge_directory is None else ToolKnowledge(knowledge_directory).context()},
         conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(goal_text, knowledge=context.get('tool_knowledge')), context,
                         strict_output_schema(selection_schema(names, commit_schema), **TRANSPORT))
 
 
-def validate_selection(value, schema):
-    validate_schema(value, schema)
-    return value['selection']
-
-
-def named_records(slot, arguments):
-    """The records the model's own commission names (the old ``evidence_refs``; a literature commission names its
-    question context and the proposed annotation, and no sources: the literature chain finds its own)."""
-    assignment = arguments['assignment']
-    if slot == 'experimental_activity_evidence':
-        return [*assignment['evidence_refs'], *([assignment['proposed_annotation_ref']]
-                                                  if 'proposed_annotation_ref' in assignment else [])]
-    return [*assignment['question_context_refs'], assignment['proposed_annotation_ref']]
-
-
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, or reject it (no unit). An answer that
-    selects no offered tool or slot, arguments that do not fit their schema, an empty reasoning commit, or a
-    commission naming a record this episode does not hold is invalid (validation of the model's own answer).
-    What ``msg_to_child`` builds is not checked here: a wrong commission fails where the child is built."""
+    """Turn the model's answer into one tool call or one child commission, as given. What cannot be turned into a
+    step fails with its own error; what ``msg_to_child`` builds is not checked here: a wrong commission fails where
+    the child is built."""
     names = offered(summary)
-    commit_schema = summary['reasoning_schema']
-    schema = selection_schema(names, commit_schema)
-    try:
-        selection = validate_selection(decode_strict_output(response, schema, **TRANSPORT), schema)
-        if selection['kind'] == 'child':
-            for reference in named_records(selection['slot'], selection['arguments']):
-                if not records.holds(reference):
-                    raise ContractError('reference_unavailable', detail={'reference': reference})
-            return ChildCall(selection['slot'], selection['arguments'])
-        name, arguments = selection['tool'], selection['arguments']
-        if name == 'reason' and empty_commit(arguments['commit'], commit_schema) and (
-                arguments.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence'):
-            raise ValueError('empty_reasoning_commit')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
-    return ToolCall(name, {'arguments': arguments, 'scope': summary['scope'], 'selection': summary['selection'],
-                           'proposed_annotation_ref': summary['proposed_annotation_ref']})
+    schema = selection_schema(names, summary['reasoning_schema'])
+    selection = decode_strict_output(response, schema, **TRANSPORT)['selection']
+    if selection['kind'] == 'child':
+        return ChildCall(selection['slot'], selection['arguments'])
+    return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope'],
+                                        'selection': summary['selection'],
+                                        'proposed_annotation_ref': summary['proposed_annotation_ref']})

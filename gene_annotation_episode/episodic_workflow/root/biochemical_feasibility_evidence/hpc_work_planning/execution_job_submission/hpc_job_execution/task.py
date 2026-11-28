@@ -11,9 +11,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import PurePosixPath
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from .goal import GOAL
 
@@ -25,8 +23,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.biochemical_feasibility_evidence.terminal_execution import (
     TerminalExecution)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.practical_execution_records import (
@@ -120,7 +116,7 @@ def _launch_instructions(settings, assignment):
     return library, context, text
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     assignment = summary['assignment']
     _, library_context, resource_text = _launch_instructions(ctx.settings, assignment)
     context = {'goal': GOAL,
@@ -140,7 +136,6 @@ def decide(summary, feedback, ctx):
                                              'finished_at': receipt['finished_at']}
                                             for receipt in summary['receipts']],
                'last_local_outcome': summary['last_outcome'],
-               'feedback': feedback,
                'controller': summary['controller'],
                'time_accounting': time_accounting(ctx.clock.progress_time),
                'tools': [TOOL_DESCRIPTION],
@@ -150,12 +145,8 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer is one ``exec_command``; an answer that is not one is rejected."""
-    try:
-        selected = decode_strict_output(response, ACTION_SCHEMA, **TRANSPORT)
-        Draft202012Validator(ACTION_SCHEMA).validate(selected)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='invalid_action'))
+    """The model's answer is one ``exec_command``."""
+    selected = decode_strict_output(response, ACTION_SCHEMA, **TRANSPORT)
     return ToolCall('exec_command', {'command': selected['arguments'], 'assignment': summary['assignment'],
                                      'context_before': summary['context']})
 

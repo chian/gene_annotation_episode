@@ -21,14 +21,12 @@ from dataclasses import dataclass
 
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.literature_grading_storage import (
     LiteratureA108GradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.sample_context_evidence.literature_aggregation_storage import (
     LiteratureA108AggregationRepository)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -195,7 +193,7 @@ def offered_actions(summary, ctx):
     return [entry['name'] for entry in catalog()]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next read or child commission, shown the assignment, its own reads, the credit definition,
     what the child returned (its credit and the features of its findings), the tools, the measured time and the yield
     table (the old decision state and inputs, over this episode's summary)."""
@@ -205,23 +203,17 @@ def decide(summary, feedback, ctx):
                'literature_goal_plan': summary['literature_goal_plan'],
                'credit_binding': summary['credit_binding'], 'last_local_outcome': summary['last_local_outcome'],
                'held_record_refs': summary['held_record_refs'], 'child_returns': summary['child_reports'],
-               'tools': catalog(), 'feedback': feedback, 'action_yields': summary['action_yields'],
+               'tools': catalog(), 'action_yields': summary['action_yields'],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     return ModelRequest('REASONING', instructions(), context, generation_schema(selection_schema()))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, or reject it (no unit). An answer that
-    selects no offered tool or slot or arguments that do not fit its schema is invalid (validation of the model's own
-    answer). What ``msg_to_child`` builds is not checked here: a wrong commission fails where the child is built."""
+    """Turn the model's answer into one tool call or one child commission. What ``msg_to_child`` builds is not checked
+    here: a wrong commission fails where the child is built."""
     schema = selection_schema()
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-        name, arguments = selection['tool'], selection['arguments']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, schema)['selection']
+    name, arguments = selection['tool'], selection['arguments']
     if selection['kind'] == 'child':
         return ChildCall(name, arguments)
     return ToolCall(name, {'arguments': arguments, 'scope': summary['scope'],

@@ -10,9 +10,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.gene_context_evidence.acquisition import (
     AcquisitionError)
@@ -20,12 +18,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_con
     finalize_scientific_command, terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
-from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.gene_context_evidence.terminal_execution import (
-    TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 
@@ -134,7 +128,7 @@ def _history(receipts):
             for index, receipt in enumerate(receipts)]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     assignment = summary['assignment']
     instructions = INSTRUCTIONS
     directory = ctx.settings.get('launch_instruction_directory')
@@ -150,7 +144,7 @@ def decide(summary, feedback, ctx):
                'execution_progress': summary['execution_progress'],
                'execution_completion': summary['execution_completion'],
                'requested_action_history': _history(summary['receipts']),
-               'feedback': feedback, 'tools': [EXEC_COMMAND]}
+               'tools': [EXEC_COMMAND]}
     if summary['receipts']:
         context['last_local_outcome'] = summary['receipts'][-1]
     if 'controller' in summary:
@@ -159,14 +153,7 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The model's answer becomes one ``exec_command`` unit, or is rejected as an invalid answer."""
-    try:
-        decoded = decode_response(response, SELECTION_SCHEMA)
-        Draft202012Validator(SELECTION_SCHEMA).validate(decoded)
-        call = decoded['selection']['arguments']
-        TerminalExecution(ctx.settings['resource'], coordinator_workspace=ctx.settings['coordinator_workspace']
-                          ).validate_action(summary['assignment'], 'exec_command', call)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    """The model's answer becomes one ``exec_command`` unit."""
+    call = decode_response(response, SELECTION_SCHEMA)['selection']['arguments']
     return ToolCall('exec_command', {**call, 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

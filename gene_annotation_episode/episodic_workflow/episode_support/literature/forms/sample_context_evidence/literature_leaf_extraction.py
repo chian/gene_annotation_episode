@@ -13,8 +13,7 @@ scientific rows is never held without its saved sheet. The one action is ``extra
 assesses anything on its own, no population tool and no access tool. An item that has been extracted is done (nano-graphrag's
 processed chunk), whatever the unit's outcome was: it is never offered again.
 
-``extraction_call`` checks the answer against the form (an answer that is not in the form is rejected before any unit exists
-and ``decide`` asks again with the reason); ``extract`` is the unit: the library's required-grading ``execute`` on the
+``extraction_call`` decodes the answer into the call; ``extract`` is the unit: the library's required-grading ``execute`` on the
 custody-scoped store and, with the source lead, the validated lead in the same transaction. A returned invalid or failed
 outcome is the unit's outcome like any other."""
 import re
@@ -22,7 +21,7 @@ from dataclasses import dataclass
 
 from jsonschema import ValidationError
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.communication import plain
@@ -43,8 +42,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.reader
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.literature_grading_storage import (
     LiteratureA108GradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
@@ -225,7 +222,7 @@ def extraction_state(view, spans):
     }
 
 
-def extraction_request(summary, feedback, ctx, *, goal, text):
+def extraction_request(summary, ctx, *, goal, text):
     """The model request: the one item (as segments), the claim and the records it may refer to, the credit definition, the
     findings so far, the measured time and the yield table. An empty input list is asked for no decision."""
     if not summary['input_list']:
@@ -238,34 +235,17 @@ def extraction_request(summary, feedback, ctx, *, goal, text):
                'held_record_refs': summary['held_record_refs'], 'current_findings': summary['finding'],
                'source_lead_dispositions': summary['source_lead_dispositions'],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     schema = selection_schema(summary['reasoning_schema'])
     return ModelRequest('REASONING', extraction_instructions(text=text, goal=goal), context, generation_schema(schema))
 
 
-def empty_commit(commit, commit_schema):
-    """Every section the schema names is present or absent and none has a row."""
-    return (set(commit_schema.get('required', commit_schema['properties'])) <= set(commit)
-            <= set(commit_schema['properties']) and all(value == [] for value in commit.values()))
-
-
 def extraction_call(response, summary):
-    """Turn the model's answer into the one extract call, or reject it (no unit): an answer that is not in the form, or an
-    empty commit that has neither the no-applicable-evidence declaration nor a source lead. The call carries the leaf's
-    reading assignment (``literature_assignment``: the page, and the grading components the parent requested)."""
-    commit_schema = summary['reasoning_schema']
-    schema = selection_schema(commit_schema)
-    try:
-        selection = decode_response(response, schema)
-        validate_schema(selection, schema)
-        arguments = selection['selection']['arguments']
-        if (empty_commit(arguments['commit'], commit_schema)
-                and arguments.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence'
-                and 'source_lead' not in arguments):
-            raise ValueError('empty_reasoning_commit')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's answer into the one extract call. The call carries the leaf's reading assignment
+    (``literature_assignment``: the page, and the grading components the parent requested)."""
+    selection = decode_response(response, selection_schema(summary['reasoning_schema']))
+    arguments = selection['selection']['arguments']
     return ToolCall(ACTION, {'arguments': arguments, 'scope': summary['scope'],
                              'page_source_ref': summary['page']['source_ref'],
                              'proposed_annotation_ref': summary['proposed_annotation_ref'],

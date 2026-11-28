@@ -19,14 +19,12 @@ results children (not a part of nano-graphrag's literature shape), and every tas
 ``verified_source_leads``."""
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     RECORD_SCHEMAS, REF, REFS, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -161,7 +159,7 @@ async def state_query(arguments, ctx):
 TOOLS = {'state_query': state_query}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown the assignment, its own reads, the controlled features of the A106
     sheets saved below, the reports of its strategy investigations, the tools and the child it may commission, the
     measured time and the yield table (the old decision state and inputs, over this episode's summary)."""
@@ -175,7 +173,7 @@ def decide(summary, feedback, ctx):
                'child_reports': summary['child_reports'],
                'tools': catalog(), 'child_options': commissions(),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(), context, generation_schema(selection_schema()))
 
@@ -191,18 +189,10 @@ def validate_selection(value, schema):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission, or reject it (no unit). An answer that selects
-    no offered tool or child, arguments that do not fit its schema, or a commission naming a context record this
-    episode does not hold is invalid."""
+    """Turn the model's answer into one tool call or one commission. What cannot be turned into a step fails with
+    its own error."""
     schema = selection_schema()
-    try:
-        selection = validate_selection(decode_response(response, schema), schema)
-        if selection['kind'] == 'child':
-            for reference in selection['arguments']['question_context_refs']:
-                if not records.holds(reference):
-                    raise ContractError('literature_reference_unavailable', detail={'reference': reference})
-            return ChildCall(selection['slot'], selection['arguments'])
-        name, arguments = selection['tool'], selection['arguments']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
-    return ToolCall(name, {'arguments': arguments, 'scope': summary['scope']})
+    selection = validate_selection(decode_response(response, schema), schema)
+    if selection['kind'] == 'child':
+        return ChildCall(selection['slot'], selection['arguments'])
+    return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

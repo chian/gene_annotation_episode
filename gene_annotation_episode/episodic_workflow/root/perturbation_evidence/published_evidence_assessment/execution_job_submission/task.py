@@ -27,11 +27,8 @@ old shared root; the library has no copy and no service wraps it. The call this 
 ``LinkError('service_required:...')``."""
 from copy import deepcopy
 
-from jsonschema import ValidationError
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.perturbation_evidence.literature_investigation_prompt import (
@@ -39,10 +36,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
-from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
-    obj, validate_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -63,8 +57,7 @@ CHILD_SLOT = 'launch_api'
 # The old ``launch_operation_catalog``: the one operation of this episode's own tool.
 CAPABILITIES_DESCRIPTION = ('Read the actual caller-bound resource configuration and already recorded inventory; '
                             'no discovery or selection.')
-REASON_DESCRIPTION = ('Commit a typed scientific reasoning over the records you hold. A commit with every section '
-                      'empty is rejected.')
+REASON_DESCRIPTION = ('Commit a typed scientific reasoning over the records you hold.')
 
 
 def checked_resources(settings):
@@ -133,11 +126,10 @@ def named_refs(value):
 def reason(arguments, ctx):
     """Commit the model's typed reasoning (the old ``Store.commit_reasoning`` path of ``execute``; the owner of the
     interpretation accounts is named by the system). A reference the payload names that this Episode does not hold
-    is an invalid outcome and nothing is committed."""
+    raises and nothing is committed."""
     unheld = [ref for ref in named_refs(arguments['commit']) if not ctx.store.holds(ref)]
     if unheld:
-        return {'status': 'invalid', 'record_refs': [], 'changed_record_refs': [], 'result': None,
-                'feedback': {'category': 'arguments_or_reference', 'code': 'record_not_held:' + ','.join(unheld)}}
+        raise LookupError('record_not_held:' + ','.join(unheld))
     return ctx.store.commit_reasoning(arguments['commit'], arguments['scope'], ctx.operation_key)
 
 
@@ -184,7 +176,7 @@ def child_options(summary):
             for resource_id in summary['input_list']]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next action, shown the commission, the received handoffs, the credit binding, the
     capabilities of the configured resources (a recorded read of the job-access service), the children it may
     commission, the measured time, the yield table and the library listings (the old decision state and inputs,
@@ -212,7 +204,7 @@ def decide(summary, feedback, ctx):
                'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
         **initial_decision_context(settings, lambda resource_id: service.read('api_capabilities', resource_id)),
-        'feedback': feedback, 'action_yields': summary['action_yields'],
+        'action_yields': summary['action_yields'],
         'tool_knowledge': knowledge,
         'launch_instruction_library': None if launch is None else launch.context(),
         'selected_launch_instructions': (None if launch is None or summary['launch_instructions'] is None
@@ -226,37 +218,17 @@ def decide(summary, feedback, ctx):
                         context, generation_schema(schema))
 
 
-def empty_commit(commit, commit_schema):
-    """The old empty-reasoning test (``reasoning_has_task_content``): every section the schema names is present or
-    absent and none has a row."""
-    return (set(commit_schema.get('required', commit_schema['properties'])) <= set(commit)
-            <= set(commit_schema['properties']) and all(value == [] for value in commit.values()))
-
-
 def action(response, summary, records, ctx):
     """Turn the model's answer into the capabilities read, the reasoning commit or the commission of one permitted
-    resource's request, or reject it (no unit). An answer that does not fit the schema, an empty reasoning commit,
-    or a resource the commissioner did not permit is invalid. The capabilities tool is always acceptable, so a unit
-    is always offered. A permitted resource that the run's settings do not bind is a configuration conflict and
+    resource's request. A permitted resource that the run's settings do not bind is a configuration conflict and
     raises (the old ``execution_resource_not_bound``)."""
-    eligible = summary['input_list']
-    commit_schema = summary['reasoning_schema']
-    schema = selection_schema(eligible, commit_schema)
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-        if selection['kind'] == 'tool':
-            if selection['tool'] == REASON_TOOL and empty_commit(selection['arguments']['commit'], commit_schema):
-                raise ValueError('empty_reasoning_commit')
-            if selection['tool'] == CAPABILITIES_TOOL:
-                return ToolCall(CAPABILITIES_TOOL, {})
-            return ToolCall(REASON_TOOL, {'commit': selection['arguments']['commit'], 'scope': summary['scope']})
-        resource_id = selection['resource_id']
-        if resource_id not in eligible:
-            raise ValueError('execution_resource_not_permitted:' + resource_id)
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    schema = selection_schema(summary['input_list'], summary['reasoning_schema'])
+    selection = decode_response(response, schema)['selection']
+    if selection['kind'] == 'tool':
+        if selection['tool'] == CAPABILITIES_TOOL:
+            return ToolCall(CAPABILITIES_TOOL, {})
+        return ToolCall(REASON_TOOL, {'commit': selection['arguments']['commit'], 'scope': summary['scope']})
+    resource_id = selection['resource_id']
     if resource_id not in checked_resources(ctx.settings):
         raise ValueError('execution_resource_not_bound')
     return ChildCall(CHILD_SLOT, {'resource_id': resource_id})

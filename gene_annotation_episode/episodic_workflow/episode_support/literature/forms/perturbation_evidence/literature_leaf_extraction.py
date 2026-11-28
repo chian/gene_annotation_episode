@@ -11,29 +11,23 @@ as source quotations, the design and measurement interpretations as a fixed voca
 reported arm summaries (``source_measurements``). What the model fills is that form without what code sets (the source, the
 source kind, the retained-data reference) and without the assessment of an experiment (a leaf holds no experiment record to
 assess), and with every source witness as a quotation only. ``extraction_call`` finds each quotation in the item (it must
-occur exactly once; otherwise the answer is rejected before any unit exists and ``decide`` asks again with the reason), turns it
-into the witness the population route reads (the source, the page's representation and the byte interval) and checks the
-whole against the population schema. The unit, ``extract`` (``perturbation_extraction``), then saves the sheet through the
+occur exactly once; otherwise the call fails with an error), turns it
+into the witness the population route reads (the source, the page's representation and the byte interval). The unit, ``extract`` (``perturbation_extraction``), then saves the sheet through the
 population route over the custody-scoped store: the route authenticates every quotation against the source bytes, reads the
 numbers from them (the model never types one) and computes the sheet's cells. A route refusal is the unit's ``invalid`` outcome;
 it enters the iterator like any returned outcome."""
 from copy import deepcopy
 from functools import lru_cache
 
-from jsonschema import ValidationError
+from episode_runtime import ModelRequest, ToolCall
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.literature.inputs.perturbation_evidence.literature_perturbation_inputs import (
     perturbation_population_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage import literature_population_route as route
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
-    obj, source_location_inputs, validate_schema)
+    obj, source_location_inputs)
 
 OPERATION = 'literature.perturbation.populate'
 SOURCE_KIND = 'primary_source'      # a leaf reads a published source
@@ -115,27 +109,22 @@ def located(value, data, offset, source_ref, representation):
     return {key: located(child, data, offset, source_ref, representation) for key, child in value.items()}
 
 
-def extraction_request(content, feedback, *, text, reading=''):
+def extraction_request(content, *, text, reading=''):
     """The model request of one extraction of ``content`` (the text the episode reads, shown in the context under the key
-    ``text``); ``feedback`` is why the previous answer was rejected (None at first)."""
-    context = {text: content, 'previous_answer_was_rejected_because': feedback}
+    ``text``)."""
+    context = {text: content}
     return ModelRequest('REASONING', extraction_instructions(text, reading), context,
                         generation_schema(deepcopy(answer_schema())))
 
 
 def extraction_call(response, content, *, page, offset, scope, assignment, proposed_annotation_ref):
     """The ``extract`` call of the model's ``response`` to an extraction of ``content`` (the item that starts at byte
-    ``offset`` of the page's artifact): the quotations are found in the item and the answer is checked against the population
-    schema; a refused answer raises ``Rejected`` with the reason, before any unit exists. The call's arguments are the
+    ``offset`` of the page's artifact): the quotations are found in the item; a quotation not found exactly once is a
+    ``ValueError``. The call's arguments are the
     envelope the population route reads."""
-    try:
-        answer = decode_response(response, answer_schema())
-        validate_schema(answer, answer_schema())
-        arguments = {'source_ref': page['source_ref'], 'source_kind': SOURCE_KIND, 'data_source_ref': None,
-                     **located(answer, content.encode('utf-8'), offset, page['source_ref'], page['representation'])}
-        validate_schema(arguments, population_schema())
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    answer = decode_response(response, answer_schema())
+    arguments = {'source_ref': page['source_ref'], 'source_kind': SOURCE_KIND, 'data_source_ref': None,
+                 **located(answer, content.encode('utf-8'), offset, page['source_ref'], page['representation'])}
     return ToolCall('extract', {'arguments': arguments, 'scope': scope, 'page_source_ref': page['source_ref'],
                                 'assignment': assignment, 'proposed_annotation_ref': proposed_annotation_ref})
 

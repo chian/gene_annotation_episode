@@ -17,7 +17,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.gene_context_evidence.acquisition import (
     AcquisitionError)
@@ -25,8 +25,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_con
     finalize_scientific_command)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
@@ -125,7 +123,7 @@ def exec_command(arguments, ctx):
 TOOLS = {'exec_command': exec_command}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next command, with the assignment, the resource, the progress and the last receipt."""
     access = ctx.services['job_access']
     assignment = summary['assignment']
@@ -140,7 +138,7 @@ def decide(summary, feedback, ctx):
         'coordinator_workspace': access.read('coordinator_workspace'),
         'execution_progress': summary['progress'], 'execution_completion': summary['completion'],
         'current_credit': summary['credit'], 'working_context': summary['context'],
-        'actions': summary['actions'], 'last_receipt': summary['last_receipt'], 'feedback': feedback,
+        'actions': summary['actions'], 'last_receipt': summary['last_receipt'],
         'tools': [EXEC_COMMAND]}
     if 'launch_instructions' in assignment:
         context['selected_launch_instructions'] = access.read('launch_instruction_sections',
@@ -151,11 +149,8 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the model chose; an answer that does not fit the schema is rejected with its diagnostic."""
-    try:
-        selection = decode_response(response, ACTION_SCHEMA)['selection']
-        Draft202012Validator(SELECTION_SCHEMA).validate(selection)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """The one command the model chose; an answer that does not fit the schema fails with its error."""
+    selection = decode_response(response, ACTION_SCHEMA)['selection']
+    Draft202012Validator(SELECTION_SCHEMA).validate(selection)
     return ToolCall('exec_command', {'command': selection['arguments'], 'assignment': summary['assignment'],
                                      'context_before': summary['context']})

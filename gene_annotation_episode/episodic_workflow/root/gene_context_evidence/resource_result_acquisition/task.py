@@ -27,11 +27,7 @@ from __future__ import annotations
 
 import inspect
 
-from collections.abc import Mapping
-
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
@@ -40,12 +36,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting impo
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.gene_context_evidence.literature_investigation_prompt import (
     INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.readers.sequence_alignment.gene_context_evidence.read_mapping import (
-    parameter_schema_failure)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
     CAPABILITY_SCHEMA, _validate, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -150,7 +142,7 @@ def _selection_schema(catalog, reasoning_schema):
 
 # -- the decision ------------------------------------------------------------------------------------
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     resources = ctx.services['resources']
     assignment = summary['assignment']
     catalog = _tools(resources, assignment)
@@ -165,7 +157,7 @@ def decide(summary, feedback, ctx):
                'own_outcomes': summary['outcome_log'], 'last_outcome': summary['last_outcome'],
                'current_report_update': summary['interpretation'], 'controller': summary['controller'],
                'time_accounting': time_accounting(ctx.clock.progress_time),
-               'feedback': feedback if feedback is not None else summary['feedback']}
+               'feedback': summary['feedback']}
     context = extend_context(context, {
         'tool_knowledge': knowledge, 'launch_instruction_library': launch_library},
         conflict='initial_binding_context_field_conflict')
@@ -175,47 +167,11 @@ def decide(summary, feedback, ctx):
                         context, generation_schema(schema))
 
 
-def _empty_commit(commit, reasoning_schema):
-    """The old test for a reason action with every commit section empty."""
-    required = set(reasoning_schema.get('required', reasoning_schema['properties']))
-    return (required <= set(commit) <= set(reasoning_schema['properties'])
-            and all(value == [] for value in commit.values()))
-
-
-def _reject(error, selection, schema):
-    """The old ``reject_invalid_action`` for this episode: the schema diagnostic and, for a ``reads.map`` selection
-    whose integer parameter failed its range, the native parameter feedback of the old ``reads.map`` branch. The
-    contract-information, component-channel and BV-BRC results-child branches belong to episodes that have those
-    contracts or children; this one has neither."""
-    feedback = rejection_feedback(error, category='action_contract')
-    if (isinstance(error, ValidationError) and isinstance(selection, Mapping) and selection.get('kind') == 'tool'
-            and selection.get('tool') == 'reads.map'):
-        branches = schema['properties']['selection']['anyOf']
-        for branch_error in error.context:
-            branch_path = list(branch_error.schema_path)
-            if not branch_path or not isinstance(branch_path[0], int):
-                continue
-            if branches[branch_path[0]].get('properties', {}).get('tool', {}).get('const') != 'reads.map':
-                continue
-            detail = parameter_schema_failure(branch_error, path_prefix=('arguments',))
-            if detail is not None:
-                feedback.update(detail)
-                break
-    return Rejected(feedback)
-
-
 def action(response, summary, records, ctx):
     assignment = summary['assignment']
     catalog = _tools(ctx.services['resources'], assignment)
     schema = _selection_schema(catalog, summary['reasoning_schema'])
-    selection = None
-    try:
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-        if selection['kind'] == 'reason' and _empty_commit(selection['commit'], summary['reasoning_schema']):
-            raise ValueError('empty_reasoning_commit')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise _reject(error, selection, schema) from error
+    selection = decode_response(response, schema)['selection']
     if selection['kind'] == 'tool':
         return ToolCall('resource_tool', {'tool': selection['tool'], 'arguments': selection['arguments'],
                                           'assignment': assignment})

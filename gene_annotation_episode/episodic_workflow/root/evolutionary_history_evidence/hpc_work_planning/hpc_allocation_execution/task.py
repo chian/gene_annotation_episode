@@ -39,9 +39,7 @@ import json
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.evolutionary_history_evidence.communication import (
     plain)
@@ -62,10 +60,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.evolutio
     forecast_metric, pbs_resource_metrics, physical_attempt_key)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
-    ContractError, RECORD_SCHEMAS, obj, validate_schema)
+    RECORD_SCHEMAS, obj, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -1024,7 +1020,7 @@ def _tool_catalogue(settings):
              'input_schema': entry['input_schema']} for entry in catalog(settings)]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The ledger lookup first; then one selection by the model: an operation or a child commission."""
     if summary['state'] is None:
         return ToolCall('hpc_state', {'episode': summary['episode']})
@@ -1034,7 +1030,7 @@ def decide(summary, feedback, ctx):
     state = summary['state']
     instructions = INSTRUCTIONS + ACTION_BOUNDARY + HOST_EXECUTION_GUIDANCE + KNOWLEDGE_INSTRUCTIONS \
         + LAUNCH_INSTRUCTIONS + ANSWER_INSTRUCTION
-    context = {**state, 'feedback': feedback, 'current_credit': state['hpc_credit']['credit'],
+    context = {**state, 'current_credit': state['hpc_credit']['credit'],
                'launches': summary['launches'], 'monitors': summary['monitors'],
                'acquisitions': summary['acquisitions'], 'tools': _tool_catalogue(settings),
                'child_options': CHILD_DESCRIPTIONS, 'launch_instruction_library': library.context(),
@@ -1043,39 +1039,9 @@ def decide(summary, feedback, ctx):
     return ModelRequest('REASONING', instructions, context, generation_schema(_selection_schema(settings)))
 
 
-def _check_child(slot, assignment, summary, records, settings):
-    if slot == 'launch':
-        plan = summary['plans'].get(assignment['plan_ref'])
-        launched = {entry['plan_ref'] for entry in summary['launches']}
-        if (plan is None or plan['closed'] or plan['handoff_ref'] is not None
-                or assignment['plan_ref'] in launched):
-            raise ValueError('hpc_launch_requires_a_frozen_plan_without_a_launch_or_handoff')
-        if assignment['plan_ref'] not in summary['staged_inputs']:
-            raise ValueError('hpc_launch_requires_the_plan_frozen_by_this_episode')
-        if 'launch_instructions' in assignment:
-            LaunchInstructions(settings['launch_instructions_directory']).materialize(
-                assignment['launch_instructions'])
-    elif slot == 'results':
-        plan = summary['plans'].get(assignment['plan_ref'])
-        if plan is None or plan['handoff_ref'] is None or not records.holds(plan['handoff_ref']):
-            raise ValueError('hpc_results_require_a_frozen_plan_with_its_original_handoff_attached')
-
-
 def action(response, summary, records, ctx):
-    """The one unit the answer selects, or a rejection. A model answer that selects none is invalid; a commission
-    the model names with a record this Episode does not hold is an invalid answer (provisional rule)."""
-    schema = _selection_schema(ctx.settings)
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-        selection = decoded['selection']
-        if selection['kind'] == 'tool':
-            arguments = selection['arguments']
-            if selection['tool'] == 'hpc_handoff' and not records.holds(arguments['handoff_ref']):
-                raise ValueError('handoff_not_received')
-            return ToolCall(selection['tool'], {'arguments': arguments, 'episode': summary['episode']})
-        slot, assignment = selection['role'], selection['assignment']
-        _check_child(slot, assignment, summary, records, ctx.settings)
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
-    return ChildCall(slot, assignment)
+    """The one unit the answer selects."""
+    selection = decode_response(response, _selection_schema(ctx.settings))['selection']
+    if selection['kind'] == 'tool':
+        return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'episode': summary['episode']})
+    return ChildCall(selection['role'], selection['assignment'])

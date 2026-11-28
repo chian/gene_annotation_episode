@@ -36,17 +36,13 @@ Settings this episode reads (``ctx.settings``): ``cost`` (the cost of one unit, 
 estimate table) and ``parameters`` (``yield_estimator.py``)."""
 from datetime import datetime, timedelta, timezone
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import (
     check_expectation, check_resolution, check_view, progress_information, status_reading)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_records import JOB_LEDGER
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 
 from . import goal as goal_file
 
@@ -111,7 +107,7 @@ CONTEXT_GUIDE = (
     'earlier_checks_of_this_kind counts the checks of this kind made so far, in this and earlier runs (resolved: '
     'compared with what the check showed; open: not answered), the credit they were expected to earn, the credit '
     'they earned and the ratio of the two (correction); dependencies, when present, are the jobs your target '
-    'directly depends on; feedback, when present, says why your last answer was not accepted.\n')
+    'directly depends on.\n')
 CREDIT_GUIDANCE = (
     'Credit: you earn one information_unit for each check that shows a fact about its job which the checks before '
     'it, including those your commissioner handed you, do not show: {facts}. A check that shows nothing new earns '
@@ -234,7 +230,7 @@ def instructions(summary):
             + CONTEXT_GUIDE + CREDIT_GUIDANCE.format(**kind) + RETURN_GUIDANCE + ACTION_BOUNDARY)
 
 
-def decision_context(summary, feedback, ctx):
+def decision_context(summary, ctx):
     """What the decision needs, and nothing of the controller's internals."""
     job, information = summary['job'], summary['monitoring_information']
     history = ctx.services['estimate_table'].read('kind_statistics', CHECK_KIND)
@@ -255,23 +251,17 @@ def decision_context(summary, feedback, ctx):
         context['dependencies'] = [{name: row[name] for name in ('handle', 'resource_kind', 'submitted_at',
                                                                  'latest_check')}
                                    for row in summary['dependencies']]
-    if feedback is not None:
-        context['feedback'] = feedback
     return context
 
 
-def decide(summary, feedback, ctx):
-    return ModelRequest(MODEL_ROLE, instructions(summary), decision_context(summary, feedback, ctx),
+def decide(summary, ctx):
+    return ModelRequest(MODEL_ROLE, instructions(summary), decision_context(summary, ctx),
                         generation_schema(selection_schema(summary)))
 
 
 def action(response, summary, records, ctx):
     schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    decoded = decode_response(response, schema)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

@@ -5,8 +5,7 @@ Carried from the old ``task.py`` (``ProgressMonitoringTask``), ``task_decision.p
 ``progress_operations.py`` (``ProgressOperations.catalog`` and ``execute``), ``decision_state.py`` and
 ``decision_inputs.py``; the old decision-exchange loop, the ``report_update`` the model wrote with each decision,
 the wait and the report redelivery are not carried (README 3a, 3b R2, 3e). The task always offers a unit and never
-ends the Episode: ``action`` accepts a progress tool at every decision, so a selection that names none is rejected
-with feedback and no unit; the commissioned monitor is offered only while the target exposes direct dependencies.
+ends the Episode: ``action`` accepts a progress tool at every decision; the commissioned monitor is offered only while the target exposes direct dependencies.
 
 A tool call that breaks the assignment's limits (more fields than the assignment's ``requested_fields``, a
 progress ref that was not received, a log window that does not exist) returns an ``invalid`` outcome, which is a
@@ -24,15 +23,11 @@ target declares a ``selected_observation_schema`` whose only property is ``nativ
 BLOCKED-ON-JOB-SERVICE: observing the target is the old ``ProgressProvider.observe`` over A103's execution job
 provider; no service wraps it. ``progress_observe`` names the service and the call it wants and raises where it is
 reached. The description of the target the model is shown is a recorded read of the same service."""
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -171,7 +166,7 @@ def describe(summary, ctx):
     return ctx.services['job_access'].read('describe_progress_target', summary['target_handle'])
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     descriptor = describe(summary, ctx)
     context = {
         'goal': summary['monitor_goal'],
@@ -182,7 +177,6 @@ def decide(summary, feedback, ctx):
         'monitor_information_meaning': summary['monitor_information_meaning'],
         'tools': catalog(descriptor),
         'last_local_outcome': summary['last_local_outcome'],
-        'feedback': feedback,
         'current_credit': summary['monitoring_information_credit'],
         'monitoring_information_credit': summary['monitoring_information_credit'],
         'monitoring_information_binding': summary['monitoring_information_binding'],
@@ -218,11 +212,7 @@ def _tool_call(name, selected, summary):
 
 def action(response, summary, records, ctx):
     schema = selection_schema(summary, describe(summary, ctx))
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    decoded = decode_response(response, schema)
     selected = decoded['selection']
     if selected['kind'] == 'monitor_dependency':
         return ChildCall('monitor', {'dependency_handle': selected['dependency_handle']})

@@ -20,16 +20,12 @@ the old shared root; the library has no copy and no service wraps it. The calls 
 tools below."""
 from copy import deepcopy
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -187,7 +183,7 @@ def _instructions(summary):
     return INSTRUCTION_TEMPLATE.format(service=summary['service']) + KNOWLEDGE_INSTRUCTIONS + LAUNCH_INSTRUCTIONS
 
 
-def _context(summary, feedback, ctx):
+def _context(summary, ctx):
     """The old decision context of this episode as named sections of one mapping."""
     context = {
         'goal': INSTRUCTION_TEMPLATE.format(service=summary['service']),
@@ -210,16 +206,15 @@ def _context(summary, feedback, ctx):
         'returned_feedback': summary['feedback'],
         'requested_information': summary['lookups'],
         'time_accounting': time_accounting(ctx.clock.progress_time),
-        'rejection_feedback': feedback,
         'tool_knowledge': ToolKnowledge(ctx.settings['tool_knowledge_directory']).context(),
         'launch_instruction_library': LaunchInstructions(ctx.settings['launch_instructions_directory']).context()}
     return context
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if summary['capabilities'] is None:
         return ToolCall('api_capabilities', {'resource_id': summary['resource_id']})
-    return ModelRequest('REASONING', _instructions(summary), _context(summary, feedback, ctx),
+    return ModelRequest('REASONING', _instructions(summary), _context(summary, ctx),
                         generation_schema(_schema(summary)))
 
 
@@ -242,15 +237,7 @@ def _named_refs(value):
 
 def action(response, summary, records, ctx):
     schema = _schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-        selection = decoded['selection']
-        unheld = [ref for ref in _named_refs(selection['arguments']) if not records.holds(ref)]
-        if unheld:
-            raise ValueError('record_not_held:' + ','.join(unheld))
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, schema)['selection']
     tool, given = selection['tool'], selection['arguments']
     # The tool is handed no summary: the original assignment and the passed records ride in its arguments.
     # The records handed to the service are the unconsumed input records the operation names: they are consumed.

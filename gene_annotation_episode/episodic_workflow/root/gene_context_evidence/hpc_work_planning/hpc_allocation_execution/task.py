@@ -10,8 +10,7 @@ and ``to_child_execution_job_submission.py`` (``LaunchPreparation``).
 
 The task always offers a unit and never ends the Episode: its completion controller stops it. A tool that
 executes and returns is a unit, an invalid or failed outcome included (the old ``save_action`` results); it
-enters the iterator with the credit view it carries. An answer that selects no offered unit, or that names a
-record this Episode does not hold, is rejected by ``action``.
+enters the iterator with the credit view it carries.
 
 State. The old HPC ledger (``HPCLedger``, one SQLite file per owner under the run directory, shared with the
 planner and its prediction sister) is called as it was written: ``HPCLedger.open_existing(directory)`` (library
@@ -46,9 +45,7 @@ from pathlib import Path
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.gene_context_evidence.communication import (
     plain)
@@ -70,8 +67,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.hpc_queu
     canonical, digest, features as queue_features)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     obj, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -1055,7 +1050,7 @@ def activity_advice(hpc):
     return {'mode': mode, 'suggested_tool': tool}
 
 
-def decision_context(summary, feedback, ctx):
+def decision_context(summary, ctx):
     """The model's context (the old ``HPCSummary.decision_context`` and the generic decision state)."""
     settings = ctx.settings
     hpc = summary['hpc']
@@ -1067,16 +1062,17 @@ def decision_context(summary, feedback, ctx):
         'hpc_launch_deliveries': summary['launches'], 'hpc_tool_request': hpc['tool_requests'],
         'hpc_model_ref': hpc['model_ref'], 'hpc_credit': hpc['credit_view'],
         'hpc_latest_comparison': hpc['latest_comparison'], 'hpc_model_support': hpc['model_support'],
-        'hpc_plans': [{'plan_ref': ref, 'candidate_id': plan['candidate_id']} for ref, plan in hpc['plans'].items()],
+        'hpc_plans': [{'plan_ref': ref, 'plan_id': plan['plan_id'], 'candidate_id': plan['candidate_id']} for ref, plan in hpc['plans'].items()],
         'hpc_latest_monitor': hpc['latest_monitor'], 'hpc_monitor_controllers': hpc['monitor_controllers'],
         'hpc_activity_decision': activity_advice(hpc), 'hpc_queue_refs': hpc['queue_refs'],
-        'hpc_available_training_ids': hpc['available_training_ids'],
+        'hpc_available_training_ids': hpc['available_training_ids'], 'hpc_closed_plan_ids': hpc['closed'],
+        'hpc_launch_input_plan_ids': sorted(hpc['launch_inputs']), 'hpc_handoff_plan_ids': sorted(hpc['handoffs']),
         'current_credit': hpc['credit_view']['credit'], 'credit_binding': {'kind': 'operational',
                                                                          'components': ['actual', 'model', 'validation']},
         'received_progress': {'refs': summary['received_progress_refs'],
                               'snapshots': summary['received_progress_snapshots']},
         'time_accounting': time_accounting(ctx.clock.progress_time), 'actions': summary['actions'],
-        'last_local_outcome': summary['last_outcome'], 'feedback': feedback, 'tools': catalog(settings),
+        'last_local_outcome': summary['last_outcome'], 'tools': catalog(settings),
         # BLOCKED-ON-JOB-SERVICE: estimate_table; wanted call: the read below. No such service exists yet.
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates', 'hpc_execution')}
     if settings.get('shared_execution_memory'):
@@ -1107,31 +1103,23 @@ def instructions(settings):
     return text
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if not summary['hpc_loaded']:
         # The initial lookup of this task, offered through its own tool: the ledger's owner record. Its outcome
         # carries the ledger state (plans, candidates, models, queue observations) the old decision showed first.
         return ToolCall('hpc_read', {'operation': {'reference': 'owner'}, 'scope': summary['scope'],
                                      'ledger': summary['ledger'],
                                      'owner_episode_id': summary['owner_episode_id']})
-    context = decision_context(summary, feedback, ctx)
+    context = decision_context(summary, ctx)
     return ModelRequest('REASONING', instructions(ctx.settings), context, generation_schema(action_schema(ctx.settings)))
 
 
 def action(response, summary, records, ctx):
-    """The one tool or child the model chose. An answer that selects no offered unit, or names a record this
-    Episode does not hold, creates no unit: the model decides again with the feedback."""
+    """The one tool or child the model chose."""
     schema = action_schema(ctx.settings)
-    try:
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, schema)['selection']
     arguments = selection['arguments']
-    hpc = summary['hpc']
     if selection['kind'] == 'tool':
-        if selection['tool'] == 'hpc_handoff' and not records.holds(arguments['handoff_ref']):
-            raise Rejected(rejection_feedback(ValueError('handoff_not_received'), category='arguments_or_reference'))
         return ToolCall(selection['tool'], {'operation': arguments, 'owner_episode_id': summary['owner_episode_id'],
                                             'ledger': summary['ledger'],
                                             'scope': summary['scope']})
@@ -1139,23 +1127,7 @@ def action(response, summary, records, ctx):
     if slot == 'monitor':
         return ChildCall('monitor', {'assignment': arguments['assignment'],
                                      'information_unit': ctx.settings['monitor_information_unit']})
-    plan = hpc['plans'].get(arguments['plan_ref'])
-    if plan is None:
-        raise Rejected(rejection_feedback(ValueError('unknown_hpc_plan_ref:' + arguments['plan_ref']),
-                                          category='arguments_or_reference'))
     if slot == 'launch':
-        if plan['plan_id'] in hpc['closed']:
-            raise Rejected(rejection_feedback(ValueError('hpc_allocation_already_closed'),
-                                              category='arguments_or_reference'))
-        if plan['plan_id'] not in hpc['launch_inputs']:
-            raise Rejected(rejection_feedback(ValueError('hpc_launch_input_not_staged_for_plan'),
-                                              category='arguments_or_reference'))
-        if any(row['plan_ref'] == arguments['plan_ref'] for row in summary['launches']):
-            raise Rejected(rejection_feedback(ValueError('hpc_launch_must_match_original_planned_portfolio'),
-                                              category='arguments_or_reference'))
         return ChildCall('launch', {'plan_ref': arguments['plan_ref']})
-    if plan['plan_id'] not in hpc['handoffs']:
-        raise Rejected(rejection_feedback(ValueError('original_handoff_not_attached'),
-                                          category='arguments_or_reference'))
     return ChildCall('results', {'plan_ref': arguments['plan_ref'], 'selector': arguments['selector'],
                                  'acquired_record_unit': ctx.settings['acquired_record_unit']})

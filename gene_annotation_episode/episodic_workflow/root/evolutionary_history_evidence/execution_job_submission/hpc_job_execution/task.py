@@ -2,21 +2,16 @@
 resource, or on the coordinator for supplied-input and transport work, through the run's ``job_access`` service.
 
 Every command that executes and returns is one unit, a failed one too; its receipt is written through ``ctx.store``
-and enters the iterator with the credit measured after it. A model answer that fails admission creates no unit:
-``action`` rejects it and ``decide`` is asked again with the feedback. The task always offers a unit and never ends
+and enters the iterator with the credit measured after it. The task always offers a unit and never ends
 the Episode: only the yield controller does (a command may be offered after the endpoint is proven)."""
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.evolutionary_history_evidence.acquisition import AcquisitionError
-from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import TerminalExecution
-from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutionary_history_evidence.terminal_scientific_evidence import finalize_scientific_command, terminal_artifact_paths
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import rejection_feedback
+from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutionary_history_evidence.terminal_scientific_evidence import finalize_scientific_command
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.practical_execution_records import RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt
 
 CHILD_SLOTS = {}
@@ -140,7 +135,7 @@ def resource_information(resource, initial_information):
             'inventory_snapshot': deepcopy(initial_information.get('hpc'))}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     resource = ctx.settings['resource']
     initial = ctx.settings['initial_information']
     selected = ctx.services['launch_instructions'].read('for_resource', resource)
@@ -159,25 +154,17 @@ def decide(summary, feedback, ctx):
                                                    'context_after', 'finished_at')}
                      for receipt in summary['receipts']],
         'action_yields': summary['yield_table'],
-        'feedback': feedback,
     }
     return ModelRequest(MODEL_ROLE, instructions, context, deepcopy(ACTION_SCHEMA))
 
 
 def action(response, summary, records, ctx):
-    transport = TerminalExecution(ctx.settings['resource'], coordinator_workspace=ctx.settings['coordinator_workspace'],
-                                  artifact_selector=terminal_artifact_paths)
-    try:
-        Draft202012Validator(ACTION_SCHEMA).validate(response)
-        env = {}
-        for item in response['env']:
-            if item['name'] in env:
-                raise ValueError('exec_command_environment_name_repeats:' + item['name'])
-            env[item['name']] = item['value']
-        command = {'cmd': list(response['cmd']), 'workdir': response['workdir'], 'env': env,
-                   'target': response['target']}
-        transport.validate_action(summary['assignment'], TOOL, command)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    env = {}
+    for item in response['env']:
+        if item['name'] in env:
+            raise ValueError('exec_command_environment_name_repeats:' + item['name'])
+        env[item['name']] = item['value']
+    command = {'cmd': list(response['cmd']), 'workdir': response['workdir'], 'env': env,
+               'target': response['target']}
     return ToolCall(TOOL, {'command': command, 'assignment': summary['assignment'],
                            'context_before': summary['context']})

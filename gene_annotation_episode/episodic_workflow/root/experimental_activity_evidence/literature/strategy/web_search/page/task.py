@@ -18,9 +18,7 @@ estimator does (``yield_estimator.py``)."""
 import functools
 import json
 
-from jsonschema import ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
     representation_content)
@@ -42,10 +40,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ex
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
-    canonical, obj, validate_schema)
+    canonical, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 
 CHILD_SLOTS = {
@@ -248,7 +244,7 @@ def child_options(summary):
     return options
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The page's decision. Before Jev has assessed the paper's candidates the decision is the assessment itself, and while
     returned leaf records are ungrouped it is the sheet update: both are tool calls made by code, no model call
     (nano-graphrag assesses before its page proposer is asked). Otherwise the model chooses ONE leaf child, shown the
@@ -274,20 +270,13 @@ def decide(summary, feedback, ctx):
                'consumed_candidate_ids': summary['consumed_candidate_ids'],
                'content_assessment': summary['planner_context'], 'child_options': child_options(summary),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', BRIEF + RETURN_GUIDANCE, context, generation_schema(selection_schema(summary)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one child commission, or reject it (no unit). An answer that selects no valid slot or
-    arguments that do not fit its schema is invalid. What the child commission names is not checked here: a wrong
+    """Turn the model's answer into one child commission. What the child commission names is not checked here: a wrong
     commission fails where the child is built."""
-    schema = selection_schema(summary)
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, selection_schema(summary))['selection']
     return ChildCall(selection['slot'], selection['arguments'])

@@ -9,18 +9,13 @@ selects it with the child's objective alone (as nano-graphrag's run hands a stra
 its own searches; ``messages/msg_to_child.py`` builds the commission. A child is a unit like any other: what it earns in
 this episode is this episode's own credit. The task always offers a unit and never ends the Episode: only the yield
 controller does."""
-from jsonschema import ValidationError
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
-    identity, obj, source_location_inputs, validate_schema)
+    obj, source_location_inputs)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.experimental_activity_evidence import (
     tools as access_library)
@@ -92,23 +87,9 @@ def selection_schema():
     return obj({'selection': {'anyOf': [*tools, *children]}})
 
 
-def invalid(arguments, ctx, error):
-    """A contract error of the model's own arguments: an ``invalid`` outcome with feedback."""
-    detail = {'detail': error.detail} if getattr(error, 'detail', None) else {}
-    return {'status': 'invalid',
-            'operation_ref': identity('operation', {'key': ctx.operation_key, 'name': STATE_QUERY,
-                                                    'arguments': arguments}),
-            'record_refs': [], 'changed_record_refs': [], 'result': None,
-            'feedback': {'category': 'arguments_or_reference', 'code': str(error), **detail}}
-
-
 async def state_query(arguments, ctx):
     """The reading of records this episode holds (the library's ``state.query``)."""
     given, scope = arguments['arguments'], arguments['scope']
-    try:
-        validate_schema(given, source_location_inputs(STATE_QUERY_DEFINITION[1]))
-    except (ContractError, ValidationError) as error:
-        return invalid(given, ctx, error)
     registry = access_library.A105ToolRegistry(ctx.store, **ctx.settings['tool_registry'])
     try:
         return await registry.execute_async(STATE_QUERY, given, scope=scope, operation_key=ctx.operation_key,
@@ -128,7 +109,7 @@ def child_options():
             for slot in valid_slots()]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown the assignment, its own outcomes, the credit definition, the children's
     returns, the tools, the measured time and the yield table."""
     context = {'goal': GOAL, 'scope': summary['scope'], 'literature_assignment': summary['literature_assignment'],
@@ -138,26 +119,18 @@ def decide(summary, feedback, ctx):
                'held_record_refs': summary['held_record_refs'],
                'child_returns': summary['child_returns'], 'child_options': child_options(),
                'tools': catalog(), 'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(), context, generation_schema(selection_schema()))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, or reject it (no unit). An answer that
-    selects no offered tool or slot, or arguments that do not fit its schema, is invalid (validation of the model's
-    own answer). What ``msg_to_child`` builds is not checked here: a wrong commission fails where the child is built."""
-    schema = selection_schema()
-    try:
-        decoded = decode_response(response, schema)
-        validate_schema(decoded, schema)
-        selection = decoded['selection']
-        if selection['kind'] == 'child':
-            return ChildCall(selection['slot'], selection['arguments'])
-        name, arguments = selection['tool'], selection['arguments']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
-    return ToolCall(name, {'arguments': arguments, 'scope': summary['scope']})
+    """Turn the model's answer into one tool call or one child commission. What ``msg_to_child`` builds is not
+    checked here: a wrong commission fails where the child is built."""
+    selection = decode_response(response, selection_schema())['selection']
+    if selection['kind'] == 'child':
+        return ChildCall(selection['slot'], selection['arguments'])
+    return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})
 
 
 def offered_actions(summary, ctx):

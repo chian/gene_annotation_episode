@@ -40,7 +40,7 @@ import json
 
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.search_result_assessment import (
@@ -53,8 +53,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ex
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
     canonical, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -248,7 +246,7 @@ TOOLS = {RUN_SEARCH: run_search, LIST: list_record_publications, ASSESS: assess_
          FETCH: fetch_search_hit}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The next unit. Before the provider search has run, the decision is that search; before Jev has measured the
     results, the decision is that measurement; straight after the fetch of a picked hit completed, the decision is the
     page on the paper; these are code attached to the units, with no model call (nano-graphrag runs the search and
@@ -274,21 +272,14 @@ def decide(summary, feedback, ctx):
                'listed_publications': summary['listed_publications'],
                'tools': hit_tools(summary['input_list']),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(), context, generation_schema(selection_schema(summary)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the pick of one hit, or reject it (no unit): an answer that selects no offered hit
-    or arguments that do not fit the schema is invalid (validation of the model's own answer)."""
-    schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        validate_schema(decoded, schema)
-        selection = decoded['selection']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's answer into the pick of one hit."""
+    selection = decode_response(response, selection_schema(summary))['selection']
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})
 
 

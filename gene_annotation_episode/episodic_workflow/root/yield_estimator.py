@@ -5,8 +5,8 @@ different cost, and each kind of step is forecast on its own: the gain steps of 
 episode's units and the estimate ledger's history of the kind ``root:<action type>``) against the seconds they took. A
 commission of feature calling has no ceiling (``credit.ceiling``: ``UNBOUNDED``), nor has a commission of an axis head
 once feature calling is credited, so their forecast is the typical gain of that kind; with no unit of the kind anywhere
-it is unknown, and an unknown forecast is neither refused nor lets the episode stop. While feature calling has no
-credit the ceiling of an axis head is 0, so its forecast is 0 and it is refused: the credit cannot rise by it. The
+it is unknown, and an unknown forecast does not let the episode stop. While feature calling has no
+credit the ceiling of an axis head is 0, so its forecast is 0: the credit cannot rise by it. The
 episode stops when no offered step's forecast exceeds its expected seconds times the exchange rate and no work is owed
 (``task.resume_action``). Nothing else ends this episode.
 

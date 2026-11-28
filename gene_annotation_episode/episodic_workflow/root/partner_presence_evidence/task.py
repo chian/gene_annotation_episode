@@ -30,9 +30,7 @@ A107 component text the old guidance began with; the axis instructions are in th
 of ``library.scientific_decision_presentation`` (private copies below)."""
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.partner_presence_evidence.process_options import (
     catalog as process_catalog)
@@ -43,7 +41,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.part
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.scientific_instruction_text import (
     REASONING_COMMIT_REQUIREMENT)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import rejection_feedback
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.construction_records import (
@@ -83,7 +80,6 @@ LIBRARY_TOOLS = ('process.search', 'process.entry', 'process.sources')
 KNOWLEDGE_TOOLS = ('knowledge.search', 'knowledge.entry', 'knowledge.read')
 THOUGHT_FIELDS = ('id', 'name', 'description', 'use_when', 'live_alternatives', 'decision_guidance',
                   'outcome_contingencies', 'boundary')
-PROPOSAL_ERRORS = (ContractError, CustodyError, ValueError, KeyError, TypeError)
 REVISION_ARGUMENTS = obj({'thought_pattern': obj({'version': {'const': 'partner_presence_evidence_option_ref'},
                                                   'library_id': {'type': 'string', 'pattern': '^[a-f0-9]{64}$'},
                                                   'slot': {'const': 'thought_pattern'},
@@ -176,11 +172,6 @@ CHILD_FIELDS = {
     'hpc': ({'commission_id': TEXT, 'commission_source_ref': REFS, 'tool_request': OBJECT,
              'received_record_refs': REFS, 'input_refs': REFS}, []),
 }
-# The arguments of each slot that name Store records the head must hold (an answer naming an unheld record is an
-# invalid answer: the provisional held-record check of ``action``, never a check of a commission).
-RECORD_ARGUMENTS = {'partner_presence_evidence': ('evidence_refs',), 'launch': ('record_refs',),
-                    'results': ('record_refs', 'initial_result_refs'), 'monitor': (),
-                    'hpc': ('commission_source_ref', 'received_record_refs', 'input_refs')}
 
 
 def instructions():
@@ -275,7 +266,7 @@ def table(headers, rows):
     return '\n'.join([' | '.join(headers), *(' | '.join(str(cell) for cell in row) for row in rows)])
 
 
-def render_prompt(summary, axis, thought, catalog, ctx, feedback):
+def render_prompt(summary, axis, thought, catalog, ctx):
     """The old TASK (``task_decision._task``) and STEERING (``render_episode_steering``) layout. Not carried: the
     working-state sections (subjects, materials, collections, links: ``working_state``), the parent-written return
     form and the meaning of requested facts (the child declares its return; this episode's own return fields are in
@@ -322,76 +313,34 @@ def render_prompt(summary, axis, thought, catalog, ctx, feedback):
             [{name: job[name] for name in ('handoff_ref', 'job', 'resource_id', 'kind', 'submitted_at',
                                            'latest_check')} for job in summary['outstanding_jobs']])
     section(steering, 'Own earlier outcomes', {'meaning': summary['history_meaning'], 'page': summary['own_outcomes']})
-    section(steering, 'Feedback on your last answer', feedback)
     return '\n'.join(parts) + '\n\n' + '\n'.join(steering)
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     library = ctx.services['a107_library']
     axis = instruction_view(library.read('resolve', summary['selection']['evidence_axis']))
     entry = library.read('resolve', summary['selection']['thought_pattern'])
     thought = {name: entry[name] for name in THOUGHT_FIELDS if name in entry}
     catalog = offered_catalog(summary, ctx)
     return ModelRequest('REASONING', instructions(),
-                        {'prompt': render_prompt(summary, axis, thought, catalog, ctx, feedback)},
+                        {'prompt': render_prompt(summary, axis, thought, catalog, ctx)},
                         transport(action_schema(catalog, summary)))
-
-
-def named_references(value):
-    """Every record a model-written value names: a value under a key ``ref`` or ``..._ref``, or in a list under
-    ``..._refs``."""
-    if isinstance(value, dict):
-        for key, child in value.items():
-            if (key == 'ref' or key.endswith('_ref')) and isinstance(child, str):
-                yield child
-            elif key.endswith('_refs') and isinstance(child, list):
-                yield from (item for item in child if isinstance(item, str))
-            else:
-                yield from named_references(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from named_references(child)
-
-
-def check_held(records, references):
-    for reference in references:
-        if not records.holds(reference):
-            raise ContractError('scientific_evidence_reference_unavailable', detail={'reference': reference})
-
-
-def empty_commit(commit, schema):
-    """The old ``reasoning_has_task_content`` test: every row list of the commit is empty."""
-    return (set(schema.get('required', schema['properties'])) <= set(commit) <= set(schema['properties'])
-            and all(value == [] for value in commit.values()))
 
 
 def action(response, summary, records, ctx):
     catalog = offered_catalog(summary, ctx)
     schema = action_schema(catalog, summary)
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValidationError, ValueError) as error:   # an answer that does not fit, or JSON text that does not parse
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
     selection = decoded['selection']
-    try:
-        if selection['kind'] == 'child':
-            slot, arguments = selection['slot'], selection['arguments']
-            for name in RECORD_ARGUMENTS[slot]:
-                check_held(records, arguments.get(name) or ())
-            return ChildCall(slot, arguments)
-        tool, arguments = selection['tool'], selection['arguments']
-        if tool == 'reason':
-            if empty_commit(arguments['commit'], records.reasoning_schema()):
-                raise ValueError('empty_reasoning_commit')
-            return ToolCall('reason', {'commit': arguments['commit'], 'scope': summary['scope']})
-        if tool == 'process.revise':
-            return ToolCall('process_revise', {'revision': arguments, 'selection': summary['selection']})
-        if tool in (*LIBRARY_TOOLS, *KNOWLEDGE_TOOLS):
-            return ToolCall(tool.replace('.', '_'), arguments)
-        check_held(records, named_references(arguments))
-    except PROPOSAL_ERRORS as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    if selection['kind'] == 'child':
+        return ChildCall(selection['slot'], selection['arguments'])
+    tool, arguments = selection['tool'], selection['arguments']
+    if tool == 'reason':
+        return ToolCall('reason', {'commit': arguments['commit'], 'scope': summary['scope']})
+    if tool == 'process.revise':
+        return ToolCall('process_revise', {'revision': arguments, 'selection': summary['selection']})
+    if tool in (*LIBRARY_TOOLS, *KNOWLEDGE_TOOLS):
+        return ToolCall(tool.replace('.', '_'), arguments)
     permitted = (list(records.refs()) if tool.startswith(('context.', 'partner.'))
                  or tool in ('reference.neighborhood', 'result.blast.hsp', 'source.locate') else None)
     return ToolCall('selected_tool', {'tool': tool, 'arguments': arguments, 'scope': summary['scope'],

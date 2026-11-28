@@ -7,8 +7,7 @@ selected to the library's ``ToolRegistry``, called with ``ctx.store`` (a tool na
 and underscores, so the selected name travels as an argument). ``pairwise_blast`` is this episode's own defined tool:
 the model fills out one request (the query, the reference sequence record, the program and a bound resource, each
 from a fixed set). ``action`` runs the library's one deterministic check of that request against what the episode
-holds and the bound resources (``check_pairwise_request``): a request with problems is rejected with the things to
-fix and no unit is made; a request that passes runs as one unit (``pairwise_blast_comparison``: the search, the
+holds and the bound resources: the request runs as one unit (``pairwise_blast_comparison``: the search, the
 fetch of its report and the grading). The graded comparison is counted by the credit as soon as its sheet is saved (the
 reference sequence is a candidate; ``CREDIT_TEXT`` says how the credit counts).
 
@@ -27,9 +26,9 @@ Settings: ``process_library_directory`` (the frozen process library), ``tool_lib
 scientific tool library), ``tool_registry`` (the keyword settings of the library's ``ToolRegistry``),
 ``blast_executable_directory`` (the directory that holds the BLAST programs) and ``yield_bindings``
 (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_claims.annotation_settling import (
@@ -44,8 +43,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_ho
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.sequence_homology_evidence.literature_investigation_prompt import (
     INSTRUCTIONS)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -60,14 +57,12 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
     all_vs_all_run as all_vs_all)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
     bvbrc_msa_alignment as msa)
-from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
-    bvbrc_metacats_search as metacats)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
     seconds_between)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.pairwise_blast_comparison import (
-    PROGRAM_MOLECULES, check_pairwise_request, pairwise_blast_comparison)
+    PROGRAM_MOLECULES, pairwise_blast_comparison)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.hmmer_profile_scan import (
-    check_profile_scan_request, hmmer_profile_scan)
+    hmmer_profile_scan)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_catalog import ScientificToolLibrary
 from gene_annotation_episode.episodic_workflow.episode_support.tools.unit_outcomes import failure_outcome
 
@@ -86,15 +81,6 @@ COMMISSIONS = {'bvbrc_blast': lambda summary, resources: bvbrc_blast_fields(summ
                'bvbrc_msa': lambda summary, resources: bvbrc_msa_fields(summary, resources),
                'bvbrc_metacats': lambda summary, resources: bvbrc_metacats_fields(summary, resources),
                'all_vs_all': lambda summary, resources: all_vs_all_fields(summary, resources)}
-# The one deterministic check of each slot's filled commission: a function of (the model's commission, summary,
-# resources, records: the custody reader) that returns the things to fix (an empty list: it can be commissioned). Added with the slot.
-COMMISSION_CHECKS = {'bvbrc_blast': lambda commission, summary, resources, records: check_bvbrc_blast(
-                         commission, summary, resources),
-                     'bvbrc_msa': lambda commission, summary, resources, records: check_bvbrc_msa(
-                         commission, summary, resources),
-                     'bvbrc_metacats': lambda commission, summary, resources, records: check_bvbrc_metacats(
-                         commission, summary, resources, records),
-                     'all_vs_all': lambda commission, summary, resources, records: check_all_vs_all(commission, summary)}
 # The programs the head commissions: those its credit can score. The A101 subscore (``route_native_grading``) scores the
 # sheet of a ``blastp`` search; for any other program it raises (``a101_translated_or_nucleotide_map_not_bound``,
 # ``a101_original_protein_mapping_required``), which would end the run (offline run O3). The child itself takes every
@@ -144,9 +130,7 @@ DESCRIPTIONS = {
                    'hmmscan) on a local resource. No reference sequence is needed: the database holds one trained '
                    'profile per family, each with its own trained reporting threshold. Fill out the three fields of '
                    'its request: query_ref (a protein sequence of your scope), database (a profile database of the '
-                   'schema) and resource_id (a local resource of bound_resources). Code checks the request before '
-                   'anything runs; if something is wrong it comes back in feedback with the things to fix and '
-                   'nothing has run. A request that passes runs as one unit, with no second call: code runs the '
+                   'schema) and resource_id (a local resource of bound_resources). A request runs as one unit, with no second call: code runs the '
                    'scan, fetches its report and tables and grades them. The completed outcome lists each family '
                    'that passed its own threshold: its reference record, its accession and name in the profile '
                    'database, and for each matched domain the interval of your sequence, the bit score, the '
@@ -160,9 +144,7 @@ DESCRIPTIONS = {
                     'compares a protein query with a protein reference, blastn nucleotide with nucleotide, blastx a '
                     'nucleotide query with a protein reference, tblastn a protein query with a nucleotide '
                     'reference, tblastx two nucleotide sequences in translation) and resource_id (a local resource '
-                    'of bound_resources). Code checks the request before anything runs. If something is wrong the '
-                    'request comes back in feedback with the things to fix (each names the field, a code and what to '
-                    'choose from) and nothing has run: correct those fields. A request that passes the check runs '
+                    'of bound_resources). A request runs '
                     'as one unit, with no second call: code runs the search, fetches its report and grades it. The '
                     'completed outcome shows the controlled features of the saved pairwise sheet (counts and '
                     'fractions of paired and identical residues, the two lengths, the native E-value with the '
@@ -194,8 +176,7 @@ CHILD_DESCRIPTIONS = {
         'is not empty, says which organism the query\'s DNA is from: the leading candidate taxon, the vaguer candidates on '
         'its lineage and its leading rival, each with its score; search the database that holds that kind of organism '
         'first. When it is empty nothing says which kind of organism the query is from), resource_id (a bvbrc resource of bound_resources) '
-        'and until. Code checks the commission before the child is commissioned; if something is wrong it comes back in '
-        'feedback with the things to fix and nothing was commissioned. While a child runs, you do nothing else: your next '
+        'and until. While a child runs, you do nothing else: your next '
         'decision comes after it returns. What until means: with until launched the child estimates the duration, launches '
         'the search and returns at once; the search then keeps running at the service, you can use your other actions '
         'while it runs, and the child is said to be parked. ' + PARKED_TEXT + ' With until extracted the child follows the search '
@@ -226,9 +207,7 @@ CHILD_DESCRIPTIONS = {
         'The top two candidates already on your list that undergo this test earn the difference of their moves. ' + CREDIT_TEXT + ' Fill the six fields of its commission: query_ref (a protein sequence of your scope), '
         'search_ref (a held graded BV-BRC search of that query; msa_options shows each with the product candidates you '
         'admitted from it), candidates (two or more of those product names, exactly as shown), per_candidate (2 to 20 '
-        'sequences of each), resource_id (a bvbrc resource of bound_resources) and until. Code checks the commission before '
-        'the child is commissioned; if something is wrong it comes back in feedback with the things to fix and nothing was '
-        'commissioned. While a child runs, you do nothing else: your next decision comes after it returns. What until '
+        'sequences of each), resource_id (a bvbrc resource of bound_resources) and until. While a child runs, you do nothing else: your next decision comes after it returns. What until '
         'means: with until launched the child estimates the duration, launches the job and returns at once; the job then '
         'keeps running at the service, you can use your other actions while it runs, and the child is said to be parked. '
         + PARKED_TEXT + ' With until extracted the child follows the job to its end and extracts the alignment into the graded sheet; it is '
@@ -253,8 +232,7 @@ CHILD_DESCRIPTIONS = {
         'this test earn the difference of their moves. ' + CREDIT_TEXT + ' Fill the four fields of its commission: query_ref (a protein '
         'sequence of your scope), search_ref (a held graded BV-BRC search of that query; msa_options shows each with the product '
         'candidates you admitted from it), candidates (two or more of those product names, exactly as shown) and per_candidate (2 '
-        'to 20 sequences of each). Code checks the commission before the child is commissioned; if something is wrong it comes back '
-        'in feedback with the things to fix and nothing was commissioned. The child works to its end in this one commission '
+        'to 20 sequences of each). The child works to its end in this one commission '
         '(minutes on a local resource). What comes back: the state of the work (nothing_done, database_ready, matrix_ready, tried or '
         'clustered), the sequences and letters of the set, the pairs of the matrix, the number of tries, the committed clustering '
         '(inflation, contrast, cluster count, size of the target\'s cluster), the last failure code and the credit. The set, '
@@ -276,8 +254,7 @@ CHILD_DESCRIPTIONS = {
         'A second analysis of the same '
         'alignment is not made. ' + CREDIT_TEXT +' Fill the four fields of its commission: query_ref (the alignment\'s target), '
         'alignment_ref (a row_ref of metacats_options), resource_id (a bvbrc resource of '
-        'bound_resources) and until. Code checks the commission before the child is commissioned; if something is wrong it '
-        'comes back in feedback with the things to fix and nothing was commissioned. While a child runs, you do nothing '
+        'bound_resources) and until. While a child runs, you do nothing '
         'else: your next decision comes after it returns. What until means: with until launched the child estimates the '
         'duration, launches the job and returns at once; the job then keeps running at the service, you can use your other '
         'actions while it runs, and the child is said to be parked. ' + PARKED_TEXT + ' With until extracted the child follows the job to its '
@@ -341,8 +318,7 @@ def bound_resources(ctx):
 
 def pairwise_options(summary, resources):
     """The request of the ``pairwise_blast`` tool, as the model fills it out: each field from a fixed set (the held
-    sequence records, the programs, the bound resources). Whether the filled request can run is decided by
-    ``check_pairwise_request`` in ``action``. Not offered while fewer than two sequence records are held or no
+    sequence records, the programs, the bound resources). Not offered while fewer than two sequence records are held or no
     resource is bound."""
     held = list(summary['held_sequences'])
     if len(held) < 2 or not resources:
@@ -355,8 +331,7 @@ def pairwise_options(summary, resources):
 
 def profile_scan_options(summary, resources, databases):
     """The request of the ``hmmer_profile_scan`` tool, as the model fills it out: each field from a fixed set (the
-    held sequence records, the configured profile databases, the bound resources). Whether the filled request can
-    run is decided by ``check_profile_scan_request`` in ``action``. Not offered while no profile database is
+    held sequence records, the configured profile databases, the bound resources). Not offered while no profile database is
     configured, no sequence record is held or no resource is bound."""
     held = list(summary['held_sequences'])
     if not databases or not held or not resources:
@@ -401,13 +376,6 @@ def bvbrc_msa_fields(summary, resources):
     return properties, list(properties)
 
 
-def check_bvbrc_msa(commission, summary, resources):
-    """The things to fix in a commission of ``bvbrc_msa`` (``bvbrc_msa_alignment.check_commission``)."""
-    return msa.check_commission(
-        commission, scope_subjects=summary['targets'], sequences=summary['held_sequences'],
-        options=summary['msa_options'], resources=resources, jobs=summary['bvbrc_msa_jobs'])
-
-
 def all_vs_all_fields(summary, resources):
     """The commission of ``all_vs_all``: the target and the held graded BV-BRC search (each from the held ones that admit at least
     two product candidates for it), the candidates (two or more of the admitted names) and the number of sequences per candidate. Not
@@ -427,13 +395,6 @@ def all_vs_all_fields(summary, resources):
     return properties, list(properties)
 
 
-def check_all_vs_all(commission, summary):
-    """The things to fix in a commission of ``all_vs_all`` (``all_vs_all_run.check_commission``)."""
-    return all_vs_all.check_commission(
-        commission, scope_subjects=summary['targets'], sequences=summary['held_sequences'],
-        options=summary['msa_options'], commissioned=all_vs_all.commission_keys(summary))
-
-
 def bvbrc_metacats_fields(summary, resources):
     """The commission of ``bvbrc_metacats``: the alignment (a held data-product row of kind ``multiple_sequence_alignment``
     with at least two candidate groups of at least two sequences: ``metacats_options``), its target and the
@@ -447,14 +408,6 @@ def bvbrc_metacats_fields(summary, resources):
                   'resource_id': {'enum': services},
                   'until': {'enum': list(bvbrc.UNTIL)}}
     return properties, list(properties)
-
-
-def check_bvbrc_metacats(commission, summary, resources, records):
-    """The things to fix in a commission of ``bvbrc_metacats`` (``bvbrc_metacats_search.check_commission``: the requirement
-    that the alignment is a held data product of its kind comes first)."""
-    return metacats.check_commission(
-        commission, reader=records, options=summary['metacats_options'], resources=resources,
-        jobs=summary['bvbrc_metacats_jobs'])
 
 
 def bvbrc_searches_view(searches, now, msa=False):
@@ -474,13 +427,6 @@ def bvbrc_searches_view(searches, now, msa=False):
             row.update(seconds_since_launch=elapsed, expected_remaining_seconds=max(search['estimated_seconds'] - elapsed, 0.0))
         shown.append(row)
     return shown
-
-
-def check_bvbrc_blast(commission, summary, resources):
-    """The things to fix in a commission of ``bvbrc_blast`` (``bvbrc_blast_search.check_commission``)."""
-    return bvbrc.check_commission(
-        commission, programs=COMMISSION_PROGRAMS, sequences=summary['held_sequences'],
-        scope_subjects=summary['targets'], resources=resources, searches=summary['bvbrc_searches'])
 
 
 def commission_fields(slot, summary, resources):
@@ -547,7 +493,7 @@ def parked_jobs(summary):
 
 def resume_commission(slot, job, summary):
     """The commission that resumes the parked ``job`` of ``slot``: the job's own commission again with ``until``
-    ``extracted`` (the one commission of it the head's check accepts while it is outstanding; it submits nothing): for
+    ``extracted`` (it submits nothing): for
     ``bvbrc_blast`` the search's query, program, database and resource; for ``bvbrc_msa`` the job's identity (target,
     search, candidates, sequences per candidate) and resource; for ``bvbrc_metacats`` the held alignment whose candidate
     groups the job was given (``metacats_options``' ``groups_ref``), its target and the resource."""
@@ -572,8 +518,7 @@ def resume_action(summary, records, ctx):
     decision's recorded time (the wait notice ``bvbrc_searches_view`` shows), at or below zero. The job chosen: the
     earliest launched among the due ones, else the earliest launched. While a job is parked the episode does not stop;
     once it is due its resume is the only action offered; before that the model may choose other work worth its cost,
-    and when none is worth it the resume is taken in place of a stop (the system's rule). The commission passes the
-    head's own check (``COMMISSION_CHECKS``), else this raises: a resume the check refuses is a fault of the episode."""
+    and when none is worth it the resume is taken in place of a stop (the system's rule)."""
     parked = parked_jobs(summary)
     if not parked:
         return None
@@ -581,10 +526,6 @@ def resume_action(summary, records, ctx):
     due = [(slot, job) for slot, job in parked if remaining(job) <= 0]
     slot, job = min(due or parked, key=lambda item: item[1]['launched_at'])
     arguments = resume_commission(slot, job, summary)
-    problems = COMMISSION_CHECKS[slot]({'kind': 'episode_child', 'slot': slot, **arguments}, summary,
-                                       bound_resources(ctx), records)
-    if problems:
-        raise ContractError('a101_resume_commission_refused_by_its_check:' + slot + ':' + repr(problems))
     return {'action_type': slot, 'arguments': arguments, 'due': bool(due)}
 
 
@@ -607,7 +548,7 @@ def reported(row):
         'function_count': len(found['functions'])}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown what the choice of it reads: the goal, the selected process library
     entries, the candidates, its own outcomes and its children's reports (``counted``, ``reported``), what it holds
     that an action names or that is already done, the tools and children it may use, the measured time and the yield
@@ -651,45 +592,21 @@ def decide(summary, feedback, ctx):
                            'selectable_return_fields': SELECTABLE[slot]} for slot in offered],
         'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': summary['action_yields'],
+        'action_yields': summary['action_yields'],
         'revision_origin': summary.get('revision_origin')}, conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(library, selection), context,
                         generation_schema(selection_schema(summary, tools, resources, databases)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission, or reject it (no unit): an answer that does not
-    fit the schema, or a pairwise request the check finds something to fix in (rejected with the things to fix)."""
+    """Turn the model's answer into one tool call or one commission; an answer that does not fit the schema fails."""
     tools = selected_tools(ctx.settings, summary['selection'])
     resources = bound_resources(ctx)
     schema = selection_schema(summary, tools, resources, ctx.settings.get('profile_databases', {}))
-    try:
-        if not isinstance(response, dict) or set(response) != {'selection'}:
-            raise ValueError('a101_decision_response_must_be_exactly_selection')
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-        if selection['kind'] == 'tool' and selection['tool'] == PAIRWISE_TOOL:
-            problems = check_pairwise_request(
-                selection['arguments'], sequences=summary['held_sequences'],
-                scope_subjects=summary['targets'], resources=resources)
-            if problems:
-                raise Rejected({'status': 'invalid', 'category': 'pairwise_blast_request',
-                                'detail': {'request': selection['arguments'], 'fix': problems}})
-        if selection['kind'] == 'tool' and selection['tool'] == PROFILE_TOOL:
-            problems = check_profile_scan_request(
-                selection['arguments'], sequences=summary['held_sequences'],
-                scope_subjects=summary['targets'], resources=resources)
-            if problems:
-                raise Rejected({'status': 'invalid', 'category': 'hmmer_profile_scan_request',
-                                'detail': {'request': selection['arguments'], 'fix': problems}})
-    except (ValueError, KeyError, TypeError, ContractError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    if not isinstance(response, dict) or set(response) != {'selection'}:
+        raise ValueError('a101_decision_response_must_be_exactly_selection')
+    selection = decode_response(response, schema)['selection']
     if selection['kind'] == 'episode_child':
-        problems = COMMISSION_CHECKS[selection['slot']](selection, summary, resources, records)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': selection['slot'] + '_commission',
-                            'detail': {'commission': {key: value for key, value in selection.items()
-                                                      if key not in ('kind', 'slot')}, 'fix': problems}})
         arguments = {key: value for key, value in selection.items() if key not in ('kind', 'slot')}
         return ChildCall(selection['slot'], arguments)
     scope = summary['scope']

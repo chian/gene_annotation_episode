@@ -13,9 +13,7 @@ import json
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.gene_context_evidence.execution_guidance import (
@@ -27,8 +25,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.gene_con
     validate_commission)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.gene_context_evidence.hpc_resource_prediction import (
     physical_attempt_key)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
 
@@ -482,7 +478,7 @@ def _instructions(summary, ctx):
     return text
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if not summary['initialized']:
         return ToolCall('hpc_initialize', {'owner_episode_id': summary['owner_episode_id']})
     offered = catalog(_memory(ctx))
@@ -500,7 +496,6 @@ def decide(summary, feedback, ctx):
         'controller': summary['controller_state'],
         'requested_action_history': summary['requested_action_history'],
         'last_outcome': summary['last_outcome'],
-        'feedback': feedback,
         'tools': offered,
         'tool_knowledge': knowledge.context(),
         'launch_instruction_library': launch.context(),
@@ -519,13 +514,5 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    try:
-        offered = {entry['name']: entry for entry in catalog(_memory(ctx))}
-        name = response['tool']
-        if name not in offered:
-            raise ValueError('tool_not_available_to_hpc_role')
-        arguments = json.loads(response['arguments_json'])
-        Draft202012Validator(offered[name]['input_schema']).validate(arguments)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
-    return ToolCall(name, {**arguments, 'owner_episode_id': summary['owner_episode_id']})
+    arguments = json.loads(response['arguments_json'])
+    return ToolCall(response['tool'], {**arguments, 'owner_episode_id': summary['owner_episode_id']})

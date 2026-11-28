@@ -22,17 +22,13 @@ What the service must offer (the calls this episode makes):
   It returns ``{'status', 'event', 'feedback', 'submission_outcome', 'response', 'handoff', 'results'}``."""
 from copy import deepcopy
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, TableDeclaration, ToolCall
+from episode_runtime import ModelRequest, TableDeclaration, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.evolutionary_history_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -165,7 +161,7 @@ def _selection_schema(catalog):
     return {'anyOf': options}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     assignment = summary['assignment']
     access = ctx.services['job_access']
     catalog = access.read('launch_catalog', assignment)
@@ -186,7 +182,7 @@ def decide(summary, feedback, ctx):
                'tools': catalog, 'tool_knowledge': knowledge,
                'launch_instruction_library': launch.context(),
                'resource_launch_instructions': launch.for_resource(ctx.settings['resources'][resource_id]),
-               'time_accounting': time_accounting(ctx.clock.progress_time), 'feedback': feedback}
+               'time_accounting': time_accounting(ctx.clock.progress_time)}
     if 'launch_instructions' in assignment:
         context['selected_launch_instructions'] = launch.materialize(assignment['launch_instructions'])
     selected = _selected_execution_task(summary, resource)
@@ -198,10 +194,6 @@ def decide(summary, feedback, ctx):
 
 def action(response, summary, records, ctx):
     schema = _selection_schema(ctx.services['job_access'].read('launch_catalog', summary['assignment']))
-    try:
-        selection = decode_response(response, schema)
-        Draft202012Validator(schema).validate(selection)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='selection'))
+    selection = decode_response(response, schema)
     return ToolCall('launch_operation', {'operation': selection['tool'], 'arguments': selection['arguments'],
                                          'assignment': summary['assignment'], 'input_refs': summary['input_refs']})

@@ -6,7 +6,7 @@ Each decision the model selects one of: ``service_operation`` (one operation of 
 ``capabilities`` (the caller-bound resource configuration and recorded inventory), ``wait`` (only for a service job
 that continues remotely: assignment version ``api_service_assignment``, the old ``permitted_common_actions``),
 and, when the settings name the libraries, ``launch_instructions`` and ``tool_knowledge`` lookups. This episode has
-no ``reason`` action and no child. A selection that fails admission is rejected and creates no unit. The task offers
+no ``reason`` action and no child. The task offers
 a unit at every decision and never ends the Episode: the yield controller does. The old goal text replaced the
 default instructions (``replaces_default_instructions``); it is the instruction text here. The prompt is this
 episode's own (old ``decision_presentation.render_api_launch_prompt``): the whole TASK repeated with the current
@@ -32,9 +32,7 @@ import copy
 import json
 import math
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.service_calls.api_error_feedback import (
     is_api_error_return)
@@ -42,8 +40,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -356,9 +352,6 @@ def _steering(state, summary):
             or outcome.get('feedback') is not None
         _section(parts, 'Latest own action — complete returned error' if error else 'Latest own action',
                  _error_text(outcome) if error else outcome)
-    feedback = state['feedback']
-    if feedback is not None and (not isinstance(outcome, Mapping) or feedback != outcome.get('feedback')):
-        _section(parts, 'Complete returned feedback', _error_text(feedback))
     for value in summary['lookups']:
         _section(parts, 'Requested information; continue the same decision', _lookup(value))
     return '\n'.join(parts)
@@ -371,7 +364,7 @@ def render_api_launch_prompt(state, summary, text):
 
 # -- deciding ---------------------------------------------------------------------------------------------------------
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     settings = ctx.settings
     catalog = catalog_of(summary, ctx)
     entries = job_read(ctx, 'api_capabilities', summary['resource_id'])
@@ -380,7 +373,7 @@ def decide(summary, feedback, ctx):
              'scope': summary['scope'], 'execution_assignment': assignment_of(summary),
              'execution_resource': resource, 'tools': catalog, 'selected_launch_instructions': None,
              'selected_execution_task': selected_execution_task(summary, resource),
-             'current_credit': summary['credit'], 'feedback': feedback}
+             'current_credit': summary['credit']}
     if 'launch_instructions_directory' in settings:
         state['selected_launch_instructions'] = LaunchInstructions(
             settings['launch_instructions_directory']).materialize(summary.get('launch_instructions'))
@@ -418,17 +411,9 @@ def _named_refs(value):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection (old ``apply_response`` for a tool or wait): a rejection creates no unit."""
+    """Turn the model's selection into its step (old ``apply_response`` for a tool or wait)."""
     schema = output_schema(summary, ctx.settings, catalog_of(summary, ctx))
-    try:
-        decoded = decode_response(response, schema)
-        Draft202012Validator(schema).validate(decoded)
-        selection = decoded['selection']
-        unheld = [ref for ref in _named_refs(selection['arguments']) if not records.holds(ref)]
-        if unheld:
-            raise ValueError('record_not_held:' + ','.join(unheld))
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_response(response, schema)['selection']
     tool, given = selection['tool'], selection['arguments']
     # A tool is handed no summary: the original assignment and the passed records ride in its arguments.
     assignment = assignment_of(summary)

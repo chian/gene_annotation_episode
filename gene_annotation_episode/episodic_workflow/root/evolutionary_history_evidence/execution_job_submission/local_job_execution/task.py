@@ -79,7 +79,7 @@ def output_schema(assignment):
                                                 one('hold_launch', 'reason', HOLD_REASONS)]}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """One action: the model chooses it from the assignment, the resource, what its actions did and their credit."""
     assignment = summary['assignment']
     context = {'assignment': assignment,

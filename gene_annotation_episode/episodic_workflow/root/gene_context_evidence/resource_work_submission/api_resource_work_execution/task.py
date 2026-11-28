@@ -27,9 +27,7 @@ read member ``targets(assignment)``."""
 import inspect
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
@@ -37,12 +35,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting import selected_wait
 from gene_annotation_episode.episodic_workflow.episode_support.literature.prompts.gene_context_evidence.literature_investigation_prompt import (
     INSTRUCTIONS, REASONING_COMMIT_REQUIREMENT)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.readers.sequence_alignment.gene_context_evidence.read_mapping import (
-    parameter_schema_failure)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
     CAPABILITY_SCHEMA, RESOURCE_ROLES, _validate, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -239,7 +233,7 @@ def _instructions():
             + LAUNCH_INSTRUCTIONS + NATIVE_EVENTS)
 
 
-def _context(summary, feedback, ctx):
+def _context(summary, ctx):
     adapter = ctx.services[ADAPTER]
     assignment = summary['assignment']
     context = {'goal': GOAL, 'role': summary['role'], 'scope': summary['scope'], 'assignment': assignment,
@@ -251,8 +245,7 @@ def _context(summary, feedback, ctx):
                'time_accounting': time_accounting(ctx.clock.progress_time),
                'native_event_targets': ctx.services[EVENTS].read('targets', assignment),
                'tool_knowledge': ToolKnowledge(ctx.settings['tool_knowledge_directory']).context(),
-               'launch_instruction_library': LaunchInstructions(ctx.settings['launch_instructions_directory']).context(),
-               'rejection_feedback': feedback}
+               'launch_instruction_library': LaunchInstructions(ctx.settings['launch_instructions_directory']).context()}
     selected = LaunchInstructions(ctx.settings['launch_instructions_directory']).materialize(
         assignment.get('launch_instructions'))
     if selected is not None:
@@ -260,11 +253,11 @@ def _context(summary, feedback, ctx):
     return context
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     if not summary['prepared']:
         return ToolCall('prepare_resource_assignment', {'assignment': summary['assignment'],
                                                         'scope': summary['scope']})
-    return ModelRequest('REASONING', _instructions(), _context(summary, feedback, ctx),
+    return ModelRequest('REASONING', _instructions(), _context(summary, ctx),
                         generation_schema(_schema(_catalog(summary, ctx))))
 
 
@@ -287,51 +280,9 @@ def _named_refs(value):
     return found
 
 
-def _empty_commit(selection, commit_schema):
-    payload = selection['commit']
-    return (set(commit_schema.get('required', commit_schema['properties'])) <= set(payload)
-            <= set(commit_schema['properties']) and all(value == [] for value in payload.values())
-            and selection.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence')
-
-
-def _action_feedback(error, selection, schema):
-    """The old ``reject_invalid_action`` feedback: the generic invalid-selection feedback and, for a failed
-    ``reads.map`` parameter, the native integer-range diagnostic of its schema branch. The contract-information,
-    component-return-channel and BV-BRC minhash selector hints belonged to commissions of a child; this episode
-    has no child and builds no report form, so they have no place here."""
-    feedback = rejection_feedback(error, category='action_contract')
-    if (isinstance(error, ValidationError) and isinstance(selection, dict) and selection.get('kind') == 'tool'
-            and selection.get('tool') == 'reads.map'):
-        branches = schema['properties']['selection']['anyOf']
-        for branch_error in error.context:
-            branch_path = list(branch_error.schema_path)
-            if not branch_path or not isinstance(branch_path[0], int):
-                continue
-            if branches[branch_path[0]].get('properties', {}).get('tool', {}).get('const') != 'reads.map':
-                continue
-            detail = parameter_schema_failure(branch_error, path_prefix=('arguments',))
-            if detail is not None:
-                feedback.update(detail)
-                break
-    return feedback
-
-
 def action(response, summary, records, ctx):
     schema = _schema(_catalog(summary, ctx))
-    selection = None
-    try:
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-        unheld = [ref for ref in _named_refs(selection) if not records.holds(ref)]
-        if unheld:
-            raise ValueError('record_not_held:' + ','.join(unheld))
-        if selection['kind'] == 'reason':
-            commit_schema = records.reasoning_schema()
-            Draft202012Validator(commit_schema).validate(selection['commit'])
-            if _empty_commit(selection, commit_schema):
-                raise ValueError('empty_reasoning_commit')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(_action_feedback(error, selection, schema))
+    selection = decode_response(response, schema)['selection']
     kind = selection['kind']
     if kind == 'reason':
         return ToolCall('reason', {'commit': selection['commit'], 'scope': summary['scope']})

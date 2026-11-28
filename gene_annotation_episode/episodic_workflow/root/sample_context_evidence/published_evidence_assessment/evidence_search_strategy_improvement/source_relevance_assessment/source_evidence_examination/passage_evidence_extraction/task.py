@@ -25,8 +25,8 @@ def extract(arguments, ctx):
 TOOLS = {'extract': extract}
 
 
-def decide(summary, feedback, ctx):
-    return extraction_request(summary, feedback, ctx, goal=GOAL, text=TEXT)
+def decide(summary, ctx):
+    return extraction_request(summary, ctx, goal=GOAL, text=TEXT)
 
 
 def action(response, summary, records, ctx):

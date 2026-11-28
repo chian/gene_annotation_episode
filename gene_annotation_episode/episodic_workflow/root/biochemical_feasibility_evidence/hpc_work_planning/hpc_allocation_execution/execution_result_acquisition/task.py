@@ -9,8 +9,7 @@ action was permitted (``ResultsGoal.permitted_common_actions``), and there are n
 loop, the report redelivery, the ``report_update`` the model wrote with each decision, the immutable intent /
 observation / window files and their receipt replay (the system's attempts journal and ``ctx.operation_key``
 replace them) and the refusal read from ``runtime_actions`` are not carried (README 3a, 3b R2, 3e). The task always
-offers a unit and never ends the Episode: ``action`` accepts one of the three tools at every decision, and a
-selection that names none is rejected with feedback and no unit. After the endpoint is complete a further tool call
+offers a unit and never ends the Episode: ``action`` runs the one of the three tools the model selected at every decision. After the endpoint is complete a further tool call
 is still a unit: it returns the old ``invalid`` outcome ``execution_results_assignment_already_completed``
 (``action`` passes whether the endpoint is complete in the arguments, a tool is handed no summary).
 
@@ -26,17 +25,13 @@ record kind is not defined. ``decide`` makes the recorded read ``describe_result
 ``describe_target``). Settings this episode reads (``ctx.settings``): ``log_window_bytes`` (old configuration, a
 positive integer), ``launch_instructions_directory`` and ``knowledge_library_directory`` (optional: the libraries
 whose context is shown to the model), and the yield profiles (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
     canonical, checked, digest, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -185,7 +180,7 @@ def selection_schema():
     return obj({'selection': {'anyOf': options}})
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     description = ctx.services['job_access'].read('describe_result_target', summary['handoff_ref'],
                                                   summary['selector'])
     context = {
@@ -197,7 +192,6 @@ def decide(summary, feedback, ctx):
                                 *summary['result_artifact_refs']],
         'tools': CATALOG,
         'last_local_outcome': summary['last_local_outcome'],
-        'feedback': feedback,
         'current_credit': summary['current_credit'],
         'acquired_selector_fraction': summary['acquired_selector_fraction'],
         'credit_binding': summary['credit_binding'],
@@ -218,11 +212,7 @@ def decide(summary, feedback, ctx):
 
 def action(response, summary, records, ctx):
     schema = selection_schema()
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
     selected = decoded['selection']
     return ToolCall(selected['tool'], {'arguments': selected['arguments'], 'handoff_ref': summary['handoff_ref'],
                                        'windows': summary['windows'],

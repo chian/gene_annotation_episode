@@ -113,7 +113,7 @@ def output_schema(summary):
                        'resource_id': {'type': 'string', 'enum': sorted(summary['permitted'])}}}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The lookup of the configured resources first (after they accepted the requests); then one commission: the
     model chooses the permitted resource from the assignment, the resources, the launches so far and their
     credit."""

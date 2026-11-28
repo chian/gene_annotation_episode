@@ -7,9 +7,7 @@ can be left running and come back to). The model chooses the sequence to search,
 and whether to wait for the result now. What a hit says about the features of the sequence is not the model's to judge:
 the child's extract step grades the result and keeps the claims in the same unit, and this head's credit reads them.
 
-Code checks the commission before any child is made (the search library's one check): which program takes which letters,
-which database holds what the program searches, and that a search already running is continued and not sent again. A
-commission with something to fix is rejected with the things to fix and no unit is made.
+The schema offers each field only from its fixed set, and the model's choice runs as given.
 
 The model is the router: it chooses what to ask next from what is held so far (the feature calls, the claims that wait
 for one, what each search found and what each costs). It never ends the episode: the forecast yield controller does, when
@@ -17,14 +15,12 @@ no search left is worth its cost. A search left running is finished before the e
 
 Words: the QUERY is the sequence the root was given, and nothing else is called that. What a search is run on is the
 SEARCHED sequence (``searched_ref``); the search library's own argument for it is named ``query_ref``."""
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator
 
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from gene_annotation_episode.domain import ContractError, obj
+from gene_annotation_episode.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -38,9 +34,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_features.infernal_call_keeping import (
     keep_infernal_calls)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_features.prodigal_gene_calls import (
-    MODE_CODES, SEARCHED_MOLECULES as PRODIGAL_LETTERS, check_prodigal_request, prodigal_gene_calls, prodigal_mode)
+    MODE_CODES, SEARCHED_MOLECULES as PRODIGAL_LETTERS, prodigal_gene_calls, prodigal_mode)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.rna_family_scan import (
-    check_rna_family_scan_request, rna_family_scan)
+    rna_family_scan)
 
 from .goal import GOAL
 
@@ -91,7 +87,7 @@ PROGRAMS = tuple(sorted(program for program, units in PROGRAM_UNITS.items() if u
 # The databases this head searches at the BV-BRC service, by the name a commission gives: the protein databases of its
 # two genome sets (named by the set) and the nucleotide databases of the same sets (named ``<set>.ffn``: the
 # genes as DNA; a genome sequence has no feature type, so its database states no feature). The set is this head's own: it is what the model is
-# offered and what the search library's check is given (``check_search``).
+# offered.
 DATABASES = {**bvbrc.PRECOMPUTED_DATABASES,
              **{name: entry for name, entry in bvbrc.NUCLEOTIDE_DATABASES.items() if entry['db_type'] == 'ffn'}}
 SEARCH_FIELDS = ('searched_ref', 'program', 'database', 'resource_id', 'until')
@@ -139,7 +135,7 @@ def search_fields(summary, resources):
 def tool_options(summary, resources, settings):
     """The requests of the tools the model can fill, one per offered tool, each field from a fixed set. Prodigal while a
     sequence of its letters is held; cmscan while a sequence of its letters is held, a local resource is bound and the
-    run's settings name a covariance database. Whether a filled request can run is the tool's own check (``action``)."""
+    run's settings name a covariance database."""
     options = []
     for_prodigal = [ref for ref, letters in summary['held_sequences'].items() if letters in PRODIGAL_LETTERS]
     if for_prodigal:
@@ -196,38 +192,6 @@ def rna_scans_made(summary):
               if row['kind'] == 'tool' and row['tool'] == CMSCAN and row['status'] != 'completed')]
 
 
-def check_prodigal(arguments, summary, resources, ctx):
-    return check_prodigal_request(arguments, sequences=summary['held_sequences'], lengths=summary['sequence_lengths'])
-
-
-def check_cmscan(arguments, summary, resources, ctx):
-    """The scan library's check, in its own argument names (its ``query_ref`` is the searched sequence)."""
-    return check_rna_family_scan_request(
-        {'query_ref': arguments['searched_ref'], 'database': arguments['database'],
-         'resource_id': arguments['resource_id']},
-        sequences=summary['held_sequences'], scope_subjects=list(summary['held_sequences']), resources=resources,
-        scanned=(), databases=ctx.settings['covariance_databases'],
-        executable_directory=ctx.settings['infernal_executable_directory'], molecules=CMSCAN_LETTERS)
-
-
-TOOL_CHECKS = {PRODIGAL: check_prodigal, CMSCAN: check_cmscan}
-
-
-def library_request(commission):
-    """A commission in the search library's own argument names (its ``query_ref`` is the searched sequence)."""
-    return {'query_ref': commission['searched_ref'],
-            **{name: commission[name] for name in ('program', 'database', 'resource_id', 'until')}}
-
-
-def check_search(commission, summary, resources):
-    """The things to fix in a commission of the search child (``bvbrc_blast_search.check_commission``): the program takes
-    the letters of the searched sequence, the database (one of ``DATABASES``) holds what the program searches, the
-    service is a bound BV-BRC service and a search still running is continued. Any sequence this episode holds may be searched."""
-    return bvbrc.check_commission(
-        library_request(commission), programs=PROGRAMS, databases=DATABASES, sequences=summary['held_sequences'],
-        scope_subjects=list(summary['held_sequences']), resources=resources, searches=summary['searches'])
-
-
 def searches_view(searches, now):
     """The searches this episode holds as the model sees them at ``now`` (the decision's recorded time): each with its
     state, whether it is still running, and for a running one the seconds since its launch and the seconds still expected
@@ -257,21 +221,17 @@ def resume_action(summary, records, ctx):
     ``{'action_type', 'arguments', 'due'}``. ``due`` is True once the search's expected remaining seconds have passed (the
     estimate recorded with its launch minus the seconds from the launch to this decision's recorded time). The search
     chosen: the earliest launched among the due ones, else the earliest launched. While a search is left running the
-    episode does not stop; once it is due its continuation is the only action offered. The commission passes this head's
-    own check, else this raises: a continuation the check refuses is a fault of the episode."""
+    episode does not stop; once it is due its continuation is the only action offered."""
     running = [search for search in summary['searches'] if search['outstanding']]
     if not running:
         return None
     remaining = lambda search: search['estimated_seconds'] - seconds_between(search['launched_at'], ctx.clock.now)
     due = [search for search in running if remaining(search) <= 0]
     arguments = resume_commission(min(due or running, key=lambda search: search['launched_at']))
-    problems = check_search(arguments, summary, bound_resources(ctx))
-    if problems:
-        raise ContractError('feature_calling_resume_commission_refused_by_its_check:' + repr(problems))
     return {'action_type': SEARCH, 'arguments': arguments, 'due': bool(due)}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next search, shown the sequences it holds, the programs and databases, the searches sent,
     the feature calls and the waiting claims, its own outcomes, the measured time and the yield table."""
     resources = bound_resources(ctx)
@@ -303,37 +263,23 @@ def decide(summary, feedback, ctx):
         'credit_binding': summary['credit_binding'],
         'own_outcomes': outcomes, 'last_local_outcome': outcomes[-1] if outcomes else None,
         'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', INSTRUCTIONS, context,
                         generation_schema(selection_schema(summary, resources, ctx.settings)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the commission of the search child, or reject it (no unit): an answer that does not
-    fit the schema, or a commission the check finds something to fix in (rejected with the things to fix)."""
+    """Turn the model's answer into the commission of the search child or the run of a tool, as given."""
     resources = bound_resources(ctx)
     schema = selection_schema(summary, resources, ctx.settings)
-    try:
-        if not isinstance(response, dict) or set(response) != {'selection'}:
-            raise ValueError('feature_calling_decision_response_must_be_exactly_selection')
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-    except (ValueError, KeyError, TypeError, ContractError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    if not isinstance(response, dict) or set(response) != {'selection'}:
+        raise ValueError('feature_calling_decision_response_must_be_exactly_selection')
+    selection = decode_response(response, schema)['selection']
+    Draft202012Validator(schema['properties']['selection']).validate(selection)
     if selection['kind'] == 'tool':
-        tool, arguments = selection['tool'], dict(selection['arguments'])
-        problems = TOOL_CHECKS[tool](arguments, summary, resources, ctx)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': tool + '_request',
-                            'detail': {'request': arguments, 'fix': problems}})
-        return ToolCall(tool, arguments)
-    commission = {name: selection[name] for name in SEARCH_FIELDS}
-    problems = check_search(commission, summary, resources)
-    if problems:
-        raise Rejected({'status': 'invalid', 'category': SEARCH + '_commission',
-                        'detail': {'commission': commission, 'fix': problems}})
-    return ChildCall(SEARCH, commission)
+        return ToolCall(selection['tool'], dict(selection['arguments']))
+    return ChildCall(SEARCH, {name: selection[name] for name in SEARCH_FIELDS})
 
 
 async def prodigal_find_genes(arguments, ctx):

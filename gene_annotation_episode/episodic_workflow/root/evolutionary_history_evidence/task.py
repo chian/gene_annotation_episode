@@ -32,9 +32,7 @@ the summary."""
 import inspect
 import json
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.schema_support import _schema_nodes
@@ -59,8 +57,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.evolutionary
     EvolutionaryHistoryEvidenceLibrary, catalog as process_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.construction_records import (
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest, scientific_invocation_ref,
     selection_fields, validate_child_selection, validate_revision_origin, validate_selection)
@@ -528,7 +524,7 @@ def decision_schema(summary, settings):
     return obj({'selection': {'anyOf': options}})
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     settings = ctx.settings
     schema = decision_schema(summary, settings)
     process = EvolutionaryHistoryEvidenceLibrary(settings['process_library_directory'])
@@ -564,7 +560,7 @@ def decide(summary, feedback, ctx):
                'action_yields': summary['controller'],
                'units': summary['unit_index'],
                'last_local_outcome': summary['last_outcome'],
-               'feedback': feedback if feedback is not None else summary['last_feedback'],
+               'feedback': summary['last_feedback'],
                'a104_sheets': summary['a104_sheets'], 'a104_targets': summary['a104_targets'],
                'child_returns': summary['child_returns'],
                'child_options': {slot: CHILD_PURPOSE[slot] for slot in OFFERED_CHILDREN},
@@ -585,13 +581,7 @@ def _unit(selection, summary, records):
     if kind == 'tool':
         name, arguments = selection['tool'], selection['arguments']
         if name == 'reason':
-            payload = arguments['commit']
-            commit_schema = summary['reasoning_schema']
-            if (set(commit_schema.get('required', commit_schema['properties'])) <= set(payload)
-                    <= set(commit_schema['properties']) and all(value == [] for value in payload.values())
-                    and arguments.get('evidence_processing', {}).get('kind') != 'no_applicable_evidence'):
-                raise ValueError('empty_reasoning_commit')
-            return ToolCall('reason', {'commit': payload, 'scope': summary['scope']})
+            return ToolCall('reason', {'commit': arguments['commit'], 'scope': summary['scope']})
         if name in PROCESS_LOOKUPS:
             return ToolCall('process_lookup', {'name': name, 'arguments': arguments})
         if name in KNOWLEDGE_LOOKUPS:
@@ -612,11 +602,5 @@ def _unit(selection, summary, records):
 
 def action(response, summary, records, ctx):
     schema = decision_schema(summary, ctx.settings)
-    try:
-        if not isinstance(response, dict) or set(response) != {'selection'}:
-            raise ValueError('a104_decision_response_must_be_exactly_selection')
-        selection = decode_strict_output(dict(response), schema, **TRANSPORT)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-        return _unit(selection, summary, records)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = decode_strict_output(dict(response), schema, **TRANSPORT)['selection']
+    return _unit(selection, summary, records)

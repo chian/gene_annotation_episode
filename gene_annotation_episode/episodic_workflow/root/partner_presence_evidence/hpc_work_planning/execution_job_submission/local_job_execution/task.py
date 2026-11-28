@@ -19,7 +19,7 @@ recorded inventory by resource id), ``coordinator_workspace``, ``launch_instruct
 import inspect
 import json
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.findings.partner_presence_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
@@ -27,10 +27,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions, catalog as launch_instruction_catalog)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.partner_presence_evidence.terminal_execution import (
     TerminalExecution)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
-from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
-    ContractError, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.practical_execution_records import (
     canonical, digest)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -106,8 +102,8 @@ def _resource_configuration(settings, assignment):
 
 
 def _operations(settings, assignment):
-    """The local transport's own validation of the assignment and of an action (old ``TerminalExecution``); a
-    configuration or assignment it refuses raises and fails the run: it is not a model answer."""
+    """The local transport's own validation of the assignment (old ``TerminalExecution``); a configuration or
+    assignment it refuses raises and fails the run: it is not a model answer."""
     operations = TerminalExecution(_resource_configuration(settings, assignment),
                                    coordinator_workspace=settings['coordinator_workspace'],
                                    artifact_selector=terminal_artifact_paths)
@@ -215,7 +211,7 @@ def _output_schema():
                                + json.dumps(sorted(LAUNCH_LOOKUPS)) + ', "arguments": ...}.')}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """One action: the model chooses it from the assignment, the resource, the commands run and their credit."""
     settings = ctx.settings
     assignment = summary['assignment']
@@ -223,7 +219,7 @@ def decide(summary, feedback, ctx):
     selected = library.materialize(assignment.get('launch_instructions'))
     knowledge = ToolKnowledge(settings['tool_knowledge_directory'])
     inventory = settings['initial_information'].get(assignment['resource_id'])
-    context = {'task': _task_text(summary), 'feedback': feedback, 'execution_assignment': assignment,
+    context = {'task': _task_text(summary), 'execution_assignment': assignment,
                'execution_resource': _resource(settings, assignment),
                'execution_resource_capabilities': [_capabilities(settings, assignment)],
                'execution_initial_information': settings['initial_information'],
@@ -242,30 +238,11 @@ def decide(summary, feedback, ctx):
     return ModelRequest('REASONING', instructions, context, _output_schema())
 
 
-def _lookup_arguments(tool, arguments):
-    """A lookup names one operation of its library and that operation's operands, which fit its schema."""
-    lookups = KNOWLEDGE_LOOKUPS if tool == 'knowledge_lookup' else LAUNCH_LOOKUPS
-    if set(arguments) != {'name', 'arguments'} or arguments['name'] not in lookups:
-        raise ValueError('lookup_name_and_arguments_required')
-    validate_schema(arguments['arguments'], lookups[arguments['name']]['input_schema'])
-    return {'name': arguments['name'], 'arguments': arguments['arguments']}
-
-
 def action(response, summary, records, ctx):
-    """The one action the answer selects, or a rejection: it names a tool of this episode and operands that fit its
-    schema and, for a command, the resource (a workdir inside the workspace, a command text, an environment)."""
-    operations = _operations(ctx.settings, summary['assignment'])
-    try:
-        tool = response['tool']
-        if tool not in TOOL_NAMES:
-            raise ValueError('execution_tool_not_available')
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_be_a_JSON_object')
-        if tool == 'exec_command':
-            validate_schema(arguments, EXEC_COMMAND['input_schema'])
-            operations.validate_action(summary['assignment'], 'exec_command', arguments)
-            return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})
-        return ToolCall(tool, _lookup_arguments(tool, arguments))
-    except (KeyError, TypeError, ValueError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    """The one action the answer selects: the tool it names with the operands it gives."""
+    _operations(ctx.settings, summary['assignment'])
+    tool = response['tool']
+    arguments = json.loads(response['arguments_json'])
+    if tool == 'exec_command':
+        return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})
+    return ToolCall(tool, {'name': arguments['name'], 'arguments': arguments['arguments']})

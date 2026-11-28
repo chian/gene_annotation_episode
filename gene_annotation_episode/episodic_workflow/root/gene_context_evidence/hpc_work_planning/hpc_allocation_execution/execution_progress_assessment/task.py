@@ -22,9 +22,7 @@ BLOCKED-ON-JOB-SERVICE: the progress provider (``observe_progress``, ``read_prog
 reached."""
 from copy import deepcopy
 
-from jsonschema import ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
@@ -32,8 +30,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.waiting impo
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.gene_context_evidence.source_bytes import (
     source_window)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
@@ -258,7 +254,7 @@ def instructions(*, knowledge, launch_library):
     return text + NATIVE_EVENT_GUIDANCE
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next action, shown the assignment, the target, the delivered observations, the
     information credit and its meaning, the outcomes, the tools, the measured time, the yield table and the library
     listings (the old decision state and inputs, over this episode's summary)."""
@@ -288,7 +284,7 @@ def decide(summary, feedback, ctx):
                'outcome_history': summary['outcome_history'],
                'last_local_outcome': summary['last_local_outcome']}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': summary['action_yields'], 'tool_knowledge': knowledge,
+        'action_yields': summary['action_yields'], 'tool_knowledge': knowledge,
         'child_options': ('monitor: commission an ordinary monitor for one exposed direct dependency of the '
                           'assigned target; dependency_handle must be one of monitor_direct_dependencies.'
                           if has_dependencies else None),
@@ -302,17 +298,14 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one monitor commission, or reject it (no unit). A tool is
+    """Turn the model's answer into one tool call or one monitor commission. A tool is
     handed no summary, so the call carries the assignment slice and the delivered snapshot it works from. An
     observation that expands the requested fields, an unreceived progress reference or an unavailable log window is
     not rejected here: as before, it is an executed unit whose invalid outcome enters the iterator."""
     descriptor = describe_target(ctx, summary['target_handle'])
     schema = selection_schema(descriptor, bool(summary['monitor_direct_dependencies']))
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    value = decode_response(response, schema)
+    validate_schema(value, schema)
     selection = value['selection']
     if selection['kind'] == 'child':
         return ChildCall(selection['slot'], selection['arguments'])

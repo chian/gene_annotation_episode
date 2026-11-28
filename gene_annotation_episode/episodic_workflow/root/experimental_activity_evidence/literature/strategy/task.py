@@ -9,18 +9,13 @@ builds the commission, which passes only the reference (no query text travels be
 reads the record through custody and runs the provider search. A child is a unit like any other: what it earns in this
 episode is this episode's own credit. The task always offers a unit and never ends the Episode: only the yield
 controller does. Its list is the queries it has handed out (``consumed_inputs``)."""
-from jsonschema import ValidationError
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
-    canonical, obj, identity, validate_schema)
+    canonical, obj, identity)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.experimental_activity_evidence import (
     tools as access_library)
@@ -137,7 +132,7 @@ def child_options(summary):
             for slot in valid_slots(summary['input_list'])]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown the assignment, its own outcomes, the credit definition, the queries
     written and handed out, the children's returns, the tools, the measured time and the yield table."""
     context = {'goal': GOAL, 'scope': summary['scope'], 'literature_assignment': summary['literature_assignment'],
@@ -148,26 +143,16 @@ def decide(summary, feedback, ctx):
                'input_list': summary['input_list'], 'consumed_inputs': summary['consumed_inputs'],
                'child_returns': summary['child_returns'], 'child_options': child_options(summary),
                'tools': [write_search_entry()], 'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(), context, generation_schema(selection_schema(summary)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one child commission, or reject it (no unit). An answer that
-    selects no offered tool or slot, arguments that do not fit its schema, or a commission naming a query this episode
-    does not hold is invalid (validation of the model's own answer). What ``msg_to_child`` builds is not checked here:
-    a wrong commission fails where the child is built."""
-    schema = selection_schema(summary)
-    try:
-        decoded = decode_response(response, schema)
-        validate_schema(decoded, schema)
-        selection = decoded['selection']
-        if selection['kind'] == 'child':
-            reference = selection['arguments']['search_query_ref']
-            if not records.holds(reference):
-                raise ContractError('literature_reference_unavailable', detail={'reference': reference})
-            return ChildCall(selection['slot'], selection['arguments'])
-        return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's answer into one tool call or one child commission. What ``msg_to_child`` builds is not checked
+    here: a wrong commission fails where the child is built."""
+    decoded = decode_response(response, selection_schema(summary))
+    selection = decoded['selection']
+    if selection['kind'] == 'child':
+        return ChildCall(selection['slot'], selection['arguments'])
+    return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope']})

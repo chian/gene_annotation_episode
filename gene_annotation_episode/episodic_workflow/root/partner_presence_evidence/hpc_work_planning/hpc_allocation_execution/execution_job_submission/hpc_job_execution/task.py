@@ -23,9 +23,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
-from jsonschema import ValidationError
-
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.partner_presence_evidence.acquisition import (
     AcquisitionError)
@@ -36,13 +34,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.partner_presence_evidence.terminal_execution import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
-    ContractError, obj, validate_schema)
+    obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.practical_execution_records import (
     RECEIPT_VERSION, assess_validations, canonical, digest, validate_receipt)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -178,7 +174,7 @@ def instructions(*, resource_sections, knowledge, launch_library):
     return text
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next command, shown the assignment, the resource, the practical progress and
     completion, its last command, the tool, the measured time, the yield table and the library listings (the old
     decision state and inputs, over this episode's summary). A wrong assignment for the configured resource fails
@@ -199,7 +195,7 @@ def decide(summary, feedback, ctx):
                'execution_context': summary['context'], 'last_local_outcome': summary['last_command'],
                'tools': operation_catalog(), 'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': summary['action_yields'], 'tool_knowledge': knowledge,
+        'action_yields': summary['action_yields'], 'tool_knowledge': knowledge,
         'launch_instruction_library': None if launch is None else launch.context(),
         'selected_launch_instructions': (None if launch is None or 'launch_instructions' not in summary['assignment']
                                          else launch.materialize(summary['assignment']['launch_instructions']))},
@@ -210,17 +206,9 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one ``exec_command`` call, or reject it (no unit). An answer that does not fit
-    the schema, or a command the resource's own validation refuses (a workdir outside the workspace, a malformed
-    command or environment, an unavailable target), is invalid. The command travels with the assignment and the
+    """Turn the model's answer into one ``exec_command`` call. The command travels with the assignment and the
     working context it starts from, because a tool is handed no summary."""
-    schema = selection_schema()
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        command = value['selection']['arguments']
-        terminal(ctx.settings).validate_action(summary['assignment'], 'exec_command', command)
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='selection'))
+    value = decode_response(response, selection_schema())
+    command = value['selection']['arguments']
     return ToolCall('exec_command', {'assignment': summary['assignment'], 'command': command,
                                      'context_before': summary['context']})

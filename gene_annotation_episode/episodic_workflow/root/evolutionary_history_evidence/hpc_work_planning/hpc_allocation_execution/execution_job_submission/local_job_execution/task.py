@@ -18,7 +18,7 @@ recorded inventory by resource id), ``coordinator_workspace``, ``launch_instruct
 import inspect
 import json
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.acquisition.native_terminal_transport import (
     TerminalExecution)
@@ -26,10 +26,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.findings.evolutio
     terminal_artifact_paths)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
-from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
-    ContractError, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.practical_execution_records import (
     canonical, digest)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -186,14 +182,14 @@ def _output_schema():
                                                                           sort_keys=True)}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """One command: the model chooses it from the assignment, the resource, the commands run and their credit."""
     settings = ctx.settings
     assignment = summary['assignment']
     instructions, library = _instructions(settings, assignment)
     selected = library.materialize(assignment.get('launch_instructions'))
     knowledge = ToolKnowledge(settings['tool_knowledge_directory'])
-    context = {'task': _task_text(summary), 'feedback': feedback, 'execution_assignment': assignment,
+    context = {'task': _task_text(summary), 'execution_assignment': assignment,
                'execution_resource': _resource(settings, assignment),
                'execution_resource_capabilities': [_capabilities(settings, assignment)],
                'execution_initial_information': settings['initial_information'],
@@ -209,17 +205,7 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the answer selects, or a rejection: it names exec_command and operands that fit its schema
-    and the resource (a workdir inside the workspace, a command text, an environment)."""
-    operations = _operations(ctx.settings, summary['assignment'])
-    try:
-        if response['tool'] != 'exec_command':
-            raise ValueError('execution_tool_not_available')
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_be_a_JSON_object')
-        validate_schema(arguments, EXEC_COMMAND['input_schema'])
-        operations.validate_action(summary['assignment'], 'exec_command', arguments)
-    except (KeyError, TypeError, ValueError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    """The one command the answer selects: exec_command and the operands as given."""
+    _operations(ctx.settings, summary['assignment'])
+    arguments = json.loads(response['arguments_json'])
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

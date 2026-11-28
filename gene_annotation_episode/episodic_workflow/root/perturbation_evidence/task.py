@@ -41,7 +41,7 @@ from copy import deepcopy
 
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.perturbation_evidence.process_options import (
@@ -59,8 +59,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.construction_records import (
     CHILD_SELECTION_VERSION, OPTION_REF_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     selection_fields, selector_selection, validate_child_selection, validate_revision_origin, validate_selection)
@@ -183,25 +181,12 @@ def commission_arguments(slot, jobs):
                required=['selection', 'revision_origin'])
 
 
-def named_references(slot, arguments):
-    """The records a commission of ``slot`` names that this episode must hold."""
-    if slot == 'literature':
-        return list(arguments['question_context_refs'])
-    if slot == 'launch':
-        return list(arguments.get('record_refs', []))
-    if slot == 'results':
-        return [arguments['handoff_ref']]
-    if slot == 'perturbation_evidence':
-        return list(arguments.get('evidence_refs', []))
-    return []
-
-
 # ---------------------------------------------------------------------------------------------------------------
 # What the model is shown: the instructions and the tools.
 
 REASON_DESCRIPTION = ('Commit a typed scientific reasoning over the examined sources and the records you hold: '
                       'extracted terms, source subjects, contexts, observations, hypotheses and assessments, each '
-                      'with its exact source anchor. A commit with every section empty is rejected.')
+                      'with its exact source anchor.')
 REPORT_DESCRIPTION = ('Write your interpretation of what the evidence you examined and the work of your children '
                       'show for the assigned question: what each source itself shows, its own qualifications and '
                       'what stays unresolved. Sources stay separate. Writing it can be repeated and the latest one '
@@ -529,7 +514,7 @@ TOOLS = {'process_search': process_search, 'process_entry': process_entry, 'proc
 # ---------------------------------------------------------------------------------------------------------------
 # Deciding.
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown the selected process, the credit and its progress, the own outcomes,
     the reports of the children, the tools and the children it may commission, the measured time and the yield
     table (the old decision state and inputs, over this episode's summary)."""
@@ -574,7 +559,7 @@ def decide(summary, feedback, ctx):
                            'input_schema': commission_arguments(slot, jobs)} for slot in slots],
         'time_accounting': time_accounting(ctx.clock.progress_time)}
     context = extend_context(context, {
-        'feedback': feedback, 'action_yields': summary['action_yields'],
+        'action_yields': summary['action_yields'],
         'tool_knowledge': None if knowledge_directory is None else ToolKnowledge(knowledge_directory).context(),
         'launch_instruction_library': None if launch_library is None else launch_library.context()},
         conflict='initial_binding_context_field_conflict')
@@ -585,21 +570,13 @@ def decide(summary, feedback, ctx):
                         generation_schema(selection_schema(entries, selected, slots, jobs)))
 
 
-def empty_commit(commit, commit_schema):
-    """The old empty-reasoning test: every section the schema names is present or absent and none has a row."""
-    return (set(commit_schema.get('required', commit_schema['properties'])) <= set(commit)
-            <= set(commit_schema['properties']) and all(value == [] for value in commit.values()))
-
-
 def validate_selection_answer(value, schema):
     validate_schema(value, schema)
     return value['selection']
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call or one commission, or reject it (no unit). An answer that selects
-    no offered tool or child, arguments that do not fit the schema, an empty reasoning commit, a report naming a
-    source this episode does not hold, or a commission naming a record this episode does not hold is invalid. A launch
+    """Turn the model's answer into one tool call or one commission. An answer that does not fit the schema fails. A launch
     commission carries the credit one handoff earns and a monitor commission the credit of one informative
     observation: the episode's settings (``execution_handoff_unit``, ``monitoring_information_unit``), which the
     old child bindings held as configuration; a missing setting fails."""
@@ -611,23 +588,11 @@ def action(response, summary, records, ctx):
     entries = catalog(settings, selection, summary, published)
     selected = selected_catalog(tools, selection)
     schema = selection_schema(entries, selected, slots, summary['outstanding_jobs'])
-    try:
-        chosen = validate_selection_answer(decode_response(response, schema), schema)
-        if chosen['kind'] == 'child':
-            slot, arguments = chosen['slot'], chosen['arguments']
-            for reference in named_references(slot, arguments):
-                if not records.holds(reference):
-                    raise ContractError('reference_not_held', detail={'reference': reference})
-        else:
-            name, arguments = chosen['tool'], chosen['arguments']
-            if name == 'report':
-                for item in arguments['sources']:
-                    if not records.holds(item['source_ref']):
-                        raise ContractError('reference_not_held', detail={'reference': item['source_ref']})
-            if name == 'reason' and empty_commit(arguments['commit'], summary['reasoning_schema']):
-                raise ValueError('empty_reasoning_commit')
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    chosen = validate_selection_answer(decode_response(response, schema), schema)
+    if chosen['kind'] == 'child':
+        slot, arguments = chosen['slot'], chosen['arguments']
+    else:
+        name, arguments = chosen['tool'], chosen['arguments']
     if chosen['kind'] == 'child':
         if slot == 'launch':
             arguments = {**arguments, 'handoff_unit': settings['execution_handoff_unit']}

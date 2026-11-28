@@ -28,7 +28,7 @@ recorded inventory by resource id, optional per resource), ``coordinator_workspa
 ``task_yield_profiles`` (read by ``yield_estimator.py``)."""
 import json
 
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.findings.biochemical_feasibility_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
@@ -37,8 +37,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.biochemical_feasibility_evidence.terminal_execution import (
     TerminalExecution)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -133,7 +131,7 @@ def _output_schema(summary):
             'properties': {'slot': {'enum': slots}, 'resource_id': {'enum': sorted(permitted)}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The lookup of the capabilities first; then one commission: the model chooses the permitted request from the
     capabilities, the inventory, the handoffs received so far and their credit."""
     if not summary['permitted']:
@@ -157,8 +155,7 @@ def decide(summary, feedback, ctx):
     instructions = (GOAL + '\n' + ACTION_BOUNDARY + HOST_EXECUTION_GUIDANCE
                     + ('' if knowledge is None else KNOWLEDGE_INSTRUCTIONS)
                     + ('' if library is None else LAUNCH_INSTRUCTIONS) + ANSWER_INSTRUCTION)
-    context = {'task': _task_text(summary, selected), 'feedback': feedback,
-               'execution_assignment': summary['assignment'],
+    context = {'task': _task_text(summary, selected), 'execution_assignment': summary['assignment'],
                'execution_progress': {'handoff_resources': summary['handoff_resources'],
                                       'handoff_refs': summary['handoff_refs'],
                                       'received_handoff_resources': summary['received_handoff_resources']},
@@ -176,15 +173,5 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one commission the answer selects, or a rejection: it names a permitted resource and the launch child
-    that owns the resource's kind."""
-    try:
-        slot, resource_id = response['slot'], response['resource_id']
-        entry = summary['permitted'].get(resource_id)
-        if entry is None:
-            raise ValueError('execution_resource_not_permitted')
-        if entry['slot'] != slot:
-            raise ValueError('execution_slot_does_not_own_the_resource_kind')
-    except (KeyError, TypeError, ValueError) as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
-    return ChildCall(slot, {'resource_id': resource_id})
+    """The one commission the answer selects, on the launch child it names."""
+    return ChildCall(response['slot'], {'resource_id': response['resource_id']})

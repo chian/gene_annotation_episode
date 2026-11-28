@@ -11,7 +11,7 @@ section 5 and "Not provided yet" item 4). The tool names it and calls it; it rai
 import inspect
 import json
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
+from episode_runtime import ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_context_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
@@ -19,10 +19,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execution.gene_context_evidence.terminal_execution import (
     TerminalExecution)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
-from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
-    ContractError, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.practical_execution_records import (
     canonical, digest)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -73,8 +69,8 @@ RESOURCE_KEYS = ('kind', 'policy', 'account', 'ssh_argv', 'python_executable', '
 
 
 def _operations(settings, assignment):
-    """The local transport's own validation of the assignment and of an action (old ``TerminalExecution``); a
-    configuration or assignment it refuses raises and fails the run: it is not a model answer."""
+    """The local transport's own validation of the assignment (old ``TerminalExecution``); a configuration or
+    assignment it refuses raises and fails the run: it is not a model answer."""
     operations = TerminalExecution(settings['resource'], coordinator_workspace=settings['coordinator_workspace'],
                                    artifact_selector=terminal_artifact_paths)
     operations.validate_assignment(assignment)
@@ -147,14 +143,14 @@ def _output_schema():
                                                                           sort_keys=True)}}}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """One command: the model chooses it from the assignment, the resource, the commands run and their credit."""
     settings = ctx.settings
     assignment = summary['assignment']
     instructions, library = _instructions(settings, summary)
     selected = library.materialize(assignment.get('launch_instructions'))
     knowledge = ToolKnowledge(settings['tool_knowledge_directory'])
-    context = {'task': _task_text(summary), 'feedback': feedback, 'execution_assignment': assignment,
+    context = {'task': _task_text(summary), 'execution_assignment': assignment,
                'execution_resource': _resource(settings, assignment),
                'coordinator_workspace': settings['coordinator_workspace'],
                'execution_progress': summary['execution_progress'],
@@ -168,17 +164,7 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """The one command the answer selects, or a rejection: it names exec_command and operands that fit its
-    schema and the resource (a workdir inside the workspace, a command text, an environment)."""
-    operations = _operations(ctx.settings, summary['assignment'])
-    try:
-        if response['tool'] != 'exec_command':
-            raise ValueError('execution_tool_not_available')
-        arguments = json.loads(response['arguments_json'])
-        if not isinstance(arguments, dict):
-            raise ValueError('arguments_json_must_be_a_JSON_object')
-        validate_schema(arguments, EXEC_COMMAND['input_schema'])
-        operations.validate_action(summary['assignment'], 'exec_command', arguments)
-    except (KeyError, TypeError, ValueError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    """The one command the answer selects, run as given."""
+    _operations(ctx.settings, summary['assignment'])
+    arguments = json.loads(response['arguments_json'])
     return ToolCall('exec_command', {'arguments': arguments, 'assignment': summary['assignment']})

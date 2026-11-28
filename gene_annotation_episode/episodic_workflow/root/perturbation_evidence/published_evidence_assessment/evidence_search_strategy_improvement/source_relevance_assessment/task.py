@@ -34,7 +34,7 @@ import json
 
 from jsonschema import ValidationError
 
-from episode_runtime import ChildCall, CustodyError, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
 
 from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.search_result_assessment import (
@@ -43,8 +43,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.je
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     canonical, identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -182,7 +180,7 @@ async def fetch_search_hit(arguments, ctx):
 TOOLS = {RUN_SEARCH: run_search, ASSESS: assess_search_results, FETCH: fetch_search_hit}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, or decide it by code. Straight after a pick whose paper was obtained the
     decision is the page on that paper (no model call). The first decision is the provider search of the handed query,
     and the one after every hit is processed is the next page of it (no model call). Before Jev has measured the new
@@ -210,7 +208,7 @@ def decide(summary, feedback, ctx):
                'page_candidates': summary['search_planner_context'], 'hit_fetches': summary['hit_fetches'],
                'tools': [fetch_entry(summary['input_list'])],
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', instructions(), context,
                         generation_schema(selection_schema(summary['input_list'])))
@@ -222,13 +220,9 @@ def validate_selection(value, schema):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the one pick of an unprocessed hit, or reject it (no unit). An answer that selects
-    no offered tool, or a hit that is not an unprocessed hit of the input list, is invalid."""
+    """Turn the model's answer into the one pick of an unprocessed hit. An answer that cannot be read as one fails."""
     schema = selection_schema(summary['input_list'])
-    try:
-        selection = validate_selection(decode_response(response, schema), schema)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    selection = validate_selection(decode_response(response, schema), schema)
     return ToolCall(FETCH, {'arguments': selection['arguments'], 'scope': summary['scope']})
 
 

@@ -7,9 +7,8 @@ Every decision the model chooses one run on one DNA sequence of the scope, on a 
 * ``genomad_classify`` (the program geNomad): what kind of DNA the sequence is, and a virus taxonomy from its genes.
 * ``vitap_assign`` (the program VITAP): the virus lineage the sequence's proteins support.
 
-Code checks the request before anything runs (the library's check of that tool): a request with something to fix is
-rejected with the things to fix and no unit is made. A request that passed runs as one unit by the library's one function
-of that tool: run, grade, keep. Grading is not a choice of anyone.
+The request the model fills runs as one unit by the library's one function of that tool: run, grade, keep. Grading is
+not a choice of anyone.
 
 The model is the router: it chooses what to ask next from what the runs held so far show (the candidate taxa, their scores,
 the taxon claims passed in that wait for a candidate, what each tool and database can speak of, what each costs). It never
@@ -19,24 +18,19 @@ Settings: ``kraken2_indexes`` (index name to the path of its manifest) and ``kra
 ``genomad_database`` (the path of its database's manifest), ``genomad_environment_directory`` and ``genomad_splits``;
 ``vitap_database`` and ``vitap_environment_directory``; ``taxonomy`` (the path of the prepared NCBI taxonomy's manifest,
 which turns the names geNomad and VITAP report into taxon ids). A tool whose settings are absent is not offered."""
-from jsonschema import Draft202012Validator, ValidationError
+from episode_runtime import ModelRequest, ToolCall
 
-from episode_runtime import ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sequence_homology_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.genomad_classification import (
-    check_genomad_request, genomad_classification)
+    genomad_classification)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.kraken2_classification import (
-    check_kraken2_request, kraken2_classification)
+    kraken2_classification)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.vitap_assignment import (
-    check_vitap_request, vitap_assignment)
+    vitap_assignment)
 
 from .credit import GENOMAD_TOOL, KRAKEN2_TOOL, ONCE_TOOLS, VITAP_TOOL, database_manifest, dna_subjects, index_manifests
 from .goal import GOAL
@@ -44,7 +38,6 @@ from .goal import GOAL
 HEAD = 'organism_identification'
 CHILD_SLOTS = {}
 SERVICES = ('job_access',)
-CHECKS = {KRAKEN2_TOOL: check_kraken2_request, GENOMAD_TOOL: check_genomad_request, VITAP_TOOL: check_vitap_request}
 
 INSTRUCTIONS = """You are finding out which organism a piece of DNA is from. Nothing about the DNA is known beforehand: it can be from a virus, a bacterium, an archaeon or something else, and it can be close to a known genome or far from every one.
 
@@ -97,8 +90,7 @@ def configured(ctx):
 
 def options(summary, resources, offered):
     """The requests the model can fill, one per offered tool: each field from a fixed set (the DNA sequences of the scope,
-    the configured indexes, the bound resources). Whether a filled request can run is decided by the tool's check in
-    ``action``. A tool is not offered while the scope holds no DNA sequence, no resource is bound or its settings are
+    the configured indexes, the bound resources). A tool is not offered while the scope holds no DNA sequence, no resource is bound or its settings are
     absent."""
     held = dna_subjects(summary)
     if not held or not resources:
@@ -125,7 +117,7 @@ def offered_actions(summary, ctx):
     return [option['properties']['tool']['const'] for option in options(summary, bound_resources(ctx), configured(ctx))]
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next run, shown the scope's sequences, the tools with their indexes and databases, the runs
     held, the candidate taxa with the waiting taxon claims of each sequence, its own outcomes, the measured time and the
     yield table."""
@@ -148,31 +140,17 @@ def decide(summary, feedback, ctx):
         'own_outcomes': outcomes, 'last_local_outcome': outcomes[-1] if outcomes else None,
         'tools': [{'name': name, 'description': DESCRIPTIONS[name]} for name in names],
         'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', INSTRUCTIONS, context,
                         generation_schema(selection_schema(summary, resources, offered)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one tool call, or reject it (no unit): an answer that does not fit the schema, or a
-    request the tool's check finds something to fix in (rejected with the things to fix)."""
-    resources = bound_resources(ctx)
-    schema = selection_schema(summary, resources, configured(ctx))
-    try:
-        if not isinstance(response, dict) or set(response) != {'selection'}:
-            raise ValueError('organism_identification_decision_response_must_be_exactly_selection')
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-        tool = selection['tool']
-        problems = CHECKS[tool](selection['arguments'], sequences=summary['held_sequences'],
-                                scope_subjects=summary['scope']['subject_refs'], resources=resources)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': tool + '_request',
-                            'detail': {'request': selection['arguments'], 'fix': problems}})
-    except (ValueError, KeyError, TypeError, ContractError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
-    return ToolCall(tool, dict(selection['arguments']))
+    """Turn the model's answer into one tool call."""
+    schema = selection_schema(summary, bound_resources(ctx), configured(ctx))
+    selection = decode_response(response, schema)['selection']
+    return ToolCall(selection['tool'], dict(selection['arguments']))
 
 
 async def kraken2_classify(arguments, ctx):

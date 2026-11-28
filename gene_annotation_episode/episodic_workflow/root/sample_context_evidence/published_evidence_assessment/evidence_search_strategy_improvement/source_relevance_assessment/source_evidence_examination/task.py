@@ -13,9 +13,7 @@ reasoning and has no other task. A leaf grades what it extracted and saves its s
 sheets are the leaves'; the page has no sheet of its own to update). A candidate handed to a child is consumed and offered no
 more. With no unconsumed candidate the page offers no unit; the page cannot end its Episode, only its yield estimator does
 (``yield_estimator.py``)."""
-from jsonschema import ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.experimental_activity_evidence.literature_leaf_extraction import (
     representation_content)
@@ -23,13 +21,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.reader
     assess_page_content, page_candidates)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.jev_client import JevDecisionClient
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import (
-    canonical, obj, validate_schema)
+    canonical, obj)
 
 CHILD_SLOTS = {
     'table_evidence_extraction': 'sample_context_evidence/published_evidence_assessment/evidence_search_strategy_improvement/source_relevance_assessment/source_evidence_examination/table_evidence_extraction',
@@ -162,7 +158,7 @@ def child_options(summary):
     return options
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """The page's decision. Before Jev has assessed the paper's candidates the decision is the assessment itself: a tool
     call made by code, no model call (nano-graphrag assesses before its page proposer is asked). Otherwise the model
     chooses ONE leaf child, shown the commission, the unconsumed candidates with Jev's assessment and what its children
@@ -180,20 +176,14 @@ def decide(summary, feedback, ctx):
                'consumed_candidate_ids': summary['consumed_candidate_ids'],
                'content_assessment': summary['planner_context'], 'child_options': child_options(summary),
                'time_accounting': time_accounting(ctx.clock.progress_time)}
-    context = extend_context(context, {'feedback': feedback, 'action_yields': summary['action_yields']},
+    context = extend_context(context, {'action_yields': summary['action_yields']},
                              conflict='initial_binding_context_field_conflict')
     return ModelRequest('REASONING', BRIEF + RETURN_GUIDANCE, context, generation_schema(selection_schema(summary)))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one child commission, or reject it (no unit). An answer that selects no valid slot or
-    arguments that do not fit its schema is invalid. What the child commission names is not checked here: a wrong
-    commission fails where the child is built."""
-    schema = selection_schema(summary)
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's answer into one child commission. An answer that cannot be turned into one fails; what the child
+    commission names is not checked here: a wrong commission fails where the child is built."""
+    value = decode_response(response, selection_schema(summary))
+    selection = value['selection']
     return ChildCall(selection['slot'], selection['arguments'])

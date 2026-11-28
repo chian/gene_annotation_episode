@@ -64,9 +64,7 @@ from pathlib import Path
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.forms.gene_context_evidence.execution_contracts import (
     obj)
@@ -87,8 +85,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.gene_con
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.hpc_queue import canonical, digest
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
     RECORD_SCHEMAS)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
@@ -1233,7 +1229,7 @@ def action_schema(ctx):
     return obj({'selection': {'anyOf': selection_options(ctx)}})
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     view = summary['ledger_view']
     if view is None:
         # The first part of the task: open the commission's ledger, through the episode's own tool.
@@ -1254,11 +1250,12 @@ def decide(summary, feedback, ctx):
         'hpc_launches': summary['launches'], 'hpc_tool_request': view['tool_requests'],
         'hpc_model_ref': view['model_ref'], 'hpc_credit': view['credit'],
         'hpc_latest_comparison': view['latest_comparison'], 'hpc_model_support': view['model_support'],
-        'hpc_plans': [{'plan_ref': plan['plan_ref'], 'candidate_id': plan['candidate_id']}
+        'hpc_plans': [{'plan_ref': plan['plan_ref'], 'candidate_id': plan['candidate_id'],
+                       'closed': plan['closed'], 'handoff_ref': plan['handoff_ref']}
                       for plan in view['plans']],
         'hpc_latest_monitor': view['latest_monitor'], 'hpc_monitor_controllers': view['monitor_controllers'],
         'hpc_queue_refs': view['queue_refs'], 'hpc_available_training_ids': view['available_training_ids'],
-        'requested_action_history': summary['actions'], 'feedback': feedback,
+        'requested_action_history': summary['actions'],
         'time_accounting': time_accounting(ctx.clock.progress_time),
         # BLOCKED-ON-JOB-SERVICE: estimate_table; wanted call: the read below. No such service exists.
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates',
@@ -1288,36 +1285,11 @@ def decide(summary, feedback, ctx):
 
 
 def action(response, summary, records, ctx):
-    """Admit the model's selection. An invalid answer creates no unit: the model decides again with the feedback.
-    A tool is called with its arguments and the scope the commission fixes; a commission is called with the
-    model's arguments and, for the three job children, the credit unit of that child from the settings."""
-    schema = action_schema(ctx)
-    try:
-        selection = decode_response(response, schema)['selection']
-        Draft202012Validator(schema['properties']['selection']).validate(selection)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's selection into the step. A tool is called with its arguments and the scope the
+    commission fixes; a commission is called with the model's arguments and, for the three job children, the credit unit of that child from the settings."""
+    selection = decode_response(response, action_schema(ctx))['selection']
     arguments = selection['arguments']
-    plans = {plan['plan_ref']: plan for plan in summary['ledger_view']['plans']}
-    try:
-        if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
-            raise ValueError('unknown_plan_ref:' + arguments['plan_ref'])
-        slot = selection.get('slot')
-        if slot == 'launch':
-            plan = plans[arguments['plan_ref']]
-            if plan['closed']:
-                raise ValueError('hpc_allocation_already_closed')
-            if any(item['plan_ref'] == arguments['plan_ref'] for item in summary['launches']):
-                raise ValueError('hpc_plan_already_launched_once')
-        if slot == 'results' and plans[arguments['plan_ref']]['handoff_ref'] is None:
-            raise ValueError('original_handoff_not_attached')
-        named = ([arguments['handoff_ref']] if 'handoff_ref' in arguments else []) + list(
-            arguments.get('known_result_refs') or [])
-        for reference in named:
-            if not records.holds(reference):
-                raise ValueError('record_not_held:' + reference)
-    except ValueError as error:
-        raise Rejected(rejection_feedback(error, category='arguments_or_reference'))
+    slot = selection.get('slot')
     if selection['kind'] == 'tool':
         return ToolCall(selection['tool'], {**arguments, 'scope': summary['scope'],
                                             'ledger': summary['ledger_view']['ledger']})

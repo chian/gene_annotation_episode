@@ -45,9 +45,7 @@ import json
 import shlex
 import time
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from episode_runtime import ModelRequest, Rejected, TableDeclaration, ToolCall
+from episode_runtime import ModelRequest, TableDeclaration, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.execution_guidance import (
     resource_identity)
@@ -61,8 +59,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.biochemi
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.biochemical_feasibility_evidence.hpc_resource_prediction import (
     physical_attempt_key)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.own_outcomes import outcome_page
@@ -507,7 +503,7 @@ def instructions(summary, settings):
     return text
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     settings = ctx.settings
     tools = catalog(memory_configured(settings))
     outcomes = summary['outcomes']
@@ -518,7 +514,6 @@ def decide(summary, feedback, ctx):
         'tools': tools,
         'last_local_outcome': outcomes[-1] if outcomes else None,
         'requested_action_history': outcome_page(outcomes, offset=0, limit=max(1, len(outcomes))),
-        'feedback': feedback,
         'current_credit': summary['decision_context']['hpc_credit']['credit'],
         'hpc_credit_components': summary['credit_components'],
         'controller': summary['controller'],
@@ -544,10 +539,6 @@ def decide(summary, feedback, ctx):
 
 def action(response, summary, records, ctx):
     schema = selection_schema(catalog(memory_configured(ctx.settings)))
-    try:
-        decoded = decode_strict_output(response, schema, **TRANSPORT)
-        Draft202012Validator(schema).validate(decoded)
-    except (ValueError, KeyError, TypeError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    decoded = decode_strict_output(response, schema, **TRANSPORT)
     selected = decoded['selection']
     return ToolCall(selected['tool'], selected['arguments'])

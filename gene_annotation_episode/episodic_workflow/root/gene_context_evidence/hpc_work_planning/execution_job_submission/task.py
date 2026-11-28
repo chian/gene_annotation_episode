@@ -30,9 +30,7 @@ HMMER scientific job view (``native_profile_scientific_job_view``, not in the li
 import inspect
 from copy import deepcopy
 
-from jsonschema import ValidationError
-
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
 from gene_annotation_episode.episodic_workflow.episode_support.findings.gene_context_evidence.terminal_scientific_evidence import (
     terminal_artifact_paths)
@@ -43,10 +41,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.local_execut
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.gene_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
-    ContractError, obj, validate_schema)
+    obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -322,7 +318,7 @@ def read_api(settings, services):
     return api, reader.read('received_bvbrc_context')
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next action, shown the commission, the received handoffs, the credit binding, the
     capabilities of the configured resources, the children it may commission, the timing estimates, the measured
     time, the yield table and the library listings (the old decision state and inputs, over this episode's
@@ -354,7 +350,7 @@ def decide(summary, feedback, ctx):
         # ``launch`` execution expectations).
         'resource_tool_estimates': ctx.services['estimate_table'].read('resource_tool_estimates', 'launch'),
         'execution_expectations': ctx.services['estimate_table'].read('execution_expectations', 'launch'),
-        'feedback': feedback, 'action_yields': summary['action_yields'], 'tool_knowledge': knowledge,
+        'action_yields': summary['action_yields'], 'tool_knowledge': knowledge,
         'launch_instruction_library': None if launch is None else launch.context(),
         'selected_launch_instructions': (None if launch is None or summary['launch_instructions'] is None
                                          else launch.materialize(summary['launch_instructions']))},
@@ -387,22 +383,10 @@ def validate_request_for_resource(settings, resource_id, request, services):
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into the capabilities read or the commission of one permitted resource's request,
-    or reject it (no unit). An answer that does not fit the schema, or names a resource whose request the
-    commissioner did not permit, is invalid. The tool is always acceptable, so a unit is always offered."""
-    eligible = summary['eligible_resource_ids']
-    schema = selection_schema(eligible)
-    try:
-        value = decode_response(response, schema)
-        validate_schema(value, schema)
-        selection = value['selection']
-    except (ValueError, KeyError, TypeError, ValidationError, ContractError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract'))
+    """Turn the model's answer into the capabilities read or the commission of one permitted resource's request."""
+    selection = decode_response(response, selection_schema(summary['eligible_resource_ids']))['selection']
     if selection['kind'] == 'tool':
         return ToolCall(CAPABILITIES_TOOL, {})
     resource_id = selection['resource_id']
-    if resource_id not in eligible:
-        raise Rejected(rejection_feedback(ValueError('execution_resource_not_permitted:' + resource_id),
-                                          category='job_assignment'))
     validate_request_for_resource(ctx.settings, resource_id, summary['requests'][resource_id], ctx.services)
     return ChildCall(SLOT_OF_KIND[summary['request_kinds'][resource_id]], {'resource_id': resource_id})
