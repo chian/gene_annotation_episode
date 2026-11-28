@@ -2037,13 +2037,12 @@ class ForecastYieldEstimate:
                 run = _run_estimate(parameters, bounded, mine) if parameters.ledger_strength_rows else None
                 values = [_situation_value(parameters, bounded, ledger, mine, run, _names(situation))
                           for situation in asked]
-                forecasts = [value * ceiling if bounded and value is not None else value for value in values]
+                tried = [[item for item in self.observations if item["action_type"] == action_type
+                          and list(item.get("situation", ())) == list(situation)] for situation in asked]
+                forecasts = [0.0 if attempts and attempts[-1]["refused"]
+                             else value * ceiling if bounded and value is not None else value
+                             for attempts, value in zip(tried, values)]
                 forecast = None if any(value is None for value in forecasts) else max(forecasts)
-            tried = [[item for item in self.observations if item["action_type"] == action_type
-                      and list(item.get("situation", ())) == list(situation)] for situation in asked]
-            forecasts = [0.0 if attempts and attempts[-1]["refused"] else value
-                         for attempts, value in zip(tried, forecasts)]
-            forecast = None if any(value is None for value in forecasts) else max(forecasts)
             gains[action_type] = (forecast, list(zip(asked, forecasts)))
         return gains
 
