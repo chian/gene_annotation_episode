@@ -89,7 +89,7 @@ FORM_TEXT = {
     'bvbrc_msa': 'The child aligns the target with all the distinct sequences of the held graded search, each in the group '
                  'of its own hit\'s function name; code takes them, you choose none. search_ref: a held graded search of '
                  'the query (msa_options). An alignment earns by the score of the target against each '
-                 'candidate group (a position-specific scoring matrix over the group\'s sequences, times a constant, not below 0): '
+                 'candidate group (a position-specific scoring matrix over the group\'s sequences, in the columns where the target and the group both have a residue, times a constant; it can be below 0): '
                  'held_alignments, jobs and commissioned show what was already aligned. '
                  'An alignment is one test and its search is its dataset: a search that already has an alignment earns nothing again. '
                  + UNTIL_TEXT,

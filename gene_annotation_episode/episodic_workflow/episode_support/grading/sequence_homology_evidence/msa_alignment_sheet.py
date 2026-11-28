@@ -14,13 +14,17 @@ group). Per group ``c``, over ``c``'s aligned rows:
 1. Position-based sequence weights (Henikoff & Henikoff 1994, J Mol Biol 243:574): per column, with ``k`` the number of distinct
    residues among ``c``'s non-gap residues and ``n_a`` the members carrying residue ``a``, a member carrying ``a`` gets
    ``1 / (k n_a)``; a member's weight is its sum over the columns, the weights normalized to sum to 1 (``henikoff_weights``).
-2. ``N_eff = exp(mean over the columns where the target has a residue of the weighted column entropy in nats)``, the effective
-   number of residue types of the group's columns (HH-suite's Neff of a profile: Remmert et al. 2012, Nature Methods 9:173).
-3. Per column where the target's residue ``q`` is not a gap, with ``f`` the weighted residue frequencies of ``c`` (gaps skipped):
+2. The scored columns are those where BOTH the target and the group have a residue (the group's own aligned region); a column
+   where the group has no residue does not count. ``N_eff = exp(mean over the scored columns of the weighted column entropy in
+   nats)``, the effective number of residue types of the group's columns (HH-suite's Neff of a profile: Remmert et al. 2012,
+   Nature Methods 9:173).
+3. Per scored column, with ``q`` the target's residue and ``f`` the weighted residue frequencies of ``c`` (gaps skipped):
    ``p_q = (N_eff f_q + B bg_q) / (N_eff + B)``, ``B = PSEUDOCOUNT_WEIGHT`` (the textbook background pseudocounts, Henikoff &
    Henikoff 1996; Altschul et al. 1997 for the form), ``bg`` the BLOSUM62 background frequencies (Robinson & Robinson 1991,
    PNAS 88:8880), the column's score ``log2(p_q / bg_q)`` bits; the group's score ``S_c`` (``score_bits``) is the sum.
-``score_bound`` is the most ``S_c`` can be for a group of a given size and a target of a given length (the alignment's ceiling).
+``S_c`` can be negative (a group the target fits worse than the background); it is measured as it is. ``score_bound`` and
+``score_floor`` are the most and the least ``S_c`` can be for a group of a given size and a target of a given length (the
+alignment's ceiling).
 
 The CONSERVED-SITE GRADING (``conserved_sites``, the owner's rule of 2026-11-21, from the alignment already read, no new job)
 is the section the MetaCATS report's confirmed-site test reads (the alignment's own test does not). The groups are the
@@ -46,10 +50,11 @@ SCHEMA = 'msa_alignment_sheet'
 # The owner (2026-11-28): "a constant multiplier that we can tune for the annotation score". The alignment test's value of a
 # group is PSSM_SCALE x its score in bits. Derived so that the typical strong result is worth 1 (``differential_credit.
 # TYPICAL_STRONG_VALUE['msa']``): the first alignment of run 15 (runs/root_dna_20261127_j/workspace; target of 2260 residues, 35
-# function groups, 101 sequences): the leading group ``polyprotein`` (20 sequences, N_eff 4.861) scores 2425.40 bits (B = 10).
-PSSM_SCALE = 1 / 2425.4
+# function groups, 101 sequences): the leading group ``polyprotein`` (20 sequences, N_eff 4.861) scores 1772.38 bits (B = 20,
+# over the columns where the target and the group both have a residue).
+PSSM_SCALE = 1 / 1772.38
 # B of the pseudocounts ``p = (N_eff f + B bg) / (N_eff + B)``.
-PSEUDOCOUNT_WEIGHT = 10
+PSEUDOCOUNT_WEIGHT = 20
 # BLOSUM62 background frequencies of the residues (Robinson & Robinson 1991, PNAS 88:8880; the values NCBI BLAST uses).
 BACKGROUND = {'A': 0.07805, 'R': 0.05129, 'N': 0.04487, 'D': 0.05364, 'C': 0.01925, 'Q': 0.04264, 'E': 0.06295,
               'G': 0.07377, 'H': 0.02199, 'I': 0.05142, 'L': 0.09019, 'K': 0.05744, 'M': 0.02243, 'F': 0.03856,
@@ -97,7 +102,7 @@ def group_pssm(rows, target):
                 held[residue] = held.get(residue, 0.0) + weight
         total = sum(held.values())
         frequencies.append({residue: weight / total for residue, weight in held.items()})
-    columns = [(frequency, residue) for frequency, residue in zip(frequencies, target) if residue != '-']
+    columns = [(frequency, residue) for frequency, residue in zip(frequencies, target) if residue != '-' and frequency]
     effective = exp(sum(-sum(f * log(f) for f in frequency.values()) for frequency, _ in columns) / len(columns))
     return effective, sum(log2((effective * frequency.get(residue, 0.0) + PSEUDOCOUNT_WEIGHT * BACKGROUND[residue])
                                / ((effective + PSEUDOCOUNT_WEIGHT) * BACKGROUND[residue]))
@@ -109,9 +114,19 @@ def score_bound(size, length):
     group's size (``exp`` of a mean of column entropies, each at most ``ln`` of the distinct residues of the column, at most
     the size); a column's ``p_q / bg_q = (N_eff f_q + B bg_q) / ((N_eff + B) bg_q)`` rises with ``f_q`` and, for ``f_q`` above
     ``bg_q``, with ``N_eff``, and for ``f_q`` at or below ``bg_q`` it is at most that of ``f_q = bg_q``, which is 1; so it is at most
-    its value at ``f_q = 1`` and ``N_eff = size``, largest for the rarest residue. ``S_c`` is at most ``length`` of that, in bits."""
+    its value at ``f_q = 1`` and ``N_eff = size``, largest for the rarest residue. The scored columns are at most the target's
+    ``length`` (the bound does not use the group's own columns), and a column's score is positive at that value, so ``S_c`` is at
+    most ``length`` of that, in bits."""
     rarest = min(BACKGROUND.values())
     return length * log2((size + PSEUDOCOUNT_WEIGHT * rarest) / ((size + PSEUDOCOUNT_WEIGHT) * rarest))
+
+
+def score_floor(size, length):
+    """The least ``S_c`` can be for a group of ``size`` sequences and a target of ``length`` residues: a column's ``p_q / bg_q``
+    is least at ``f_q = 0``, where it is ``B / (N_eff + B)``, and that falls as ``N_eff`` rises, to ``B / (size + B)`` at
+    ``N_eff = size``; the scored columns are at most ``length``, each at most 0 at that value, so ``S_c`` is at least
+    ``-length x log2((size + B) / B)`` bits."""
+    return -length * log2((size + PSEUDOCOUNT_WEIGHT) / PSEUDOCOUNT_WEIGHT)
 
 
 def conserved_sites(rows, groups, target_name):
@@ -231,4 +246,4 @@ def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_re
 
 __all__ = ['BACKGROUND', 'MINIMUM_INFORMATION_BITS', 'PSEUDOCOUNT_WEIGHT', 'PSSM_SCALE', 'SCHEMA', 'STRETCH_GAP',
            'conserved_sites', 'grade_alignment', 'group_pssm', 'henikoff_weights', 'information_bits', 'matched_stretches',
-           'score_bound']
+           'score_bound', 'score_floor']

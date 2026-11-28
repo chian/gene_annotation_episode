@@ -34,7 +34,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
     DATABASES as BVBRC_DATABASES)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
-    PSSM_SCALE, score_bound)
+    PSSM_SCALE, score_bound, score_floor)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
     alignment_rows, commission_size as msa_commission_size, plan_rows, search_rows)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.all_vs_all_run import (
@@ -109,9 +109,9 @@ def grouping_room(summary, records, action_type):
     ceiling did not count (a group whose listed member the test does not measure, a group against a third candidate).
     That differential is the difference of two values of the test, so it is at most the largest value the test can
     give one candidate: the sheet weight for a test whose values are in [0, 1] (search, scan, pairwise comparison,
-    clustering: the evidence of a clustering is at most 1), the most a group can score for an alignment (the PSSM bound of a group
-    of as many sequences as a search has hits, ``bvbrc_hit_bound``, over the longest target: ``msa_alignment_sheet.score_bound`` x
-    ``PSSM_SCALE`` x the msa sheet weight) and the whole target for a MetaCATS report (a candidate's covered positions are at most
+    clustering: the evidence of a clustering is at most 1), the widest range a group's value can span for an alignment (the PSSM
+    bound less the floor of a group of as many sequences as a search has hits, ``bvbrc_hit_bound``, over the longest target:
+    ``msa_alignment_sheet.score_bound`` less ``score_floor``, x ``PSSM_SCALE`` x the msa sheet weight) and the whole target for a MetaCATS report (a candidate's covered positions are at most
     the target's length: that / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x the msa sheet
     weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
     family = {'pairwise_blast': 'pairwise', 'bvbrc_blast': 'database_search', 'hmmer_profile_scan': 'profile_scan',
@@ -120,7 +120,7 @@ def grouping_room(summary, records, action_type):
         return SHEET_WEIGHT[family]
     length = max(records.subject_length(target) for target in summary['targets'] if target in summary['held_sequences'])
     if action_type == 'bvbrc_msa':
-        return score_bound(bvbrc_hit_bound(), length) * PSSM_SCALE * SHEET_WEIGHT['msa']
+        return (score_bound(bvbrc_hit_bound(), length) - score_floor(bvbrc_hit_bound(), length)) * PSSM_SCALE * SHEET_WEIGHT['msa']
     return length / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
 
 
@@ -151,7 +151,8 @@ def msa_state(summary, records):
 def msa_value(state, records, query, search_ref):
     """The proved maximum of one commission of ``bvbrc_msa`` whose search holds no alignment yet (see ``ceiling``: an alignment of a
     search already held is 0 there, ``msa_refused`` in ``msa_best``): ``differential_credit.msa_test_ceiling`` over the plan's function
-    groups, each at most ``msa_alignment_sheet.score_bound`` (its size, the target's length) x ``PSSM_SCALE`` x the msa sheet weight."""
+    groups, each between ``msa_alignment_sheet.score_floor`` and ``score_bound`` (its size, the target's length) x ``PSSM_SCALE`` x the
+    msa sheet weight."""
     if search_ref not in state['rows']:
         state['rows'][search_ref] = search_rows(records, {'subject_refs': [query]}, search_ref)
     plan = state['plans'].setdefault(search_ref, alignment_rows(state['rows'][search_ref]))
@@ -160,6 +161,8 @@ def msa_value(state, records, query, search_ref):
     length = records.subject_length(query)
     return msa_test_ceiling(state['standing'].get(query, {}),
                             {'product:' + name: score_bound(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
+                             for name in names},
+                            {'product:' + name: score_floor(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
                              for name in names},
                             ['product:' + name for name in names])
 
@@ -473,9 +476,10 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       among them. With all the search's sequences, a second alignment of a search that already has one is the same alignment, which
       cannot beat the dataset's best: it earns 0 (a held alignment product of the search, ``reusable_alignments``, or one
       commissioned and not continued). Otherwise a group's value is at most ``msa_alignment_sheet.score_bound`` (its size, the
-      target's length: ``length x log2((n + B bg_min) / ((n + B) bg_min))`` bits) x ``PSSM_SCALE`` x the msa sheet's weight, and the
-      alignment's rise is at most the entries of the candidates it can admit plus the largest of those bounds among the listed
-      candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
+      target's length: ``length x log2((n + B bg_min) / ((n + B) bg_min))`` bits) and at least ``score_floor`` (``-length x
+      log2((n + B) / B)`` bits), x ``PSSM_SCALE`` x the msa sheet's weight, and the alignment's rise is at most the entries of the
+      candidates it can admit plus the largest (bound of one less floor of another) among the listed candidates (one pair:
+      ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
       the head's checks would accept now (``msa_best``: every held search with at least two admitted candidates;
       commissions already held or already commissioned are left out), so that the
       ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``.

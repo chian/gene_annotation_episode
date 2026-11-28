@@ -32,8 +32,9 @@ INSTRUCTIONS = common_instructions(
     'with the Muscle aligner on protein sequences. planned shows the size of the job (sequences, residues, longest).',
     'the alignment is read, each sequence is checked against what was given, and for each reference sequence the columns '
     'where it and the target both have a residue and how many of those are identical are saved; for each function group the '
-    'target\'s score against the group (a position-specific scoring matrix over the group\'s sequences, in bits) is saved; the '
-    'head\'s credit counts the score times a constant (not below 0) as one more test of the candidates, one test per search, so '
+    'target\'s score against the group (a position-specific scoring matrix over the group\'s sequences, over the columns where '
+    'the target and the group both have a residue, in bits) is saved; the '
+    'head\'s credit counts the score times a constant (it can be below 0) as one more test of the candidates, one test per search, so '
     'a search that already has an alignment earns nothing again; nothing more is needed for the result to count.')
 
 

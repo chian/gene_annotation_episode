@@ -63,7 +63,8 @@ The kinds of held graded source read, by the content of their retained sheet:
 * a multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; the owner
   (2026-11-28): "PSSM it is then". For each function group of the alignment (each hit's function name; the target is the query
   row) one measurement: the PSSM log-odds score of the target against the group (``msa_alignment_sheet``: Henikoff position-based
-  weights, N_eff, background pseudocounts), value = ``PSSM_SCALE`` x the score in bits, not below 0. An alignment is one test and
+  weights, N_eff, background pseudocounts, over the columns where the target and the group both have a residue), value =
+  ``PSSM_SCALE`` x the score in bits (it can be below 0). An alignment is one test and
   names its search as its dataset (``alignment_dataset``): all the alignments of one search together earn the largest test credit
   among them (the one-credit-for-one-dataset rule of ``differential_credit``; a later alignment earns only what beats the best, a
   replicate 0), and a candidate's value on the msa sheet from one search is the largest over that search's alignments. Not capped
@@ -324,14 +325,14 @@ def alignment_dataset(search_ref):
 def _held_msa(source, grading):
     """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; one
     measurement per function group of the alignment (the sheet's ``pssm``): its candidate is the ``product`` of the group (the
-    same candidate identity, so the same candidate on the list), its value ``PSSM_SCALE`` x the group's score in bits, not below
-    0 (a group the target fits worse than the background is no evidence for it; a candidate measured at 0 is still measured).
+    same candidate identity, so the same candidate on the list), its value ``PSSM_SCALE`` x the group's score in bits, as it is
+    (the score is over the columns where the target and the group both have a residue, and can be below 0).
     Its ``dataset`` is the search the alignment's sequences are drawn from (``alignment_dataset``): the one-credit-for-one-dataset
     rule of ``differential_credit`` applies, so a later alignment of the same search earns only what beats the best."""
     sheet = grading['sheet']
     test = 'msa:' + source['provider'] + ':' + sheet['aligner'] + ':' + sheet['alphabet']
     dataset = alignment_dataset(sheet['commission']['search_ref'])
-    return [(test, 'product', row['candidate'], None, max(0.0, PSSM_SCALE * row['score_bits']),
+    return [(test, 'product', row['candidate'], None, PSSM_SCALE * row['score_bits'],
              {'dataset': dataset, 'score_bits': row['score_bits'], 'effective_number': row['effective_number']})
             for row in sheet['pssm']], 0
 

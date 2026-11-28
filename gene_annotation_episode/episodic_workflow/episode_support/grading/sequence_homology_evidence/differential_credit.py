@@ -70,8 +70,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.similarit
 #   profile_scan     0.8198338046876612  the cold-shock-domain family's value in the Pfam hmmscan (the same in all three runs)
 #   msa              1.0                 the leading group's value in the first alignment of run 15 (direct read, 2026-11-28, of
 #                                        runs/root_dna_20261127_j/workspace: the ``polyprotein`` group of 20 sequences against the
-#                                        2260-residue target scores 2425.40 bits) = ``msa_alignment_sheet.PSSM_SCALE`` (1 / 2425.40)
-#                                        x 2425.40. One alignment of one target: re-derive as runs accumulate. The MetaCATS tests
+#                                        2260-residue target scores 1772.38 bits) = ``msa_alignment_sheet.PSSM_SCALE`` (1 / 1772.38)
+#                                        x 1772.38. One alignment of one target: re-derive as runs accumulate. The MetaCATS tests
 #                                        are of this family and share the weight
 #   cluster          1.0                 the leading candidate's (the CspA product's) share of its sequences in the target's cluster,
 #                                        the median over the 21 committed clusterings of the stored real runs (direct read, 2026-11-21,
@@ -395,36 +395,35 @@ def _new_and_pair_room(held, maxima, measurable):
     return new + (max(listed) if len(listed) >= 2 else 0.0)
 
 
-def msa_test_ceiling(held, maxima, measurable):
+def msa_test_ceiling(held, maxima, minima, measurable):
     """The most one further alignment of a search that holds no alignment yet can add to the credit of one target, from where
     the list stands: a PROVED maximum, not a forecast.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) of the alignment's function groups;
     ``maxima`` maps each of them to ``m_c``, the most its value can be in this alignment (``SHEET_WEIGHT['msa']`` x ``PSSM_SCALE`` x
-    ``msa_alignment_sheet.score_bound`` of the group's size and the target's length).
+    ``msa_alignment_sheet.score_bound`` of the group's size and the target's length) and ``minima`` to ``l_c``, the least
+    (the same with ``score_floor``, at most 0).
 
     Proof sketch.
 
-    1. An alignment's value for candidate ``c`` is ``PSSM_SCALE`` x the group's score in bits, not below 0
-       (``candidate_measurements._held_msa``), and the score is at most ``score_bound`` whatever the aligner's columns are
-       (its proof is there). Hence ``0 <= v_c <= m_c``.
-    2. The credit adds, for this last test, the entries of the candidates it admits (not yet listed: ``v_c``, at most
+    1. An alignment's value for candidate ``c`` is ``PSSM_SCALE`` x the group's score in bits
+       (``candidate_measurements._held_msa``), and the score is between ``score_floor`` and ``score_bound`` whatever the
+       aligner's columns are (their proofs are there). Hence ``l_c <= v_c <= m_c``.
+    2. The credit adds, for this last test, the entries of the candidates it admits (not yet listed: ``v_c`` above 0, so at most
        ``m_c``) and ONE differential: ``|v_a - v_b|`` for the top two (highest score before the test) of the listed candidates
-       it measures (``differential_credit``). Every group of the plan is measured, a candidate at 0 too, and a candidate
-       at 0 is a partner, so which two listed candidates are the top two is fixed by ``held``, but whether they differ is
-       the outcome of the alignment.
-    3. Whatever the outcome, the two moves are in [0, ``m``] of their candidates, so the differential is at most the larger of the
-       two ``m``, hence at most the largest ``m_c`` among the listed candidates; and it needs two listed candidates measured. So the
-       rise is at most the sum of ``m_c`` over the unlisted candidates plus, with at least two listed candidates measured, the
-       largest ``m_c`` among the listed ones. It is reached when the partner is measured at 0.
+       it measures (``differential_credit``). Every group of the plan is measured, so which two listed candidates are the top
+       two is fixed by ``held``, but whether they differ is the outcome of the alignment.
+    3. Whatever the outcome, ``|v_a - v_b| <= max(m_a - l_b, m_b - l_a)``, hence at most the largest ``m_a - l_b`` over two
+       different listed candidates; and it needs two listed candidates measured. So the rise is at most the sum of ``m_c`` over
+       the unlisted candidates plus, with at least two listed candidates measured, that largest ``m_a - l_b``.
     4. An alignment's search is its dataset (``candidate_measurements.alignment_dataset``): the alignments of one search earn together
        the largest of their test credits. This is the first alignment of the search, so its test credit is the rise. A later
        alignment of the search takes all the search's sequences again, so it is the same alignment, whose test credit cannot beat
        the best: it earns 0; the caller decides that (``credit.ceiling``)."""
     candidates = list(dict.fromkeys(measurable))
-    listed = [maxima[candidate] for candidate in candidates if held.get(candidate, {}).get('listed')]
+    listed = [candidate for candidate in candidates if held.get(candidate, {}).get('listed')]
     new = math.fsum(maxima[candidate] for candidate in candidates if not held.get(candidate, {}).get('listed'))
-    return new + (max(listed) if len(listed) >= 2 else 0.0)
+    return new + (max(maxima[a] - minima[b] for a in listed for b in listed if a != b) if len(listed) >= 2 else 0.0)
 
 
 def metacats_test_ceiling(held, maxima, measurable):
