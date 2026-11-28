@@ -14,7 +14,7 @@ candidate annotation its reference stands for, and its value on the subscoring s
 given in the order they arrived. The tests are ordered by their first measurement.
 
 - A candidate's value in one test is the largest of its measurements in that test (its replicates in that test: for a database search its top hit), in
-  [0, 1] (the alignment's value, a count of newly shown regions x a weight, is not capped at 1: see
+  [0, 1] (the alignment's value, a PSSM score x a constant, is not capped at 1: see
   ``candidate_measurements``).
 - A subscoring sheet is a kind of test: the part of the test name before ``@`` (for example ``database_search:...``,
   ``profile_scan:...``, ``msa:...``). A candidate's value on a sheet is the SUM of its values in the tests of that
@@ -68,8 +68,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.similarit
 #   database_search  0.9592726552144761  the CspA product's mean hit value in the search (the same in all three runs; the other products
 #                                        are 0.81 to 0.84)
 #   profile_scan     0.8198338046876612  the cold-shock-domain family's value in the Pfam hmmscan (the same in all three runs)
-#   msa              12 / 7              the CspA product's value in the first alignment (12 new matched distinguishing sites x W = 1/7;
-#                                        later alignments of the same target add 0.0 to 0.29 because a site counts once)
+#   msa              1.0                 the leading group's value in the first alignment of run 15 (direct read, 2026-11-28, of
+#                                        runs/root_dna_20261127_j/workspace: the ``polyprotein`` group of 20 sequences against the
+#                                        2260-residue target scores 2425.40 bits) = ``msa_alignment_sheet.PSSM_SCALE`` (1 / 2425.40)
+#                                        x 2425.40. One alignment of one target: re-derive as runs accumulate. The MetaCATS tests
+#                                        are of this family and share the weight
 #   cluster          1.0                 the leading candidate's (the CspA product's) share of its sequences in the target's cluster,
 #                                        the median over the 21 committed clusterings of the stored real runs (direct read, 2026-11-21,
 #                                        of the all_vs_all sources of runs a101_goal3_ws_cspa to a101_goal10_ws_cspa; the RecA runs hold
@@ -78,7 +81,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.similarit
 #                                        of the cluster credit (below), so the typical strong value is unchanged: 1.0
 #   pairwise         1.0                 no stored run holds a pairwise value: the weight is 1 until one does
 # The data is one target: re-derive these as runs of other targets accumulate.
-TYPICAL_STRONG_VALUE = {'database_search': 0.9592726552144761, 'profile_scan': 0.8198338046876612, 'msa': 12 / 7, 'cluster': 1.0,
+TYPICAL_STRONG_VALUE = {'database_search': 0.9592726552144761, 'profile_scan': 0.8198338046876612, 'msa': 1.0, 'cluster': 1.0,
                         'pairwise': 1.0}
 SHEET_WEIGHT = {family: 1 / value for family, value in TYPICAL_STRONG_VALUE.items()}
 # The pseudo-count of the cluster test's evidence ``r(n) = n / (n + c)`` (``cluster_evidence``), c = 4: a candidate with one
@@ -393,39 +396,31 @@ def _new_and_pair_room(held, maxima, measurable):
 
 
 def msa_test_ceiling(held, maxima, measurable):
-    """The most one further alignment can add to the credit of one target, from where the list and the shown positions
-    stand: a PROVED maximum, not a forecast.
+    """The most one further alignment of a search that holds no alignment yet can add to the credit of one target, from where
+    the list stands: a PROVED maximum, not a forecast.
 
-    ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) the alignment can measure,
-    each with enough sequences in it to conserve a column (``msa_alignment_sheet.group_can_conserve``); ``maxima`` maps each of them to ``m_c``, the most its value
-    can be in this alignment (``W`` x ``room_c`` x ``SHEET_WEIGHT['msa']``, ``W`` = ``EXPECTED_DISTINGUISHING_SITES`` x
-    ``SITE_WEIGHT`` / ``REGION_RESIDUES``, where ``room_c`` is the number of positions of the target that no held alignment's
-    stretches cover for ``c``: the target's length less ``candidate_measurements.positions_shown``).
+    ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) of the alignment's function groups;
+    ``maxima`` maps each of them to ``m_c``, the most its value can be in this alignment (``SHEET_WEIGHT['msa']`` x ``PSSM_SCALE`` x
+    ``msa_alignment_sheet.score_bound`` of the group's size and the target's length).
 
     Proof sketch.
 
-    1. An alignment's value for candidate ``c`` is ``W`` / ``REGION_RESIDUES`` x (the positions its stretches of matched
-       distinguishing sites of ``c`` cover and that no earlier alignment covered for ``c``) (``candidate_measurements._held_msa``).
-       A stretch lies within the target's positions, and a position already covered is not counted. So the count is
-       at most ``room_c``, whatever the alignment's columns, groups or sequences are. Hence ``0 <= v_c <= m_c``.
+    1. An alignment's value for candidate ``c`` is ``PSSM_SCALE`` x the group's score in bits, not below 0
+       (``candidate_measurements._held_msa``), and the score is at most ``score_bound`` whatever the aligner's columns are
+       (its proof is there). Hence ``0 <= v_c <= m_c``.
     2. The credit adds, for this last test, the entries of the candidates it admits (not yet listed: ``v_c``, at most
        ``m_c``) and ONE differential: ``|v_a - v_b|`` for the top two (highest score before the test) of the listed candidates
-       it measures (``differential_credit``). A candidate is measured when the alignment has a distinguishing site of it,
-       matched or mismatched; one with no new position is measured at 0 and is a partner (``m_c`` = 0 does not exclude it),
-       so which listed candidates are measured, and so which two are the top two, is the outcome of the alignment.
+       it measures (``differential_credit``). Every group of the plan is measured, a candidate at 0 too, and a candidate
+       at 0 is a partner, so which two listed candidates are the top two is fixed by ``held``, but whether they differ is
+       the outcome of the alignment.
     3. Whatever the outcome, the two moves are in [0, ``m``] of their candidates, so the differential is at most the larger of the
        two ``m``, hence at most the largest ``m_c`` among the listed candidates; and it needs two listed candidates measured. So the
-       rise is at most the sum of ``m_c`` over the unlisted candidates plus, with at least two listed candidates eligible, the
+       rise is at most the sum of ``m_c`` over the unlisted candidates plus, with at least two listed candidates measured, the
        largest ``m_c`` among the listed ones. It is reached when the partner is measured at 0.
-    4. A candidate with too few sequences to conserve a column has no conserved site and is no partner, and a site
-       needs two groups, so fewer than two eligible candidates, or an alignment whose sequences all lie inside one held alignment's
-       (nothing new), earns 0. The caller passes only eligible candidates and
-       decides the repeat (``credit.ceiling``).
-
-    Not bounded further, and why: which columns the aligner gives a group depends on every other group in the alignment
-    (removing or adding a group can move columns), so the positions of one group in a new alignment context are
-    not fixed by its sequences; a count of residues or a share argument over the sequences would need the columns
-    fixed. Those parts keep the open bound (every position not covered for the candidate)."""
+    4. An alignment's search is its dataset (``candidate_measurements.alignment_dataset``): the alignments of one search earn together
+       the largest of their test credits. This is the first alignment of the search, so its test credit is the rise. A later
+       alignment of the search takes all the search's sequences again, so it is the same alignment, whose test credit cannot beat
+       the best: it earns 0; the caller decides that (``credit.ceiling``)."""
     candidates = list(dict.fromkeys(measurable))
     listed = [maxima[candidate] for candidate in candidates if held.get(candidate, {}).get('listed')]
     new = math.fsum(maxima[candidate] for candidate in candidates if not held.get(candidate, {}).get('listed'))

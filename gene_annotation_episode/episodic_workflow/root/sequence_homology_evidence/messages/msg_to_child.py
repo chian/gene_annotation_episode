@@ -88,9 +88,10 @@ FORM_TEXT = {
                    'running. ' + UNTIL_TEXT,
     'bvbrc_msa': 'The child aligns the target with all the distinct sequences of the held graded search, each in the group '
                  'of its own hit\'s function name; code takes them, you choose none. search_ref: a held graded search of '
-                 'the query (msa_options). An alignment earns by the target positions its '
-                 'stretches of a candidate newly cover (divided by 70): held_alignments, jobs and commissioned show what was already aligned. '
-                 'A plan whose sequences all lie inside the sequences of one held alignment of the query earns nothing. '
+                 'the query (msa_options). An alignment earns by the score of the target against each '
+                 'candidate group (a position-specific scoring matrix over the group\'s sequences, times a constant, not below 0): '
+                 'held_alignments, jobs and commissioned show what was already aligned. '
+                 'An alignment is one test and its search is its dataset: a search that already has an alignment earns nothing again. '
                  + UNTIL_TEXT,
     'bvbrc_metacats': 'The child tests one held alignment with MetaCATS, with groups built by code from its candidates. '
                       'alignment_ref: a row of metacats_options. A report earns by the target positions its confirmed stretches newly cover (divided by 70): '

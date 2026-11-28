@@ -223,7 +223,8 @@ def extract(ctx, handoff_ref, request, commission):
                for row in plan)]
     try:
         grading = grade_alignment(store.get_artifact(result_ref), given=given, target_name=TARGET_NAME,
-                                  aligner=ALIGNER.lower(), alphabet=ALPHABET, source_ref=handoff_ref)
+                                  aligner=ALIGNER.lower(), alphabet=ALPHABET, source_ref=handoff_ref,
+                                  search_ref=commission['search_ref'])
     except ValueError as error:
         return {**_failed('grading_refused', False, reason=str(error)), 'closure_ref': fetched['closure_ref']}
     sheet = grading['sheet']

@@ -60,26 +60,14 @@ The kinds of held graded source read, by the content of their retained sheet:
   it was compared with is a candidate of vocabulary ``reference_sequence`` (identifier: its record reference, name: the
   record's name); its value is the subscore of its alignments.
 
-* a multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; the owner's
-  conserved-site count (2026-11-21): the residue conservation pattern of one candidate group against another
-  differentiates function, so the same residue pattern on the same conserved sites adds nothing. A distinguishing site is
-  identified by (target position, the group's conserved residue, the group's candidate), never by column or job
-  (``msa_alignment_sheet.conserved_sites`` records them). Evidence is cumulative over the head's alignments, in arrival
-  order. A STRETCH is a run of a candidate's matched sites (where the target carries the group's conserved residue) on
-  target positions in which consecutive sites are at most ``STRETCH_GAP`` positions apart; it spans its first to its last
-  site position, inclusive; the alignment's sheet lists, per candidate, its stretches (``shown_stretches``). For each
-  candidate the alignment has a distinguishing site of (matched or mismatched), one measurement: its NEW positions are the
-  target positions its stretches cover in this sheet that no earlier held alignment's stretches covered for it; value =
-  new positions / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` (a fresh continuous
-  ``REGION_RESIDUES``-residue stretch is worth its expected sites; ``SITE_WEIGHT`` = 1 / ``EXPECTED_DISTINGUISHING_SITES``,
-  the owner's weighting). Mismatched sites give no value (the sheet records them). The measurement also records
-  ``new_positions`` and ``covered_positions`` (the positions this sheet's stretches cover). A candidate with no new
-  position is measured at 0: the alignment still told it apart. Unlike
-  the other tests an alignment's value is not capped at 1: a candidate's msa sheet can reach the target's length /
-  ``REGION_RESIDUES``, because a position counts once. The positions the alignments covered and the positions the
-  MetaCATS reports covered (below) are two separate sets.
-  ``positions_shown`` gives, per candidate, the number of positions the held alignments covered for it, and
-  ``alignment_contexts`` the held alignments' inputs (what the ceiling reads).
+* a multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; the owner
+  (2026-11-28): "PSSM it is then". For each function group of the alignment (each hit's function name; the target is the query
+  row) one measurement: the PSSM log-odds score of the target against the group (``msa_alignment_sheet``: Henikoff position-based
+  weights, N_eff, background pseudocounts), value = ``PSSM_SCALE`` x the score in bits, not below 0. An alignment is one test and
+  names its search as its dataset (``alignment_dataset``): all the alignments of one search together earn the largest test credit
+  among them (the one-credit-for-one-dataset rule of ``differential_credit``; a later alignment earns only what beats the best, a
+  replicate 0), and a candidate's value on the msa sheet from one search is the largest over that search's alignments. Not capped
+  at 1. ``dataset_bests`` gives each dataset's best so far (what the ceiling reads).
 * a graded clustering (``cluster_sheet``, the all-vs-all child): test ``cluster:<method>`` (``cluster:mcl``; one test per
   graded clustering, as every test is named, so ``@<source>`` follows); the sheet's groups are the candidate groups (the
   sequences of one ``product`` candidate in the set; the target is in no group), and for each candidate group with a sequence
@@ -138,7 +126,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
     bvbrc_feature_kind)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.uncharacterized_labels import is_uncharacterized_label
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
-    matched_stretches)
+    PSSM_SCALE, matched_stretches)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.scoring import (
     compile_native_sheet, hmmer_comparisons, route_native_grading)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.tool_grading_artifacts import (
@@ -327,35 +315,25 @@ def _covered(target, candidate, stretches):
             for position in range(stretch['first_position'], stretch['last_position'] + 1)}
 
 
-def _held_msa(source, grading, shown, earlier):
+def alignment_dataset(search_ref):
+    """The dataset of an alignment: the graded search its sequences are drawn from (beside a clustering's, which is the bare
+    ``search_ref``: the two are different tests of the search and each earns its own)."""
+    return 'alignment:' + search_ref
+
+
+def _held_msa(source, grading):
     """A graded multiple sequence alignment (``msa_alignment_sheet``): test ``msa:<provider>:<aligner>:<alphabet>``; one
-    measurement per candidate the alignment has a distinguishing site of, matched or mismatched (a candidate whose sites
-    are all mismatched is measured at 0: the alignment told it apart from the others):
-    its candidate is the ``product`` the search gave it (the same candidate identity, so the same candidate on the list).
-    ``shown`` is the set of the positions the earlier alignments covered (target, candidate, target position), which this
-    call extends. The value is the positions covered by the sheet's ``shown_stretches`` that no earlier alignment's sheet
-    covered for the candidate / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``. ``earlier`` is the
-    list of the member sets (``(candidate, aa_sequence_md5)`` of the reference sequences) of the target's earlier held
-    alignments, which this call extends: an alignment whose members all lie inside one earlier alignment's members is a repeat
-    and counts no new positions."""
+    measurement per function group of the alignment (the sheet's ``pssm``): its candidate is the ``product`` of the group (the
+    same candidate identity, so the same candidate on the list), its value ``PSSM_SCALE`` x the group's score in bits, not below
+    0 (a group the target fits worse than the background is no evidence for it; a candidate measured at 0 is still measured).
+    Its ``dataset`` is the search the alignment's sequences are drawn from (``alignment_dataset``): the one-credit-for-one-dataset
+    rule of ``differential_credit`` applies, so a later alignment of the same search earns only what beats the best."""
     sheet = grading['sheet']
     test = 'msa:' + source['provider'] + ':' + sheet['aligner'] + ':' + sheet['alphabet']
-    target, found = source['operand_refs'][0], []
-    members = frozenset((row['candidate'], row['aa_sequence_md5']) for row in sheet['references'])
-    repeat = any(members <= other for other in earlier)
-    earlier.append(members)
-    held = {row['candidate']: row['stretches'] for row in sheet['conserved_sites']['shown_stretches']}
-    for row in sheet['conserved_sites']['candidates']:
-        if row['matched_sites'] + row['mismatched_sites'] == 0:
-            continue
-        covered = _covered(target, row['candidate'], held.get(row['candidate'], []))
-        new = set() if repeat else covered - shown
-        shown.update(new)
-        found.append((test, 'product', row['candidate'], None,
-                      len(new) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT,
-                      {'weight': EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT, 'new_positions': len(new),
-                       'covered_positions': len(covered)}))
-    return found, 0
+    dataset = alignment_dataset(sheet['commission']['search_ref'])
+    return [(test, 'product', row['candidate'], None, max(0.0, PSSM_SCALE * row['score_bits']),
+             {'dataset': dataset, 'score_bits': row['score_bits'], 'effective_number': row['effective_number']})
+            for row in sheet['pssm']], 0
 
 
 def _held_cluster(source, grading):
@@ -419,14 +397,13 @@ def _read(reader, scope, sources):
     (``{'not_asked', 'no_product', 'uncharacterized'}``: the hits whose function was never asked, those asked that carry
     no product, the values and families of those whose every function is a label of ignorance, under ``families``
     the family identifier of every hit of each product, under ``taxa`` the taxon id of every hit of each product and
-    under ``feature_types`` the database's feature type of every hit of each product), the
-    positions the held alignments covered (target, candidate name, target position) and the positions
+    under ``feature_types`` the database's feature type of every hit of each product) and the positions
     the held MetaCATS reports covered (target, candidate name, target position)."""
     scope, wanted = reader.validate_scope(scope), targets(reader, scope)
     measurements, unnamed = [], {target: {'not_asked': 0, 'no_product': 0, 'uncharacterized': [], 'families': {},
                                           'taxa': {}, 'feature_types': {}}
                                  for target in wanted}
-    shown, confirmed, earlier = set(), set(), {}
+    confirmed = set()
     for reference in sources:
         source = reader.get(reference)
         for entry in source_tool_grading_entries(reader, reference):
@@ -437,7 +414,7 @@ def _read(reader, scope, sources):
             elif sheet['schema'] == PROFILE_SHEET and sheet['operation']['program'] == 'hmmscan':
                 read = _profile_scan
             elif sheet['schema'] == MSA_SHEET:
-                read = lambda s, g, v: _held_msa(s, g, shown, earlier.setdefault(s['operand_refs'][0], []))
+                read = lambda s, g, v: _held_msa(s, g)
             elif sheet['schema'] == CLUSTER_SHEET:
                 read = lambda s, g, v: _held_cluster(s, g)
             elif sheet['schema'] == METACATS_SHEET:
@@ -469,7 +446,7 @@ def _read(reader, scope, sources):
                     unnamed[target]['feature_types'].setdefault(product, []).extend(feature_types)
             measurements.extend(_measurement(target, row[0] + '@' + reference, *row[1:5], reference, *row[5:]) for row in found
                                 if not (row[1] == 'product' and is_uncharacterized_label(row[2])))
-    return measurements, unnamed, shown, confirmed
+    return measurements, unnamed, confirmed
 
 
 def candidate_measurements(reader, scope, sources):
@@ -497,41 +474,13 @@ def unconfirmed_positions(reader, scope, sources, alignment_ref):
     """``(target, {candidate name: count})`` for the held alignment data product ``alignment_ref``: per candidate, the target
     positions that the stretches of its matched sites in that alignment (``msa_alignment_sheet.matched_stretches``) cover and
     that no held MetaCATS report's sheet covered for it: the most a MetaCATS report of that alignment can newly cover for it."""
-    confirmed = _read(reader, scope, sources)[3]
+    confirmed = _read(reader, scope, sources)[2]
     (source,) = [item for item in reader.list('source') if item['provider'] == ALIGNMENT_PROVIDER and item['artifact_ref']
                  == next(row['artifact_ref'] for row in products(reader, ALIGNMENT_KIND) if row['id'] == alignment_ref)]
     target = source['operand_refs'][0]
     held = matched_stretches(alignment_sheet(reader, alignment_ref)['conserved_sites']['sites'])
     return target, {candidate: len(_covered(target, candidate, stretches) - confirmed)
                     for candidate, stretches in held.items()}
-
-
-def positions_shown(reader, scope, sources):
-    """Per target of the scope, ``{candidate: count}`` (candidate as ``product:<name>``) of the target positions the held
-    alignments' sheets cover for the candidate: a later alignment earns nothing for it there (``_held_msa``). A candidate
-    absent has none shown."""
-    scope = reader.validate_scope(scope)
-    shown = _read(reader, scope, sources)[2]
-    return {target: {'product:' + name: sum(1 for key in shown if key[:2] == (target, name))
-                     for name in {key[1] for key in shown if key[0] == target}}
-            for target in targets(reader, scope)}
-
-
-def alignment_contexts(reader, scope, sources):
-    """Per target of the scope, the held alignments' inputs: one frozenset per held alignment of ``(candidate name, aa_sequence_md5)``
-    for its reference sequences. A plan whose set lies inside a held alignment's set is a repeat."""
-    scope = reader.validate_scope(scope)
-    contexts = {target: [] for target in targets(reader, scope)}
-    for reference in sources:
-        source = reader.get(reference)
-        target = source['operand_refs'][0] if source.get('operand_refs') else None
-        if target not in contexts:
-            continue
-        for entry in source_tool_grading_entries(reader, reference):
-            sheet = entry['grading']['sheet']
-            if sheet['schema'] == MSA_SHEET:
-                contexts[target].append(frozenset((row['candidate'], row['aa_sequence_md5']) for row in sheet['references']))
-    return contexts
 
 
 def _entry(measurements, candidate):

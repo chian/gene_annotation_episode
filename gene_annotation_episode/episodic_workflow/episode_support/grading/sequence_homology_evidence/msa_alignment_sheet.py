@@ -7,9 +7,24 @@ columns where both it and the target have a residue (``paired_columns``), how ma
 (``identical_columns``; case-insensitive) and its value: ``identical_columns`` divided by the target's length (0 to 1).
 The alignment's own facts: ``sequences``, ``columns`` and the target's row.
 
+The PSSM GRADING (``pssm``, the owner, 2026-11-28: "PSSM it is then"; the section the head's alignment test reads) scores the
+target against each function group of the alignment (the reference sequences of each product candidate; the target is in no
+group). Per group ``c``, over ``c``'s aligned rows:
+
+1. Position-based sequence weights (Henikoff & Henikoff 1994, J Mol Biol 243:574): per column, with ``k`` the number of distinct
+   residues among ``c``'s non-gap residues and ``n_a`` the members carrying residue ``a``, a member carrying ``a`` gets
+   ``1 / (k n_a)``; a member's weight is its sum over the columns, the weights normalized to sum to 1 (``henikoff_weights``).
+2. ``N_eff = exp(mean over the columns where the target has a residue of the weighted column entropy in nats)``, the effective
+   number of residue types of the group's columns (HH-suite's Neff of a profile: Remmert et al. 2012, Nature Methods 9:173).
+3. Per column where the target's residue ``q`` is not a gap, with ``f`` the weighted residue frequencies of ``c`` (gaps skipped):
+   ``p_q = (N_eff f_q + B bg_q) / (N_eff + B)``, ``B = PSEUDOCOUNT_WEIGHT`` (the textbook background pseudocounts, Henikoff &
+   Henikoff 1996; Altschul et al. 1997 for the form), ``bg`` the BLOSUM62 background frequencies (Robinson & Robinson 1991,
+   PNAS 88:8880), the column's score ``log2(p_q / bg_q)`` bits; the group's score ``S_c`` (``score_bits``) is the sum.
+``score_bound`` is the most ``S_c`` can be for a group of a given size and a target of a given length (the alignment's ceiling).
+
 The CONSERVED-SITE GRADING (``conserved_sites``, the owner's rule of 2026-11-21, from the alignment already read, no new job)
-is the section the head's credit reads. The groups are the alignment's candidate groups (the reference sequences of each
-product candidate; the target is in no group). A group conserves its most frequent residue at an alignment column when the
+is the section the MetaCATS report's confirmed-site test reads (the alignment's own test does not). The groups are the
+alignment's candidate groups. A group conserves its most frequent residue at an alignment column when the
 column's information content, counting the group's n non-gap residues, ``log2(20) - H - e(n)`` (H the Shannon entropy in bits of
 the residues present, ``e(n) = (20 - 1) / (2 ln 2 n)`` the small-sample correction, Schneider 1986), is at least
 ``MINIMUM_INFORMATION_BITS``: that residue is a conserved site of the group. A distinguishing site is a conserved site of a group whose residue differs from the residue another group
@@ -17,18 +32,28 @@ conserves at the same column; each pair of groups at a column is recorded once (
 (``sites``, with the groups it differs from). Every column maps to the target's residue position through the target's row; a
 column where the target has a gap maps to no position and is recorded as ``target_gap`` (it is neither matched nor
 mismatched). A site is identified by (target position, the group's conserved residue, the group's candidate), never by column
-or job. Per candidate group: ``matched_sites`` are its distinguishing sites where the target carries the group's residue,
-``mismatched_sites`` those where the target carries another residue. ``shown_stretches``: per candidate, its STRETCHES on the
-target (``matched_stretches``): a run of its matched sites on target positions in which consecutive sites are at most
+or job. A site is ``matched`` where the target carries the group's residue. ``matched_stretches`` gives, per candidate, its
+STRETCHES on the target: a run of its matched sites on target positions in which consecutive sites are at most
 ``STRETCH_GAP`` positions apart, spanning its first to its last site position (inclusive).
 Nothing here reads a file or a service."""
 import hashlib
-from math import log, log2
+from math import exp, log, log2
 
 from gene_annotation_episode.episodic_workflow.episode_support.readers.phylogeny.phylogeny_formats import (
     parse_aligned_fasta)
 
 SCHEMA = 'msa_alignment_sheet'
+# The owner (2026-11-28): "a constant multiplier that we can tune for the annotation score". The alignment test's value of a
+# group is PSSM_SCALE x its score in bits. Derived so that the typical strong result is worth 1 (``differential_credit.
+# TYPICAL_STRONG_VALUE['msa']``): the first alignment of run 15 (runs/root_dna_20261127_j/workspace; target of 2260 residues, 35
+# function groups, 101 sequences): the leading group ``polyprotein`` (20 sequences, N_eff 4.861) scores 2425.40 bits (B = 10).
+PSSM_SCALE = 1 / 2425.4
+# B of the pseudocounts ``p = (N_eff f + B bg) / (N_eff + B)``.
+PSEUDOCOUNT_WEIGHT = 10
+# BLOSUM62 background frequencies of the residues (Robinson & Robinson 1991, PNAS 88:8880; the values NCBI BLAST uses).
+BACKGROUND = {'A': 0.07805, 'R': 0.05129, 'N': 0.04487, 'D': 0.05364, 'C': 0.01925, 'Q': 0.04264, 'E': 0.06295,
+              'G': 0.07377, 'H': 0.02199, 'I': 0.05142, 'L': 0.09019, 'K': 0.05744, 'M': 0.02243, 'F': 0.03856,
+              'P': 0.05203, 'S': 0.07120, 'T': 0.05841, 'W': 0.01330, 'Y': 0.03216, 'V': 0.06441}
 # a group conserves its most frequent residue at a column when the column's corrected information content is at least this many bits
 MINIMUM_INFORMATION_BITS = 2.5
 ALPHABET_SIZE = 20
@@ -44,10 +69,49 @@ def information_bits(counts):
     return log2(ALPHABET_SIZE) - entropy - (ALPHABET_SIZE - 1) / (2 * log(2) * total)
 
 
-def group_can_conserve(size):
-    """Whether a group of ``size`` sequences can conserve any column: the information content of ``size`` identical residues
-    reaches ``MINIMUM_INFORMATION_BITS``."""
-    return information_bits({'-': size}) >= MINIMUM_INFORMATION_BITS
+def henikoff_weights(rows):
+    """The position-based sequence weights of the aligned ``rows`` (upper case, gaps ``-``), normalized to sum to 1 (the module
+    text, step 1)."""
+    weights = [0.0] * len(rows)
+    for column in zip(*rows):
+        counts = {}
+        for residue in column:
+            if residue != '-':
+                counts[residue] = counts.get(residue, 0) + 1
+        for member, residue in enumerate(column):
+            if residue != '-':
+                weights[member] += 1 / (len(counts) * counts[residue])
+    total = sum(weights)
+    return [weight / total for weight in weights]
+
+
+def group_pssm(rows, target):
+    """``(N_eff, S_c)`` of one group: ``rows`` its aligned sequences (upper case), ``target`` the aligned target (the module
+    text, steps 2 and 3)."""
+    weights = henikoff_weights(rows)
+    frequencies = []
+    for column in zip(*rows):
+        held = {}
+        for weight, residue in zip(weights, column):
+            if residue != '-':
+                held[residue] = held.get(residue, 0.0) + weight
+        total = sum(held.values())
+        frequencies.append({residue: weight / total for residue, weight in held.items()})
+    columns = [(frequency, residue) for frequency, residue in zip(frequencies, target) if residue != '-']
+    effective = exp(sum(-sum(f * log(f) for f in frequency.values()) for frequency, _ in columns) / len(columns))
+    return effective, sum(log2((effective * frequency.get(residue, 0.0) + PSEUDOCOUNT_WEIGHT * BACKGROUND[residue])
+                               / ((effective + PSEUDOCOUNT_WEIGHT) * BACKGROUND[residue]))
+                          for frequency, residue in columns)
+
+
+def score_bound(size, length):
+    """The most ``S_c`` can be for a group of ``size`` sequences and a target of ``length`` residues. ``N_eff`` is at most the
+    group's size (``exp`` of a mean of column entropies, each at most ``ln`` of the distinct residues of the column, at most
+    the size); a column's ``p_q / bg_q = (N_eff f_q + B bg_q) / ((N_eff + B) bg_q)`` rises with ``f_q`` and, for ``f_q`` above
+    ``bg_q``, with ``N_eff``, and for ``f_q`` at or below ``bg_q`` it is at most that of ``f_q = bg_q``, which is 1; so it is at most
+    its value at ``f_q = 1`` and ``N_eff = size``, largest for the rarest residue. ``S_c`` is at most ``length`` of that, in bits."""
+    rarest = min(BACKGROUND.values())
+    return length * log2((size + PSEUDOCOUNT_WEIGHT * rarest) / ((size + PSEUDOCOUNT_WEIGHT) * rarest))
 
 
 def conserved_sites(rows, groups, target_name):
@@ -56,9 +120,7 @@ def conserved_sites(rows, groups, target_name):
     ``minimum_information_bits``, ``groups`` (each candidate with its ``size`` and ``conserved_count``), ``sites`` (each distinguishing site of a group: ``column``
     (1-based), ``target_position`` (1-based, ``None`` at a target gap), ``target_gap``, ``target_residue``, ``candidate``,
     ``residue``, ``differs_from`` (the other candidates conserving another residue there), ``matched``), ``pairs`` (each
-    pair of groups that conserve different residues at a column, once), ``candidates`` (each candidate's
-    ``matched_sites`` and ``mismatched_sites``) and ``shown_stretches`` (per candidate with a matched site at a target
-    position, its stretches, each with its ``first_position``, ``last_position`` and the count of its ``sites``)."""
+    pair of groups that conserve different residues at a column, once)."""
     target = rows[target_name]
     positions, position = [], 0
     for residue in target:
@@ -97,14 +159,7 @@ def conserved_sites(rows, groups, target_name):
             'groups': [{'candidate': candidate, 'size': len(names),
                         'conserved_count': sum(1 for key in conserved if key[0] == candidate)}
                        for candidate, names in groups.items()],
-            'sites': sites, 'pairs': pairs,
-            'candidates': [{'candidate': candidate,
-                            'matched_sites': sum(1 for site in sites if site['candidate'] == candidate and site['matched']),
-                            'mismatched_sites': sum(1 for site in sites if site['candidate'] == candidate
-                                                    and site['matched'] is False)}
-                           for candidate in groups],
-            'shown_stretches': [{'candidate': candidate, 'stretches': stretches}
-                                for candidate, stretches in sorted(matched_stretches(sites).items())]}
+            'sites': sites, 'pairs': pairs}
 
 
 def matched_stretches(sites, columns=None):
@@ -124,8 +179,9 @@ def matched_stretches(sites, columns=None):
     return found
 
 
-def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_ref):
-    """The sheet of the aligned FASTA ``aligned`` (bytes). ``given`` is the plan's rows: the target's own
+def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_ref, search_ref):
+    """The sheet of the aligned FASTA ``aligned`` (bytes); ``search_ref`` is the graded search the alignment's sequences are
+    drawn from (its dataset, ``commission``). ``given`` is the plan's rows: the target's own
     ``{'name': target_name, 'sequence'}`` and the references ``{'name', 'candidate', 'accession', 'md5'}`` (a reference
     row, gaps removed, must have the MD5 of its hit's protein sequence, BV-BRC's ``aa_sequence_md5``) or with a
     ``sequence`` the row must equal."""
@@ -162,12 +218,17 @@ def grade_alignment(aligned, *, given, target_name, aligner, alphabet, source_re
     for item in given:
         if item['name'] != target_name:
             groups.setdefault(item['candidate'], []).append(item['name'])
-    return {'sheet': {'schema': SCHEMA, 'aligner': aligner, 'alphabet': alphabet,
+    pssm = []
+    for candidate, names in groups.items():
+        effective, score = group_pssm([rows[name].upper() for name in names], target.upper())
+        pssm.append({'candidate': candidate, 'size': len(names), 'effective_number': effective, 'score_bits': score})
+    return {'sheet': {'schema': SCHEMA, 'aligner': aligner, 'alphabet': alphabet, 'commission': {'search_ref': search_ref},
                       'alignment': {'sequences': len(rows), 'columns': columns, 'target_row': [item['name'] for item in
                                     given].index(target_name), 'target_name': target_name, 'target_length': length},
-                      'references': references,
+                      'references': references, 'pssm': pssm,
                       'conserved_sites': conserved_sites(rows, groups, target_name)}}
 
 
-__all__ = ['MINIMUM_INFORMATION_BITS', 'SCHEMA', 'STRETCH_GAP', 'conserved_sites', 'grade_alignment', 'group_can_conserve',
-           'information_bits', 'matched_stretches']
+__all__ = ['BACKGROUND', 'MINIMUM_INFORMATION_BITS', 'PSEUDOCOUNT_WEIGHT', 'PSSM_SCALE', 'SCHEMA', 'STRETCH_GAP',
+           'conserved_sites', 'grade_alignment', 'group_pssm', 'henikoff_weights', 'information_bits', 'matched_stretches',
+           'score_bound']

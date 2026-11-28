@@ -24,8 +24,8 @@ from yield_control import size_levels
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_alignment.native_correspondence import (
     NativeCorrespondenceScoring)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.candidate_measurements import (
-    EXPECTED_DISTINGUISHING_SITES, REGION_RESIDUES, SITE_WEIGHT, alignment_contexts, candidate_standing, candidate_table,
-    dataset_bests, held_groupings, held_sources, positions_shown, unconfirmed_positions)
+    EXPECTED_DISTINGUISHING_SITES, REGION_RESIDUES, SITE_WEIGHT, candidate_standing, candidate_table,
+    dataset_bests, held_groupings, held_sources, unconfirmed_positions)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.differential_credit import (
     CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, cluster_test_ceiling, metacats_test_ceiling,
     msa_test_ceiling, test_ceiling)
@@ -34,7 +34,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
     DATABASES as BVBRC_DATABASES)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
-    group_can_conserve)
+    PSSM_SCALE, score_bound)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
     alignment_rows, commission_size as msa_commission_size, plan_rows, search_rows)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.all_vs_all_run import (
@@ -109,14 +109,18 @@ def grouping_room(summary, records, action_type):
     ceiling did not count (a group whose listed member the test does not measure, a group against a third candidate).
     That differential is the difference of two values of the test, so it is at most the largest value the test can
     give one candidate: the sheet weight for a test whose values are in [0, 1] (search, scan, pairwise comparison,
-    clustering: the evidence of a clustering is at most 1), and the whole target for an alignment or a MetaCATS
-    report (a candidate's covered positions are at most the target's length: that / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x
-    ``SITE_WEIGHT`` x the msa sheet weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
+    clustering: the evidence of a clustering is at most 1), the most a group can score for an alignment (the PSSM bound of a group
+    of as many sequences as a search has hits, ``bvbrc_hit_bound``, over the longest target: ``msa_alignment_sheet.score_bound`` x
+    ``PSSM_SCALE`` x the msa sheet weight) and the whole target for a MetaCATS report (a candidate's covered positions are at most
+    the target's length: that / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x the msa sheet
+    weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
     family = {'pairwise_blast': 'pairwise', 'bvbrc_blast': 'database_search', 'hmmer_profile_scan': 'profile_scan',
               'all_vs_all': 'cluster'}.get(action_type)
     if family is not None:
         return SHEET_WEIGHT[family]
     length = max(records.subject_length(target) for target in summary['targets'] if target in summary['held_sequences'])
+    if action_type == 'bvbrc_msa':
+        return score_bound(bvbrc_hit_bound(), length) * PSSM_SCALE * SHEET_WEIGHT['msa']
     return length / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
 
 
@@ -140,34 +144,24 @@ def bvbrc_hit_bound():
 
 
 def msa_state(summary, records):
-    """What the ceiling of one alignment reads, once per call: where the candidates stand, the positions shown per candidate, the held
-    alignments' inputs, and a cache of the searches' product rows."""
-    scope, sources = summary['scope'], held_sources(records)
-    return {'standing': candidate_standing(records, scope, sources),
-            'taken': positions_shown(records, scope, sources),
-            'contexts': alignment_contexts(records, scope, sources), 'rows': {}, 'plans': {}}
+    """What the ceiling of one alignment reads, once per call: where the candidates stand, and a cache of the searches' product rows."""
+    return {'standing': candidate_standing(records, summary['scope'], held_sources(records)), 'rows': {}, 'plans': {}}
 
 
 def msa_value(state, records, query, search_ref):
-    """The proved maximum of one commission of ``bvbrc_msa`` (see ``ceiling``): 0 unless two function groups of the plan each have at least
-    enough sequences to conserve a column (``group_can_conserve``) and the plan's sequences do not all lie inside one held alignment's; else
-    ``differential_credit.msa_test_ceiling`` over the eligible groups."""
+    """The proved maximum of one commission of ``bvbrc_msa`` whose search holds no alignment yet (see ``ceiling``: an alignment of a
+    search already held is 0 there, ``msa_refused`` in ``msa_best``): ``differential_credit.msa_test_ceiling`` over the plan's function
+    groups, each at most ``msa_alignment_sheet.score_bound`` (its size, the target's length) x ``PSSM_SCALE`` x the msa sheet weight."""
     if search_ref not in state['rows']:
         state['rows'][search_ref] = search_rows(records, {'subject_refs': [query]}, search_ref)
     plan = state['plans'].setdefault(search_ref, alignment_rows(state['rows'][search_ref]))
     names = sorted({row['candidate'] for row in plan})
-    members = frozenset((row['candidate'], row['md5']) for row in plan)
-    if any(members <= held for held in state['contexts'].get(query, ())):
-        return 0.0
     sizes = {name: sum(1 for row in plan if row['candidate'] == name) for name in names}
-    eligible = ['product:' + name for name in names if group_can_conserve(sizes[name])]
-    if len(eligible) < 2:
-        return 0.0
-    length, taken = records.subject_length(query), state['taken'].get(query, {})
+    length = records.subject_length(query)
     return msa_test_ceiling(state['standing'].get(query, {}),
-                            {name: (length - taken.get(name, 0)) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
-                             * SHEET_WEIGHT['msa'] for name in eligible},
-                            eligible)
+                            {'product:' + name: score_bound(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
+                             for name in names},
+                            ['product:' + name for name in names])
 
 
 def msa_refused(summary, search_ref):
@@ -421,7 +415,7 @@ def outcome_pending(summary, records, position):
 # candidates it measures).
 CEILINGS = {'execute_selected_tool': 'a101_ceiling',
             'pairwise_blast': 'a101_ceiling', 'hmmer_profile_scan': 'a101_ceiling',
-            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling_of_positions_not_covered',
+            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling_of_pssm_score_bound',
             'bvbrc_metacats': 'a101_ceiling_of_unconfirmed_positions', 'all_vs_all': 'a101_ceiling'}
 
 
@@ -474,16 +468,17 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``bvbrc_msa``: derived from the current state, as a proved maximum (the proof is in
       ``differential_credit.msa_test_ceiling``). For one commission (the target and the search) the plan is deterministic
       (``alignment_rows``: every distinct sequence of the search, each in the group of its own hit's function name), so each
-      group's size in the alignment is known: a group with too few sequences to conserve a column (``group_can_conserve``), or fewer than two such groups, earns 0; an alignment whose input (groups and sequences, in any order) lies
-      entirely inside one held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``EXPECTED_DISTINGUISHING_SITES``
-      x ``SITE_WEIGHT`` x (the target positions that no held alignment's stretches covered for it:
-      ``candidate_measurements.positions_shown``) / ``REGION_RESIDUES`` x the msa sheet's weight and the alignment's rise is at most the entries of the candidates
-      it can admit plus the largest of those bounds among the listed candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
+      group's size in the alignment is known. An alignment is one test and its search is its dataset
+      (``candidate_measurements.alignment_dataset``), so the alignments of one search earn together the largest test credit
+      among them. With all the search's sequences, a second alignment of a search that already has one is the same alignment, which
+      cannot beat the dataset's best: it earns 0 (a held alignment product of the search, ``reusable_alignments``, or one
+      commissioned and not continued). Otherwise a group's value is at most ``msa_alignment_sheet.score_bound`` (its size, the
+      target's length: ``length x log2((n + B bg_min) / ((n + B) bg_min))`` bits) x ``PSSM_SCALE`` x the msa sheet's weight, and the
+      alignment's rise is at most the entries of the candidates it can admit plus the largest of those bounds among the listed
+      candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
       the head's checks would accept now (``msa_best``: every held search with at least two admitted candidates;
       commissions already held or already commissioned are left out), so that the
-      ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``. A group context
-      that differs from every held alignment keeps the open bound: the aligner's columns for a group depend on the other
-      groups in the alignment, so nothing about a pair already compared carries over.
+      ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``.
     * ``all_vs_all``: derived from the current state, as a proved and tight maximum (the proof is in
       ``differential_credit.cluster_test_ceiling``). The cluster test of the commission's committed clustering measures each named
       candidate once, its value ``w`` x the share of its sequences in the target's cluster, in [0, ``w``], with its evidence
