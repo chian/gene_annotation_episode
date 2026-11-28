@@ -23,7 +23,7 @@ from .bindings import BindingRegistry, MissingBinding
 from .collaborators import STANDARD_COLLABORATORS, interface_failures
 # The episode contract is defined in method_loop (the owner's decision of 2026-11-20); episodes still import it from
 # here until their imports are moved (step 2).
-from method_loop import (ChildCall, ChildMessage, EpisodeBinding, ModelRequest, Rejected, SIGNATURES,
+from method_loop import (ChildCall, ChildMessage, EpisodeBinding, ModelRequest, SIGNATURES,
                          SUPPLIED_BY_FILE, ToolCall)
 from .journal import JournalError, RunJournal
 from .progress import DecisionClock, ProgressClock
@@ -37,13 +37,13 @@ from .work_tables import ScopedTable, TableDeclaration, TableReader, WorkTableEr
 
 # What episode files and the support library may import from ``episode_runtime``.
 EPISODE_API = ('ChildCall', 'ChildMessage', 'CustodyError', 'DecisionClock', 'DecisionContext', 'EpisodeBinding',
-               'ModelRequest', 'RecordReader', 'Rejected', 'ScopedStore', 'ScopedTable', 'ScratchDirectory',
+               'ModelRequest', 'RecordReader', 'ScopedStore', 'ScopedTable', 'ScratchDirectory',
                'ServiceReader', 'TableDeclaration', 'TableReader', 'ToolCall', 'UnitContext', 'WorkTableError')
 
 __all__ = ['BindingRegistry', 'BoundEpisode', 'ChildBuilder', 'ChildCall', 'ChildMessage', 'CustodyError',
            'DecisionClock', 'DecisionContext', 'DecisionServices', 'EPISODE_API', 'EpisodeBinding', 'EpisodeRun',
            'EpisodeServices', 'JournalError', 'LinkError', 'MissingBinding', 'ModelRequest', 'ProgressClock',
-           'RecordReader', 'Rejected', 'RunJournal', 'RunServices', 'SIGNATURES', 'STANDARD_COLLABORATORS',
+           'RecordReader', 'RunJournal', 'RunServices', 'SIGNATURES', 'STANDARD_COLLABORATORS',
            'SUPPLIED_BY_FILE', 'ScopedStore', 'ScopedTable', 'ScratchDirectory', 'ServiceReader',
            'TableDeclaration', 'TableReader', 'ToolCall',
            'UnitContext', 'WorkCache', 'WorkTableError', 'interface_failures', 'link', 'resume']

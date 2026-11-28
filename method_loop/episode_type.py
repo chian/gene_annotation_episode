@@ -10,7 +10,7 @@ services (``BoundEpisode``); this type only calls them, and an episode's own fil
 | Episode file | Members (signature) |
 |---|---|
 | ``goal.py`` | ``binding_path``, ``goal``, ``unit``, ``result`` (text) |
-| ``task.py`` | ``child_slots`` ({slot: child binding path}), ``tools`` ({name: ``tool(arguments, ctx)``}), ``services`` (names), ``decide(summary, feedback, ctx)``, ``offered_actions(summary, ctx)`` -> the action types this decision offers, ``action(response, summary, records, ctx)``; optional ``resume_action(summary, records, ctx)`` (``OPTIONAL_MEMBERS``) |
+| ``task.py`` | ``child_slots`` ({slot: child binding path}), ``tools`` ({name: ``tool(arguments, ctx)``}), ``services`` (names), ``decide(summary, ctx)``, ``offered_actions(summary, ctx)`` -> the action types this decision offers, ``action(response, summary, records, ctx)``; optional ``resume_action(summary, records, ctx)`` (``OPTIONAL_MEMBERS``) |
 | ``credit.py`` | ``credit(summary, records)`` -> finite number; ``ceiling(summary, records, action_type, arguments, ctx)`` -> ``UNBOUNDED`` or a finite number >= 0; optional ``best_arguments(summary, records, action_type, ctx)``, ``outcome_pending(summary, records, position)`` and ``situations(summary, records, action_type, arguments, ctx)`` (``OPTIONAL_MEMBERS``) |
 | ``yield_estimator.py`` | ``yield_controller(initial_credit, settings, parent_input)`` -> a ``yield_control`` controller; optional ``items_remaining(summary)`` -> ``None`` or the number of items left on the episode's list (``OPTIONAL_MEMBERS``) |
 | ``messages/read_from_parent.py`` | ``assignment_form``, ``read_from_parent(assignment, message)`` -> parent input |
@@ -31,14 +31,13 @@ The loop of one Episode:
    ``outcomes`` of its completed units, ``updates`` and ``child_reports``, ``units_consumed``,
    ``controller_state``, and ``records``, the read-only reader of the records it holds). The loop restores all of
    it on resume, so nothing is recalled by hand.
-2. ``decide(summary, feedback, ctx)`` returns a ``ModelRequest`` (the model is asked through ``bound.model``) or an
+2. ``decide(summary, ctx)`` returns a ``ModelRequest`` (the model is asked through ``bound.model``) or an
    action; ``ctx`` is the read-only ``DecisionContext`` (settings, read handles of the declared services, the
    recorded clock of this decision, run identity). ``action(response, summary, records, ctx)`` turns a response
-   into an action or raises ``Rejected(feedback)``. A rejected response creates no unit and no observation, and
-   ``decide`` is called again with the feedback of every rejection of this decision so far, in order (a list;
-   ``None`` before the first). An action is a ``ToolCall`` or a ``ChildCall`` and nothing else:
-   the task always offers a unit and cannot end its Episode. A model answer that selects no unit is an invalid
-   answer, which ``action`` rejects like any other.
+   into an action: the task is the decider, the step it names runs, and nothing judges, refuses or re-asks the answer.
+   An action is a ``ToolCall`` or a ``ChildCall`` and nothing else:
+   the task always offers a unit and cannot end its Episode. A model answer that selects no unit cannot be made into
+   a step: ``action`` fails with its error and the run fails.
 3. ``ToolCall(name, arguments)`` runs ``tools[name](arguments, ctx)`` as one ``Leaf`` (``ctx`` a ``UnitContext``);
    its outcome is ``{'kind': 'tool', 'tool', 'arguments', 'outcome', 'produced'}``. ``ChildCall(slot, arguments)``
    commissions the child from ``msg_to_child`` as one ``ChildEpisodeUnit``; its outcome is ``{'kind': 'child',
@@ -176,14 +175,6 @@ class ChildCall:
     arguments: Mapping
 
 
-class Rejected(Exception):
-    """``action`` rejects a model response before any unit; ``feedback`` goes to the next ``decide``."""
-
-    def __init__(self, feedback):
-        super().__init__('model_response_rejected')
-        self.feedback = feedback
-
-
 @dataclass(frozen=True)
 class ChildMessage:
     """What ``msg_to_child`` sends: the child's objective, its message and the assignment its form requires
@@ -230,7 +221,7 @@ OPTIONAL_MEMBERS = ('best_arguments', 'outcome_pending', 'resume_action', 'items
 SUPPLIED = tuple(name for names in SUPPLIED_BY_FILE.values() for name in names)
 # Each function member: the parameters it takes, and the module (below the episode package) that defines it.
 SIGNATURES = MappingProxyType({
-    'decide': ('summary', 'feedback', 'ctx'),
+    'decide': ('summary', 'ctx'),
     'action': ('response', 'summary', 'records', 'ctx'),
     'credit': ('summary', 'records'),
     'ceiling': ('summary', 'records', 'action_type', 'arguments', 'ctx'),
@@ -810,11 +801,11 @@ class _SystemSource:
         return position, self._binding._summary(view)
 
     def next_decision(self, view):
-        """What the episode's ``decide`` returns first for the unit after ``view``: called with the summary, no
-        feedback and the unit's decision context. The model is not asked and no unit is made
+        """What the episode's ``decide`` returns for the unit after ``view``: called with the summary
+        and the unit's decision context. The model is not asked and no unit is made
         (``EpisodeRun.next_decision``)."""
         position, summary = self._choosing(view)
-        return self._binding._member('decide')(summary, None, self._bound.decision_context(position))
+        return self._binding._member('decide')(summary, self._bound.decision_context(position))
 
     def unit_of(self, view, action):
         """The unit after ``view`` of an action the run's caller names in place of the episode's own decision
@@ -838,23 +829,15 @@ class _SystemSource:
             decision = self._resume_call(resume)
             return self._unit(view, position, decision, summary, context, offered)
         decide, act = self._binding._member('decide'), self._binding._member('action')
-        feedback = None
-        while True:
-            decision = decide(summary, feedback, context)
-            if not isinstance(decision, ModelRequest):
-                break
+        decision = decide(summary, context)
+        if isinstance(decision, ModelRequest):
             rows = self._forecast_rows(view, offered, situations)
             if rows is not None:
                 decision = replace(decision, context={**decision.context, FORECASTS_KEY: self._shown(rows, summary, context)})
             response = await self._bound.model.complete(decision.role, decision.instructions, decision.context,
                                                         decision.output_schema)
-            try:
-                decision = act(response, summary, self._bound.reader, context)
-            except Rejected as rejection:
-                # Rejected before acquisition: no unit, no observation; the task decides again.
-                feedback = (feedback or []) + [_closed(rejection.feedback, 'rejection_feedback')]
-                continue
-            break
+            # The task turns the model's answer into the step and the step runs: nothing judges the answer afterwards.
+            decision = act(response, summary, self._bound.reader, context)
         return self._unit(view, position, decision, summary, context, offered)
 
     def _unit(self, view, position, decision, summary, context, offered):
@@ -924,6 +907,6 @@ class _SystemSource:
             self._binding._summary(self.episode.view_of(record)), completion, self._bound.selection))
 
 
-__all__ = ['ALWAYS_RETURNED', 'CEILING_TOLERANCE', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'ModelRequest', 'Rejected',
+__all__ = ['ALWAYS_RETURNED', 'CEILING_TOLERANCE', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'ModelRequest',
            'SUPPLIED_BY_FILE', 'SIGNATURES', 'ToolCall', 'YIELD_CONTROLLERS', 'closing_credit',
            'controller_input_schema']
