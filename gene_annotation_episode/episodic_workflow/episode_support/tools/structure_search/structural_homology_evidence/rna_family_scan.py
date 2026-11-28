@@ -141,7 +141,9 @@ async def rna_family_scan(ctx, *, query_ref, database, resource_id):
                                             'job': job_handle(ctx.operation_key, resource_id, JOB_NAME)}), 'application/json')
     ran = await execute_on_local_resource(ctx, resource_id, argv, {}, wait=True, inputs={QUERY_FILE: query}, name=JOB_NAME)
     if ran['status'] != 'completed':
-        return _failed('job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched', [request_ref])
+        refused = (ran['launch'] if ran['launch']['status'] != 'completed' else ran['fetch'])['failure']
+        return _failed('job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched', [request_ref],
+                       refusal_code=refused['code'], refusal_detail=refused['detail'])
     jobs = [ran['launch']['handoff_ref'], ran['fetch']['closure_ref']]
     if ran['returncode'] != 0:
         return _failed('cmscan_exit_nonzero', [request_ref, *jobs], returncode=ran['returncode'], stderr=ran['stderr'][-2000:])

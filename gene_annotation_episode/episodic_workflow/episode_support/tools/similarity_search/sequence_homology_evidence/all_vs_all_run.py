@@ -200,10 +200,13 @@ def _failed(code, record_refs=(), **facts):
 
 def _job_failure(ran, name):
     """The failure code of a job that was refused (``job_not_accepted``), not fetched (``job_not_fetched``) or ended with a
-    nonzero exit code (``<program>_exit_nonzero``); ``None`` for a job that ended well."""
+    nonzero exit code (``<program>_exit_nonzero``), with the refusal's own code and detail as facts; ``(None, {})`` for a job that
+    ended well."""
     if ran['status'] != 'completed':
-        return 'job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched'
-    return name + '_exit_nonzero' if ran['returncode'] != 0 else None
+        refused = (ran['launch'] if ran['launch']['status'] != 'completed' else ran['fetch'])['failure']
+        return ('job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched',
+                {'refusal_code': refused['code'], 'refusal_detail': refused['detail']})
+    return (name + '_exit_nonzero' if ran['returncode'] != 0 else None), {}
 
 
 def _staged_plan(store, argv_plan):
@@ -310,7 +313,8 @@ async def prepare_database(ctx, resource_id, commission, per_candidate):
                                      python=ctx.settings['python_executable'])
     if prepared['status'] != 'usable':
         return _failed(prepared['failure_code'] or prepared['status'], [set_ref, sequences['id'], *prepared['record_refs']],
-                       set_product_ref=sequences['id'])
+                       set_product_ref=sequences['id'], refusal_code=prepared['refusal_code'],
+                       refusal_detail=prepared['refusal_detail'])
     archive, names = pack_database(prepared['files'], store)
     with store.transaction():
         archive_ref = store.artifact(archive, 'application/x-tar')
@@ -340,9 +344,9 @@ async def all_vs_all_blast(ctx, resource_id, database_ref, commission, per_candi
     ran = await execute_on_local_resource(
         ctx, resource_id, [ctx.settings['python_executable'], DRIVER_FILE, PLAN_FILE], {}, wait=True,
         inputs={**inputs, SET_FILE: set_row['artifact_ref'], ARCHIVE_FILE: database['artifact_ref']}, name='all_vs_all_blast')
-    code = _job_failure(ran, 'blastp')
+    code, refusal = _job_failure(ran, 'blastp')
     if code is not None:
-        return _failed(code, [plan_ref])
+        return _failed(code, [plan_ref], **refusal)
     handoff, closure = ran['launch']['handoff_ref'], ran['fetch']['closure_ref']
     (report_ref,) = [item['ref'] for item in ran['fetch']['results'] if item['name'] == REPORT_FILE]
     edges = build_edges(parse_report(store.get_artifact(report_ref).decode()))
@@ -394,9 +398,9 @@ async def cluster(ctx, resource_id, matrix_ref, inflation, contrast, commission,
     ran = await execute_on_local_resource(
         ctx, resource_id, [str(executable), GRAPH_FILE, '--abc', '-I', str(inflation), '-o', CLUSTERS_FILE], {}, wait=True,
         inputs={GRAPH_FILE: graph_ref}, name='cluster_' + str(inflation) + '_' + contrast)
-    code = _job_failure(ran, 'mcl')
+    code, refusal = _job_failure(ran, 'mcl')
     if code is not None:
-        return _failed(code, [graph_ref])
+        return _failed(code, [graph_ref], **refusal)
     handoff, closure = ran['launch']['handoff_ref'], ran['fetch']['closure_ref']
     (clusters_ref,) = [item['ref'] for item in ran['fetch']['results'] if item['name'] == CLUSTERS_FILE]
     clusters = with_singletons(parse_clusters(store.get_artifact(clusters_ref).decode()), ids)

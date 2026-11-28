@@ -227,7 +227,9 @@ async def prepare_locally(ctx, resource_id, fields, *, executable_directory, pyt
                                           wait=True, inputs=inputs, name=JOB_NAME)
     if ran['status'] != 'completed':
         code = 'job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched'
+        refused = (ran['launch'] if ran['launch']['status'] != 'completed' else ran['fetch'])['failure']
         return {'status': 'failed', 'failure_code': code, 'retryable': False, 'failure_codes': [code],
+                'refusal_code': refused['code'], 'refusal_detail': refused['detail'],
                 'prepared_ref': None, 'features': None, 'record_refs': [plan_ref], 'handoff_ref': None,
                 'closure_ref': None, 'files': []}
     fetched = ran['fetch']
@@ -240,7 +242,7 @@ async def prepare_locally(ctx, resource_id, fields, *, executable_directory, pyt
         closure_ref=fetched['closure_ref'])
     codes = evaluation['failure_codes']
     return {'status': evaluation['state'], 'failure_code': codes[0] if codes else None, 'retryable': False,
-            'failure_codes': codes, 'prepared_ref': row['id'], 'features': prepared_features(values),
+            'failure_codes': codes, 'refusal_code': None, 'refusal_detail': None, 'prepared_ref': row['id'], 'features': prepared_features(values),
             'record_refs': [row['id'], ran['launch']['handoff_ref'], fetched['closure_ref']],
             'handoff_ref': ran['launch']['handoff_ref'], 'closure_ref': fetched['closure_ref'], 'files': fetched['results']}
 

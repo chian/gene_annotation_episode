@@ -374,17 +374,24 @@ class RunJournal:
                  'response': json.loads(row[3])} for row in rows]
 
     # -- receipts (custody) -------------------------------------------------------
-    def record_receipt(self, run_id, holder, receipt):
-        """Record that ``holder`` holds ``receipt['ref']``; the first receipt of a record stands."""
-        row = self.db.execute('SELECT 1 FROM receipts WHERE run_id=? AND holder=? AND record_ref=?',
-                              (run_id, _path(holder), receipt['ref'])).fetchone()
-        if row is not None:
-            return False
-        self.db.execute('INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?)', (
-            run_id, _path(holder), receipt['ref'], receipt['how'],
-            None if receipt['from'] is None else _path(receipt['from']), receipt['unit'],
-            None if receipt['producer'] is None else _path(receipt['producer']), receipt['producer_unit']))
-        return True
+    def record_receipts(self, run_id, holder, receipts):
+        """Record that ``holder`` holds the ``receipts``' records, all in one commit; the first receipt of a record
+        stands."""
+        self.db.execute('BEGIN')
+        try:
+            for receipt in receipts:
+                row = self.db.execute('SELECT 1 FROM receipts WHERE run_id=? AND holder=? AND record_ref=?',
+                                      (run_id, _path(holder), receipt['ref'])).fetchone()
+                if row is None:
+                    self.db.execute('INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?)', (
+                        run_id, _path(holder), receipt['ref'], receipt['how'],
+                        None if receipt['from'] is None else _path(receipt['from']), receipt['unit'],
+                        None if receipt['producer'] is None else _path(receipt['producer']),
+                        receipt['producer_unit']))
+            self.db.execute('COMMIT')
+        except BaseException:
+            self.db.execute('ROLLBACK')
+            raise
 
     def abandon_receipt(self, run_id, holder, unit, ref):
         """``holder`` produced ``ref`` at ``unit`` in an attempt that did not finish: its receipt leaves

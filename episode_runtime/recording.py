@@ -235,11 +235,13 @@ class Custody:
         unfinished = self._position.position
         self._ledger.abandon_unfinished(self._run_id, self.path, self._owner, unfinished)
         self._journal.drop_unfinished_returns(self._run_id, self.path, unfinished)
+        produced = []
         for ref, unit, abandoned in self._ledger.receipts(self._run_id, self.path):
             if abandoned:
                 self._journal.abandon_receipt(self._run_id, self.path, unit, ref)
             else:
-                self._journal.record_receipt(self._run_id, self.path, self._produced_receipt(ref, unit))
+                produced.append(self._produced_receipt(ref, unit))
+        self._journal.record_receipts(self._run_id, self.path, produced)
 
     @property
     def unit(self):
@@ -352,8 +354,8 @@ class Custody:
             self._pending[-1].extend(ref for ref in refs if ref not in self._pending[-1])
             return
         unit = self._position.position
+        self._receive([self._produced_receipt(ref, unit) for ref in refs])
         for ref in refs:
-            self._receive(self._produced_receipt(ref, unit))
             if ref not in self._attempt_produced:
                 self._attempt_produced.append(ref)
 
@@ -420,28 +422,27 @@ class Custody:
         self._in_unit_thread()
         return ref in self._diagnostics
 
-    def _receive(self, receipt):
-        receipt = {**receipt, 'to': self.path}
-        self._journal.record_receipt(self._run_id, self.path, receipt)
-        self._held.setdefault(receipt['ref'], receipt)
+    def _receive(self, receipts):
+        receipts = [{**receipt, 'to': self.path} for receipt in receipts]
+        self._journal.record_receipts(self._run_id, self.path, receipts)
+        for receipt in receipts:
+            self._held.setdefault(receipt['ref'], receipt)
 
 
 # -- the runner's passes between Episodes ----------------------------------------------
 # Every pass is all or nothing: one record that may not pass refuses the whole pass.
 def admit_entry(custody, refs):
     """The records the run's caller names in the entry assignment (the runner has checked that each exists)."""
-    for ref in refs:
-        custody._receive({'ref': ref, 'how': 'entry', 'from': None, 'unit': None, 'producer': None,
-                          'producer_unit': None})
+    custody._receive([{'ref': ref, 'how': 'entry', 'from': None, 'unit': None, 'producer': None,
+                       'producer_unit': None} for ref in refs])
 
 
 def pass_records(giver, receiver, refs):
     """Records ``giver`` passes to the child ``receiver`` in a commission at its current unit."""
     giver.require_held(refs, 'record_not_held_by_commissioner')
-    for ref in refs:
-        given = giver._held[ref]
-        receiver._receive({'ref': ref, 'how': 'commissioned', 'from': giver.path, 'unit': giver._position.position,
-                           'producer': given['producer'], 'producer_unit': given['producer_unit']})
+    receiver._receive([{'ref': ref, 'how': 'commissioned', 'from': giver.path, 'unit': giver._position.position,
+                        'producer': giver._held[ref]['producer'], 'producer_unit': giver._held[ref]['producer_unit']}
+                       for ref in refs])
 
 
 def return_records(giver, receiver, refs):
@@ -449,10 +450,9 @@ def return_records(giver, receiver, refs):
     giver.require_held(refs, 'returned_record_not_held')
     if receiver is None:
         return
-    for ref in refs:
-        given = giver._held[ref]
-        receiver._receive({'ref': ref, 'how': 'returned', 'from': giver.path, 'unit': receiver._position.position,
-                           'producer': given['producer'], 'producer_unit': given['producer_unit']})
+    receiver._receive([{'ref': ref, 'how': 'returned', 'from': giver.path, 'unit': receiver._position.position,
+                        'producer': giver._held[ref]['producer'], 'producer_unit': giver._held[ref]['producer_unit']}
+                       for ref in refs])
 
 
 @dataclass(frozen=True)

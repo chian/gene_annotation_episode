@@ -117,7 +117,9 @@ async def rna_structure_agreement(ctx, *, scan_ref, resource_id):
         inputs={PLAN_FILE: plan_ref, DRIVER_FILE: driver_ref, **{'span_' + accession + '.fa': ref for accession, ref in spans.items()}},
         name=JOB_NAME)
     if ran['status'] != 'completed':
-        return _failed('job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched', [plan_ref])
+        refused = (ran['launch'] if ran['launch']['status'] != 'completed' else ran['fetch'])['failure']
+        return _failed('job_not_accepted' if ran['launch']['status'] != 'completed' else 'job_not_fetched', [plan_ref],
+                       refusal_code=refused['code'], refusal_detail=refused['detail'])
     jobs = [ran['launch']['handoff_ref'], ran['fetch']['closure_ref']]
     if ran['returncode'] != 0:
         return _failed('driver_exit_nonzero', [plan_ref, *jobs], returncode=ran['returncode'], stderr=ran['stderr'][-2000:])
