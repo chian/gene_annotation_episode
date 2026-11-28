@@ -148,14 +148,17 @@ def msa_state(summary, records):
     return {'standing': candidate_standing(records, summary['scope'], held_sources(records)), 'rows': {}, 'plans': {}}
 
 
-def msa_value(state, records, query, search_ref):
-    """The proved maximum of one commission of ``bvbrc_msa`` whose search holds no alignment yet (see ``ceiling``: an alignment of a
-    search already held is 0 there, ``msa_refused`` in ``msa_best``): ``differential_credit.msa_test_ceiling`` over the plan's function
-    groups, each between ``msa_alignment_sheet.score_floor`` and ``score_bound`` (its size, the target's length) x ``PSSM_SCALE`` x the
-    msa sheet weight."""
+def msa_value(state, records, query, search_ref, candidates):
+    """The proved maximum of one commission of ``bvbrc_msa`` that is not an exact repeat (see ``ceiling``: a repeat of a
+    held or commissioned (search, candidate set) is 0 there, ``msa_refused`` in ``msa_best``):
+    ``differential_credit.msa_test_ceiling`` over the plan's function groups, each between ``msa_alignment_sheet.score_floor``
+    and ``score_bound`` (its size, the target's length) x ``PSSM_SCALE`` x the msa sheet weight. An alignment of a search that
+    holds one already, with another set of candidates, is bounded the same way: what it can add above the dataset's best so
+    far is never more than that."""
     if search_ref not in state['rows']:
         state['rows'][search_ref] = search_rows(records, {'subject_refs': [query]}, search_ref)
-    plan = state['plans'].setdefault(search_ref, alignment_rows(state['rows'][search_ref]))
+    plan = state['plans'].setdefault((search_ref, tuple(sorted(candidates))),
+                                     alignment_rows(state['rows'][search_ref], sorted(candidates)))
     names = sorted({row['candidate'] for row in plan})
     sizes = {name: sum(1 for row in plan if row['candidate'] == name) for name in names}
     length = records.subject_length(query)
@@ -167,30 +170,44 @@ def msa_value(state, records, query, search_ref):
                             ['product:' + name for name in names])
 
 
-def msa_refused(summary, search_ref):
-    """Whether ``msa_best`` leaves this commission out: an alignment product of it is
-    held, or it was commissioned and no outstanding job of it is continued."""
-    if any(search_ref in row['used'] for row in summary['reusable_alignments']):
+def msa_refused(summary, search_ref, names):
+    """Whether ``msa_best`` leaves this commission out: an exact repeat (the same search and the same set of candidates): an
+    alignment product of it is held, or it was commissioned and no outstanding job of it is continued."""
+    ordered = sorted(names)
+    if any(search_ref in row['used'] and row['settings']['candidates'] == ordered
+           for row in summary['reusable_alignments']):
         return True
-    commissioned = [row['arguments']['search_ref'] for row in summary['units']
-                    if row['kind'] == 'child' and row['slot'] == 'bvbrc_msa']
-    return search_ref in commissioned and not any(
-        job['outstanding'] and job['identity']['search_ref'] == search_ref for job in summary['bvbrc_msa_jobs'])
+    commissioned = [(row['arguments']['search_ref'], sorted(row['arguments']['candidates']))
+                    for row in summary['units'] if row['kind'] == 'child' and row['slot'] == 'bvbrc_msa']
+    return (search_ref, ordered) in commissioned and not any(
+        job['outstanding'] and job['identity']['search_ref'] == search_ref
+        and job['identity']['candidates'] == ordered for job in summary['bvbrc_msa_jobs'])
 
 
 def msa_best(summary, records):
     """``(ceiling, arguments)`` of the commission of ``bvbrc_msa`` with the largest proved maximum among those the head's checks
-    would accept now: every held graded search with at least two admitted candidates (``summary['msa_options']``); the
-    first found on a tie. ``(0.0, None)`` when there is none."""
+    would accept now: every held graded search with at least two admitted candidates (``summary['msa_options']``) and every
+    subset of at least two of them (in the option's order), a repeat of a held or commissioned (search, candidate set) left
+    out; ties go to the smaller candidate set (a candidate that adds nothing is not named), then the first found.
+    ``(0.0, None)`` when there is none. More than 12 admitted candidates: only the full set (the maximum is not lowered by
+    adding a candidate, apart from repeats)."""
     state, best = msa_state(summary, records), (0.0, None)
     for item in summary['msa_options']:
-        if len(item['candidates']) < 2 or summary['held_sequences'].get(item['query_ref']) != 'protein':
+        names = item['candidates']
+        if len(names) < 2 or summary['held_sequences'].get(item['query_ref']) != 'protein':
             continue
-        if msa_refused(summary, item['search_ref']):
-            continue
-        value = msa_value(state, records, item['query_ref'], item['search_ref'])
-        if value > best[0] + 1e-12:
-            best = (value, {'query_ref': item['query_ref'], 'search_ref': item['search_ref']})
+        subsets = ([names] if len(names) > 12 else [[name for i, name in enumerate(names) if mask >> i & 1]
+                                                   for mask in range((1 << len(names)) - 1, 0, -1)])
+        for chosen in subsets:
+            if len(chosen) < 2:
+                continue
+            if msa_refused(summary, item['search_ref'], chosen):
+                continue
+            value = msa_value(state, records, item['query_ref'], item['search_ref'], chosen)
+            if value > best[0] + 1e-12 or (best[1] is not None and abs(value - best[0]) <= 1e-12 and value > 0
+                                           and len(chosen) < len(best[1]['candidates'])):
+                best = (value, {'query_ref': item['query_ref'], 'search_ref': item['search_ref'],
+                                'candidates': list(chosen)})
     return best
 
 
@@ -364,7 +381,7 @@ def best_arguments(summary, records, action_type, ctx):
     (the actions whose arguments the ceiling does not distinguish here). For ``bvbrc_blast``: the
     continuation (``until`` ``extracted``) of the outstanding search of the query that reaches the ceiling, when it has one
     (``bvbrc_blast_best``; a new search: ``None``). For ``bvbrc_msa``:
-    the query and the search (``msa_best``). For
+    the query, the search and the candidates (a subset of those admitted) (``msa_best``). For
     ``bvbrc_metacats``: the query and the alignment (``metacats_best``). For ``all_vs_all``: the query, the search, the
     candidates and the sequences per candidate (``all_vs_all_best``)."""
     if action_type == 'bvbrc_blast':
@@ -469,19 +486,20 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``bvbrc_blast``: the same, with the hits bounded by the application's ``blast_max_hits`` default
       (``bvbrc_hit_bound``).
     * ``bvbrc_msa``: derived from the current state, as a proved maximum (the proof is in
-      ``differential_credit.msa_test_ceiling``). For one commission (the target and the search) the plan is deterministic
-      (``alignment_rows``: every distinct sequence of the search, each in the group of its own hit's function name), so each
-      group's size in the alignment is known. An alignment is one test and its search is its dataset
-      (``candidate_measurements.alignment_dataset``), so the alignments of one search earn together the largest test credit
-      among them. With all the search's sequences, a second alignment of a search that already has one is the same alignment, which
-      cannot beat the dataset's best: it earns 0 (a held alignment product of the search, ``reusable_alignments``, or one
-      commissioned and not continued). Otherwise a group's value is at most ``msa_alignment_sheet.score_bound`` (its size, the
+      ``differential_credit.msa_test_ceiling``). For one commission (the target, the search and the candidates named) the plan
+      is deterministic (``alignment_rows``: every distinct sequence of those candidates in the search, each in the group of its
+      own hit's function name), so each group's size in the alignment is known. An alignment is one test and its search is its
+      dataset (``candidate_measurements.alignment_dataset``), so the alignments of one search earn together the largest test
+      credit among them. An exact repeat (the same search and the same set of candidates) is the same alignment, which
+      cannot beat the dataset's best: it earns 0 (a held alignment product of it, ``reusable_alignments``, or one
+      commissioned and not continued). An alignment of a search that holds one, with another set of candidates, is priced by
+      the bound below, never 0: what it can add above the dataset's best is never more. A group's value is at most ``msa_alignment_sheet.score_bound`` (its size, the
       target's length: ``length x log2((n + B bg_min) / ((n + B) bg_min))`` bits) and at least ``score_floor`` (``-length x
       log2((n + B) / B)`` bits), x ``PSSM_SCALE`` x the msa sheet's weight, and the alignment's rise is at most the entries of the
       candidates it can admit plus the largest (bound of one less floor of another) among the listed candidates (one pair:
       ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
-      the head's checks would accept now (``msa_best``: every held search with at least two admitted candidates;
-      commissions already held or already commissioned are left out), so that the
+      the head's checks would accept now (``msa_best``: every held search, every subset of at least two of its admitted
+      candidates; commissions already held or already commissioned are left out), so that the
       ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``.
     * ``all_vs_all``: derived from the current state, as a proved and tight maximum (the proof is in
       ``differential_credit.cluster_test_ceiling``). The cluster test of the commission's committed clustering measures each named
@@ -561,9 +579,11 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     if action_type == 'bvbrc_msa':
         if arguments is None:
             return msa_best(summary, records)[0]
-        if any(arguments['search_ref'] in row['used'] for row in summary['reusable_alignments']):
+        if any(arguments['search_ref'] in row['used'] and row['settings']['candidates'] == sorted(arguments['candidates'])
+               for row in summary['reusable_alignments']):
             return 0.0
-        return msa_value(msa_state(summary, records), records, arguments['query_ref'], arguments['search_ref'])
+        return msa_value(msa_state(summary, records), records, arguments['query_ref'], arguments['search_ref'],
+                         arguments['candidates'])
     if action_type == 'hmmer_profile_scan':
         databases = (ctx.settings['profile_databases'] if arguments is None
                      else {arguments['database']: ctx.settings['profile_databases'][arguments['database']]})

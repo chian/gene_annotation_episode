@@ -396,8 +396,8 @@ def _new_and_pair_room(held, maxima, measurable):
 
 
 def msa_test_ceiling(held, maxima, minima, measurable):
-    """The most one further alignment of a search that holds no alignment yet can add to the credit of one target, from where
-    the list stands: a PROVED maximum, not a forecast.
+    """The most one further alignment (not an exact repeat of a held one: the same search and the same set of candidates) can add
+    to the credit of one target, from where the list stands: a PROVED maximum, not a forecast.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) of the alignment's function groups;
     ``maxima`` maps each of them to ``m_c``, the most its value can be in this alignment (``SHEET_WEIGHT['msa']`` x ``PSSM_SCALE`` x
@@ -417,9 +417,10 @@ def msa_test_ceiling(held, maxima, minima, measurable):
        different listed candidates; and it needs two listed candidates measured. So the rise is at most the sum of ``m_c`` over
        the unlisted candidates plus, with at least two listed candidates measured, that largest ``m_a - l_b``.
     4. An alignment's search is its dataset (``candidate_measurements.alignment_dataset``): the alignments of one search earn together
-       the largest of their test credits. This is the first alignment of the search, so its test credit is the rise. A later
-       alignment of the search takes all the search's sequences again, so it is the same alignment, whose test credit cannot beat
-       the best: it earns 0; the caller decides that (``credit.ceiling``)."""
+       the largest of their test credits. For the first alignment of the search its test credit is the rise. A later alignment
+       of the search with another set of candidates earns what its test credit adds above the dataset's best, which is never
+       more than that test credit, so the same bound holds. An exact repeat (the same search and set of candidates) is the same
+       alignment, whose test credit cannot beat the best: it earns 0; the caller decides that (``credit.ceiling``)."""
     candidates = list(dict.fromkeys(measurable))
     listed = [candidate for candidate in candidates if held.get(candidate, {}).get('listed')]
     new = math.fsum(maxima[candidate] for candidate in candidates if not held.get(candidate, {}).get('listed'))

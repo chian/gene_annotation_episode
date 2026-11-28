@@ -1,4 +1,4 @@
-"""The task: one BV-BRC multiple sequence alignment of the assigned target with all the distinct sequences of a search, done in one
+"""The task: one BV-BRC multiple sequence alignment of the assigned target with chosen candidates' sequences, done in one
 loop. The model is the router: it answers with one defined action as JSON (``bvbrc_job_child.output_schema``); each action
 runs as one unit by one library function:
 
@@ -26,16 +26,18 @@ CHILD_SLOTS = {}
 SERVICES = ('job_access', 'estimate_table')
 
 INSTRUCTIONS = common_instructions(
-    'align the assigned target protein with all the distinct sequences of a graded BV-BRC database search (the search is '
-    'the commission\'s, in commission). Code, not you, chooses the sequences: every distinct sequence of the search, each '
-    'in the group of its own hit\'s function name; the target is always in the alignment. The job is the MSA application '
-    'with the Muscle aligner on protein sequences. planned shows the size of the job (sequences, residues, longest).',
+    'align the assigned target protein with sequences of candidates of a graded BV-BRC database search (the search, the '
+    'candidates are the commission\'s, in commission). Code, not you, chooses '
+    'the sequences: all the distinct sequences of those candidates in the search, each in the group of its own hit\'s '
+    'function name (no number is chosen); the target is always in the alignment. The job is the MSA application with the '
+    'Muscle aligner on protein sequences. planned shows the size of the job it gives (sequences, residues, longest).',
     'the alignment is read, each sequence is checked against what was given, and for each reference sequence the columns '
     'where it and the target both have a residue and how many of those are identical are saved; for each function group the '
     'target\'s score against the group (a position-specific scoring matrix over the group\'s sequences, over the columns where '
     'the target and the group both have a residue, in bits) is saved; the '
     'head\'s credit counts the score times a constant (it can be below 0) as one more test of the candidates, one test per search, so '
-    'a search that already has an alignment earns nothing again; nothing more is needed for the result to count.')
+    'an alignment of a search that already has one, with another set of candidates, earns only what it adds above the best '
+    'of that search\'s alignments, and the same search with the same set of candidates again earns nothing; nothing more is needed for the result to count.')
 
 
 def _resource(summary):
@@ -110,9 +112,11 @@ def action(response, summary, records, ctx):
     response = valid_answer('decide', response, schema, problems)
     chosen = response['action']
     name, facts = chosen['name'], summary['state_facts']
-    commission = {'query_ref': summary['commission']['query_ref'], 'search_ref': summary['commission']['search_ref']}
+    commission = {'query_ref': summary['commission']['query_ref'], 'search_ref': summary['commission']['search_ref'],
+                  'candidates': summary['commission']['candidates']}
     if name == 'estimate':
-        return ToolCall('estimate', {'estimate': {key: chosen[key] for key in ('expected_seconds', 'basis')}})
+        return ToolCall('estimate', {'estimate': {key: chosen[key] for key in ('expected_seconds',
+                                                                               'basis')}})
     if name == 'launch':
         return ToolCall('launch', {'request': {key: chosen[key] for key in APPLICATION.request_fields},
                                    'estimate': facts['estimate'], 'commission': commission})
