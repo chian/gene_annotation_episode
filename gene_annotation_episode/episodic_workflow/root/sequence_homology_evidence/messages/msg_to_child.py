@@ -41,7 +41,7 @@ OBJECTIVES = {
     'bvbrc_blast': 'Search the query sequence against the precomputed BV-BRC database through the BV-BRC application '
                    'service, in this one commission: estimate the duration, launch the search, monitor it until the '
                    'service has ended it and extract the graded result, and return what it established.',
-    'bvbrc_msa': 'Align the target with the sequences of the chosen candidates of the held graded BV-BRC search through '
+    'bvbrc_msa': 'Align the target with all the distinct sequences of the held graded BV-BRC search through '
                  'the BV-BRC application service: estimate the duration, launch the alignment, monitor it until the '
                  'service has ended it and extract the graded alignment, and return what it established.',
     'all_vs_all': 'Put the target and the sequences of the chosen candidates of the held graded BV-BRC search in one set, search it '
@@ -67,7 +67,7 @@ REQUIRED_RETURN = {
 COMMISSION_PROGRAMS = ('blastp',)
 # The fields of each commission's form.
 FIELDS = {'bvbrc_blast': ('query_ref', 'program', 'database', 'resource_id', 'until'),
-          'bvbrc_msa': ('query_ref', 'search_ref', 'candidates', 'per_candidate', 'resource_id', 'until'),
+          'bvbrc_msa': ('query_ref', 'search_ref', 'resource_id', 'until'),
           'bvbrc_metacats': ('query_ref', 'alignment_ref', 'resource_id', 'until'),
           'all_vs_all': ('query_ref', 'search_ref', 'candidates', 'per_candidate')}
 # What this episode's model is told when it fills a commission's form.
@@ -86,10 +86,9 @@ FORM_TEXT = {
                    'organism_candidates, when not empty, says which organism the query\'s DNA is from: search the '
                    'database that holds that kind of organism first. bvbrc_searches shows the searches already held or '
                    'running. ' + UNTIL_TEXT,
-    'bvbrc_msa': 'The child aligns the target with sequences of the candidates named; code takes them from the held graded '
-                 'search (the hits with the highest values, per_candidate of each). search_ref: a held graded search of '
-                 'the query; candidates: two or more of the product names admitted from it (msa_options), exactly as '
-                 'shown; per_candidate: how many sequences of each. An alignment earns by the target positions its '
+    'bvbrc_msa': 'The child aligns the target with all the distinct sequences of the held graded search, each in the group '
+                 'of its own hit\'s function name; code takes them, you choose none. search_ref: a held graded search of '
+                 'the query (msa_options). An alignment earns by the target positions its '
                  'stretches of a candidate newly cover (divided by 70): held_alignments, jobs and commissioned show what was already aligned. '
                  'A plan whose sequences all lie inside the sequences of one held alignment of the query earns nothing. '
                  + UNTIL_TEXT,
@@ -119,21 +118,15 @@ def bvbrc_blast_fields(summary, resources):
 
 def bvbrc_msa_fields(summary, resources):
     """The commission of ``bvbrc_msa``: the target and the held graded BV-BRC search (each from the held ones that admit
-    at least two product candidates for it), the candidates (two or more of the admitted names), the number of sequences
-    per candidate and the BV-BRC resource, each from a fixed set. Not offered while no held graded BV-BRC search admits two
+    at least two product candidates for it) and the BV-BRC resource, each from a fixed set. Not offered while no held graded BV-BRC search admits two
     product candidates or no BV-BRC resource is bound."""
     options = [item for item in summary['msa_options'] if len(item['candidates']) >= msa.MINIMUM_CANDIDATES
                and summary['held_sequences'].get(item['query_ref']) == 'protein']
     services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
     if not options or not services:
         return None
-    names = list(dict.fromkeys(name for item in options for name in item['candidates']))
     properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
                   'search_ref': {'enum': [item['search_ref'] for item in options]},
-                  'candidates': {'type': 'array', 'uniqueItems': True, 'minItems': msa.MINIMUM_CANDIDATES,
-                                 'items': {'enum': names}},
-                  'per_candidate': {'type': 'integer', 'minimum': msa.PER_CANDIDATE_RANGE[0],
-                                    'maximum': msa.PER_CANDIDATE_RANGE[1]},
                   'resource_id': {'enum': services}, 'until': {'enum': list(bvbrc.UNTIL)}}
     return properties, list(properties)
 
@@ -220,8 +213,9 @@ def _cannot_be(slot, form, summary):
         search = [item for item in options if item['search_ref'] == form['search_ref']]
         if not search:
             rows.append(missing(['search_ref'], form['search_ref'], [item['search_ref'] for item in options]))
-        rows.extend(missing(['candidates', index], name, search[0]['candidates'])
-                    for index, name in enumerate(form['candidates']) if search and name not in search[0]['candidates'])
+        if slot == 'all_vs_all':
+            rows.extend(missing(['candidates', index], name, search[0]['candidates'])
+                        for index, name in enumerate(form['candidates']) if search and name not in search[0]['candidates'])
     if slot == 'bvbrc_metacats':
         (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == form['alignment_ref']]
         if alignment['query_ref'] != form['query_ref']:
@@ -237,8 +231,7 @@ def _continues(slot, form, summary):
                    for search in summary['bvbrc_searches'])
     if slot == 'bvbrc_msa':
         return any(job['outstanding'] and job['identity'] == {
-            'query_ref': form['query_ref'], 'search_ref': form['search_ref'], 'candidates': sorted(form['candidates']),
-            'per_candidate': form['per_candidate']} for job in summary['bvbrc_msa_jobs'])
+            'query_ref': form['query_ref'], 'search_ref': form['search_ref']} for job in summary['bvbrc_msa_jobs'])
     (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == form['alignment_ref']]
     return any(job['outstanding'] and job['resource_id'] == form['resource_id']
                and job['identity']['groups_ref'] == alignment['groups_ref'] for job in summary['bvbrc_metacats_jobs'])
@@ -326,7 +319,7 @@ def _bvbrc_blast(arguments, summary):
 
 def _bvbrc_msa(arguments, summary):
     """The assignment of one BV-BRC alignment: the target and the held search in custody (with every held record they
-    name), the candidates (each ``{name}``), ``per_candidate``, the resource, ``until``, the three credit units, the held
+    name), the resource, ``until``, the three credit units, the held
     alignment data-product rows (what the child's launch check looks for a reusable alignment in) and, when the commission
     continues an outstanding job of the same fields, the records of that job passed back."""
     query, search = arguments['query_ref'], arguments['search_ref']
@@ -339,8 +332,7 @@ def _bvbrc_msa(arguments, summary):
              if ref not in (query, search) and not ref.startswith('row_')]
     assignment = {'query_refs': [query], 'search_refs': [search],
                   'input_refs': list(dict.fromkeys([*named, *summary['alignment_product_refs'], *rows])),
-                  'candidates': [{'name': name} for name in arguments['candidates']],
-                  'per_candidate': arguments['per_candidate'], 'resource_id': arguments['resource_id'],
+                  'resource_id': arguments['resource_id'],
                   'until': arguments['until'], 'handoff_unit': units['handoff_unit'],
                   'information_unit': units['information_unit'], 'graded_unit': units['acquired_record_unit'],
                   'scope': summary['scope']}
@@ -348,8 +340,7 @@ def _bvbrc_msa(arguments, summary):
     if organisms:
         assignment['organism'] = organisms[0]
     held = [job for job in summary['bvbrc_msa_jobs'] if job['outstanding'] and job['identity'] == {
-        'query_ref': query, 'search_ref': search, 'candidates': sorted(arguments['candidates']),
-        'per_candidate': arguments['per_candidate']}]
+        'query_ref': query, 'search_ref': search}]
     if held:
         (job,) = held
         _continued(assignment, job, summary)

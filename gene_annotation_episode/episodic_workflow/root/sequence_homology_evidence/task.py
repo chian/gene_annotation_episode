@@ -181,10 +181,10 @@ CHILD_DESCRIPTIONS = {
         'and the seconds still expected as of each decision. A search already held extracted would return the same '
         'result, so its forecast is zero.'),
     'bvbrc_msa': (
-        'Align the target (a protein sequence of your scope) with sequences of several candidates of a graded BV-BRC '
+        'Align the target (a protein sequence of your scope) with all the distinct sequences of a graded BV-BRC '
         'database search you hold, through the BV-BRC application service (the MSA application, Muscle, protein, run on the '
-        'owner\'s account). Code, not you, chooses the sequences: for each candidate you name, the hits of that search with '
-        'the highest values (one per distinct sequence), the number per candidate you choose; the target is always in the '
+        'owner\'s account). Code, not you, chooses the sequences: every distinct sequence of that search, each in the group '
+        'of its own hit\'s function name; you choose neither which sequences nor how many; the target is always in the '
         'alignment. When the alignment is extracted, code reads from it the conserved sites of each candidate group (the '
         'reference sequences of one product; the target is in no group): the alignment columns where the group\'s '
         'residues carry at least 3 bits of information, corrected for the small number of sequences (Schneider 1986: 4.32 bits '
@@ -199,10 +199,9 @@ CHILD_DESCRIPTIONS = {
         'covers one position, 1/70 of a fresh continuous stretch of 70). An alignment whose stretches '
         'cover only positions already covered earns nothing, and neither does an alignment whose sequences all lie inside the '
         'sequences of one alignment you hold of the same query. '
-        'The top two candidates already on your list that undergo this test earn the difference of their moves. ' + CREDIT_TEXT + ' Its commission has six fields, filled when the message to the child is made, not in your answer: query_ref (a protein sequence of your scope), '
+        'The top two candidates already on your list that undergo this test earn the difference of their moves. ' + CREDIT_TEXT + ' Its commission has four fields, filled when the message to the child is made, not in your answer: query_ref (a protein sequence of your scope), '
         'search_ref (a held graded BV-BRC search of that query; msa_options shows each with the product candidates you '
-        'admitted from it), candidates (two or more of those product names, exactly as shown), per_candidate (2 to 20 '
-        'sequences of each), resource_id (a bvbrc resource of bound_resources) and until. While a child runs, you do nothing else: your next decision comes after it returns. What until '
+        'admitted from it), resource_id (a bvbrc resource of bound_resources) and until. While a child runs, you do nothing else: your next decision comes after it returns. What until '
         'means: with until launched the child estimates the duration, launches the job and returns at once; the job then '
         'keeps running at the service, you can use your other actions while it runs, and the child is said to be parked. '
         + PARKED_TEXT + ' With until extracted the child follows the job to its end and extracts the alignment into the graded sheet; it is '
@@ -417,7 +416,7 @@ def resume_commission(slot, job, summary):
     """The commission that resumes the parked ``job`` of ``slot``: the job's own commission again with ``until``
     ``extracted`` (it submits nothing): for
     ``bvbrc_blast`` the search's query, program, database and resource; for ``bvbrc_msa`` the job's identity (target,
-    search, candidates, sequences per candidate) and resource; for ``bvbrc_metacats`` the held
+    search) and resource; for ``bvbrc_metacats`` the held
     alignment the job was launched from (its identity's ``alignment_ref``), its target and the resource."""
     if slot == 'bvbrc_blast':
         return {'query_ref': job['query_ref'], 'program': job['program'], 'database': job['database'],
@@ -425,7 +424,6 @@ def resume_commission(slot, job, summary):
     if slot == 'bvbrc_msa':
         identity = job['identity']
         return {'query_ref': identity['query_ref'], 'search_ref': identity['search_ref'],
-                'candidates': list(identity['candidates']), 'per_candidate': identity['per_candidate'],
                 'resource_id': job['resource_id'], 'until': 'extracted'}
     (option,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == job['identity']['alignment_ref']]
     return {'query_ref': option['query_ref'], 'alignment_ref': option['alignment_ref'], 'resource_id': job['resource_id'],

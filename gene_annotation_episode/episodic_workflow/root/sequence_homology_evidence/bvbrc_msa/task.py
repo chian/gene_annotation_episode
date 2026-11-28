@@ -1,9 +1,8 @@
-"""The task: one BV-BRC multiple sequence alignment of the assigned target with chosen candidates' sequences, done in one
+"""The task: one BV-BRC multiple sequence alignment of the assigned target with all the distinct sequences of a search, done in one
 loop. The model is the router: it answers with one defined action as JSON (``bvbrc_job_child.output_schema``); each action
 runs as one unit by one library function:
 
-* ``estimate``: ``per_candidate`` (how many sequences of each candidate; the job's size) and the expected seconds with the
-  basis; code records it as the expectation of the launch.
+* ``estimate``: the expected seconds with the basis; code records it as the expectation of the launch.
 * ``launch``: submit the ``MSA`` job (code fetches the sequences it chose, keeps them, labels them as a data product).
 * ``fix`` (after a failure), ``monitor`` and ``extract`` as in ``bvbrc_job_child``.
 
@@ -21,18 +20,16 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
     minimum_wait, monitor_job,
     output_schema, record_estimate, timing)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
-    APPLICATION, PER_CANDIDATE_RANGE)
+    APPLICATION)
 
 CHILD_SLOTS = {}
 SERVICES = ('job_access', 'estimate_table')
 
 INSTRUCTIONS = common_instructions(
-    'align the assigned target protein with sequences of candidates of a graded BV-BRC database search (the search, the '
-    'candidates and the number of sequences per candidate are the commission\'s, in commission). Code, not you, chooses '
-    'the sequences: for each candidate its hits with the highest values in the search, one per distinct sequence, the '
-    'first per_candidate of them; the target is always in the alignment. The job is the MSA application with the Muscle '
-    'aligner on protein sequences. In the estimate and the launch, per_candidate is the commission\'s number; planned shows '
-    'the size of the job it gives (sequences, residues, longest).',
+    'align the assigned target protein with all the distinct sequences of a graded BV-BRC database search (the search is '
+    'the commission\'s, in commission). Code, not you, chooses the sequences: every distinct sequence of the search, each '
+    'in the group of its own hit\'s function name; the target is always in the alignment. The job is the MSA application '
+    'with the Muscle aligner on protein sequences. planned shows the size of the job (sequences, residues, longest).',
     'the alignment is read, each sequence is checked against what was given, and for each reference sequence the columns '
     'where it and the target both have a residue, how many of those are identical, and the value (identical columns over '
     'the target\'s length) are saved; the head\'s credit counts the values as one more test of the candidates; nothing more '
@@ -65,7 +62,7 @@ def decide(summary, ctx):
     context = {
         'commission': {**fields, **summary['commission'], 'until': summary['until'], 'resumed': summary['resumed'],
                        'known_ended': summary['known_ended']},
-        'planned': summary['planned'], 'per_candidate_range': list(PER_CANDIDATE_RANGE),
+        'planned': summary['planned'],
         'credit': {**summary['units'],
                    'now': None if summary['yield_table'] is None else summary['yield_table']['current_credit']},
         'state': summary['state'], 'held_estimate': facts['estimate'], 'last_failure_code': summary['last_failure_code'],
@@ -111,11 +108,9 @@ def action(response, summary, records, ctx):
     response = valid_answer('decide', response, schema, problems)
     chosen = response['action']
     name, facts = chosen['name'], summary['state_facts']
-    commission = {'query_ref': summary['commission']['query_ref'], 'search_ref': summary['commission']['search_ref'],
-                  'candidates': summary['commission']['candidates']}
+    commission = {'query_ref': summary['commission']['query_ref'], 'search_ref': summary['commission']['search_ref']}
     if name == 'estimate':
-        return ToolCall('estimate', {'estimate': {key: chosen[key] for key in ('per_candidate', 'expected_seconds',
-                                                                               'basis')}})
+        return ToolCall('estimate', {'estimate': {key: chosen[key] for key in ('expected_seconds', 'basis')}})
     if name == 'launch':
         return ToolCall('launch', {'request': {key: chosen[key] for key in APPLICATION.request_fields},
                                    'estimate': facts['estimate'], 'commission': commission})

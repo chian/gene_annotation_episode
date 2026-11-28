@@ -1,12 +1,13 @@
 """One multiple sequence alignment through the BV-BRC application service (the ``MSA`` application) of the target with
-the sequences of the candidates a graded BV-BRC database search found, as plain library functions that the actions of the
+all the distinct sequences a graded BV-BRC database search found, as plain library functions that the actions of the
 ``bvbrc_msa`` episode call. The five actions, their checks, the estimate gate, the credit and the ledger are the shared
 ``bvbrc_job_child``; this module is the binding of the ``MSA`` application to it (``APPLICATION``) and what is specific:
 
-* the plan: code, not the model, chooses the sequences. For each chosen candidate (a ``product`` of the search), its hits
-  ordered by their value in the search (the subscore the head's credit reads; highest first, ties by accession), one per
-  distinct ``aa_sequence_md5``, the first ``per_candidate``. The target's own sequence is always first, under the fixed
-  name ``target``; the references are named ``r1``, ``r2`` ... in that order (``plan_rows``);
+* the plan: an alignment takes ALL the distinct sequences of the search (``alignment_rows``): the hits that carry a
+  sequence and a feature id, ordered by their value in the search (the subscore the head's credit reads; highest first,
+  ties by accession), one per distinct ``aa_sequence_md5``, each in the group of its own hit's ``product`` (its function
+  name). Neither the model nor the commission chooses sequences or their number. The target's own sequence is always
+  first, under the fixed name ``target``;
 * the inputs: the chosen hits go in as a BV-BRC feature group (``group.json``: their ``feature_id``s; the route creates the
   feature group object ``<job folder>/hits`` in the BV-BRC workspace) and the target as pasted FASTA in the same job
   (``sequences.fasta``; the service accepts both together, verified live); BV-BRC reads the hits' sequences itself, so
@@ -20,7 +21,7 @@ the sequences of the candidates a graded BV-BRC database search found, as plain 
   workspace in ``locations``: THE RECORD a later child (MetaCATS) is passed and requires.
 
 The reuse key of the alignment is computed from what is known before the launch: ``used`` = the target's sequence artifact
-and the search source; ``settings`` = the application, aligner, alphabet, the candidates (sorted) and ``per_candidate``."""
+and the search source; ``settings`` = the application, aligner and alphabet."""
 import hashlib
 import json
 
@@ -53,7 +54,7 @@ PER_CANDIDATE_RANGE = (2, 20)
 MINIMUM_CANDIDATES = 2
 SEQUENCES_FILE, GROUP_FILE, ALIGNMENT_FILE = 'sequences.fasta', 'group.json', 'msa.afa'
 PRODUCT_KIND = 'multiple_sequence_alignment'
-REQUEST_FIELDS = ('per_candidate', 'resource_id')
+REQUEST_FIELDS = ('resource_id',)
 # The duration curve an alignment job's measured durations are fitted from (``jobs.duration_curve``): seconds
 # against the residues to align. Starting values read off the ledger's jobs on 2026-11-27 (14 to 33 s at 1,100 to 4,500
 # residues; 39 to 356 s at 15,834 to 104,802).
@@ -63,8 +64,7 @@ DURATION_CURVE = {'constant': 10.0, 'powers': {'residues': 1.0}}
 def commission_size(reader, arguments):
     """The size of the alignment job the commission ``arguments`` plans (``planned_size``)."""
     rows = search_rows(reader, {'subject_refs': [arguments['query_ref']]}, arguments['search_ref'])
-    return planned_size(plan_rows(rows, arguments['candidates'], arguments['per_candidate']),
-                        reader.subject_length(arguments['query_ref']))
+    return planned_size(alignment_rows(rows), reader.subject_length(arguments['query_ref']))
 
 
 def expected_job_seconds(jobs, size):
@@ -75,10 +75,9 @@ def expected_job_seconds(jobs, size):
     return None if curve is None else predicted(curve, size)
 
 
-def settings_of(candidates, per_candidate):
+def settings_of():
     """The settings of the alignment (closed JSON): the reuse key and the product's settings."""
-    return {'application': 'MSA', 'aligner': ALIGNER.lower(), 'alphabet': ALPHABET, 'candidates': sorted(candidates),
-            'per_candidate': per_candidate}
+    return {'application': 'MSA', 'aligner': ALIGNER.lower(), 'alphabet': ALPHABET}
 
 
 # -- the plan --------------------------------------------------------------------------------------------------------
@@ -110,6 +109,21 @@ def plan_rows(rows, candidates, per_candidate):
     return [{'name': 'fig|' + row['accession'], **row} for row in chosen]
 
 
+def alignment_rows(rows):
+    """The references of an alignment: every hit of ``rows`` that carries a sequence and a feature id, by value (highest
+    first, ties by accession), one per distinct ``aa_sequence_md5`` (its first), each in the group of its own hit's
+    ``product``; ordered by group name, then as sorted; named ``fig|<accession>``."""
+    chosen, seen = [], set()
+    for row in sorted((row for row in rows if row['aa_sequence_md5'] and row['feature_id']),
+                      key=lambda row: (-row['value'], row['accession'])):
+        if row['aa_sequence_md5'] not in seen:
+            seen.add(row['aa_sequence_md5'])
+            chosen.append({'candidate': row['product'], 'accession': row['accession'], 'md5': row['aa_sequence_md5'],
+                           'aa_length': row['aa_length'], 'value': row['value'], 'feature_id': row['feature_id']})
+    chosen.sort(key=lambda row: row['candidate'])
+    return [{'name': 'fig|' + row['accession'], **row} for row in chosen]
+
+
 def planned_size(plan, target_length):
     """The size of the job the plan gives, from the hits' recorded lengths: ``sequences``, ``residues``, ``longest``."""
     lengths = [target_length, *(row['aa_length'] for row in plan)]
@@ -137,20 +151,15 @@ def msa_options(reader, scope, table):
 
 # -- the binding -----------------------------------------------------------------------------------------------------
 def field_problems(request, commission):
-    problems = []
-    if not PER_CANDIDATE_RANGE[0] <= request['per_candidate'] <= PER_CANDIDATE_RANGE[1]:
-        problems.append(_choose('per_candidate', 'per_candidate_out_of_range', minimum=PER_CANDIDATE_RANGE[0],
-                                maximum=PER_CANDIDATE_RANGE[1]))
-    return problems
+    return []
 
 
 def _plan(store, request, commission):
-    """The plan of the job of ``commission``: a function of the job's identity (the target, the search, the candidates
-    SORTED, ``per_candidate``), never of the order a commission names the candidates in. A parked job is resumed by a
-    commission built from that identity (the head's ``resume_commission``), so the continuation plans exactly the job
-    the launch planned, and the group file it names is the one the launch staged."""
+    """The plan of the job of ``commission``: a function of the job's identity (the target and the search). A parked job
+    is resumed by a commission built from that identity (the head's ``resume_commission``), so the continuation plans
+    exactly the job the launch planned, and the group file it names is the one the launch staged."""
     rows = search_rows(store, {'subject_refs': [commission['query_ref']]}, commission['search_ref'])
-    return plan_rows(rows, sorted(commission['candidates']), request['per_candidate'])
+    return alignment_rows(rows)
 
 
 def feature_group_bytes(plan):
@@ -180,22 +189,21 @@ def prepare(ctx, request, commission):
                     'feature_group_file': GROUP_FILE},
             'inputs': {SEQUENCES_FILE: fasta_ref, GROUP_FILE: group_ref},
             'job_facts': {'sequences': len(lengths), 'residues': sum(lengths), 'longest': max(lengths)},
-            'identity': {'query_ref': commission['query_ref'], 'search_ref': commission['search_ref'],
-                         'candidates': sorted(commission['candidates']), 'per_candidate': request['per_candidate']}}
+            'identity': {'query_ref': commission['query_ref'], 'search_ref': commission['search_ref']}}
 
 
 def describe_identity(reader, handoff):
-    """The controlled identity of a held MSA job (target, search, candidates, sequences per candidate), kept by ``prepare``
+    """The controlled identity of a held MSA job (target, search), kept by ``prepare``
     in the handoff row's estimates: the head holds the row, not the plan artifact the job was given."""
     return handoff['detail']['estimates']['identity']
 
 
-def reusable_alignment(reader, commission, per_candidate):
+def reusable_alignment(reader, commission):
     """The held alignment product of exactly this target, search and settings, or ``None``."""
     sequence_ref = reader.get(commission['query_ref'])['sequence_ref']
-    plan = _plan(reader, {'per_candidate': per_candidate}, commission)
+    plan = _plan(reader, None, commission)
     return find_reusable(reader, PRODUCT_KIND, [sequence_ref, commission['search_ref'], feature_group_ref(plan)],
-                         settings_of(commission['candidates'], per_candidate))
+                         settings_of())
 
 
 def extract(ctx, handoff_ref, request, commission):
@@ -248,7 +256,7 @@ def extract(ctx, handoff_ref, request, commission):
         product = record_product(
             store, artifact_ref=result_ref, kind=PRODUCT_KIND, generated_by=handoff_ref,
             used=[sequence_ref, commission['search_ref'], store.get(handoff_ref)['detail']['input_refs'][GROUP_FILE]],
-            settings=settings_of(commission['candidates'], request['per_candidate']),
+            settings=settings_of(),
             locations=[{'service': 'bvbrc_workspace', 'path': path}])
         grading_product = record_grading_product(store, grading_ref=grading_ref, grading=grading, provider=PROVIDER,
                                                  source_ref=source['id'], used=[result_ref], derived_from=[product['id']])
@@ -277,10 +285,9 @@ def graded_rows(reader):
 
 def check_commission(request, *, scope_subjects, sequences, options, resources, jobs):
     """The things to fix in the head's commission of this child (``request``: ``query_ref``, ``search_ref``,
-    ``candidates``, ``per_candidate``, ``resource_id``, ``until``). ``options`` is ``msa_options``; ``jobs`` the head's
+    ``resource_id``, ``until``). ``options`` is ``msa_options``; ``jobs`` the head's
     held MSA jobs (``bvbrc_job_child.held_jobs``). The conditions:
-    the query is a protein sequence of the scope; the search is a held graded BV-BRC search of that query; at least two
-    distinct candidates, each admitted from that search; ``per_candidate`` in range; the resource a bound BV-BRC service;
+    the query is a protein sequence of the scope; the search is a held graded BV-BRC search of that query; the resource a bound BV-BRC service;
     an outstanding job of this commission is continued (``until`` ``extracted``) and another one blocks it."""
     problems = []
     query, search = request['query_ref'], request['search_ref']
@@ -291,33 +298,22 @@ def check_commission(request, *, scope_subjects, sequences, options, resources, 
     if not option:
         problems.append(_choose('search_ref', 'search_is_not_a_held_graded_search_of_the_query',
                                 choose_from=[item['search_ref'] for item in options if item['query_ref'] == query]))
-    else:
-        outside = [name for name in request['candidates'] if name not in option[0]['candidates']]
-        if outside:
-            problems.append(_choose('candidates', 'candidate_is_not_admitted_from_the_search', not_admitted=outside,
-                                    choose_from=option[0]['candidates']))
-    if len(set(request['candidates'])) != len(request['candidates']) or len(request['candidates']) < MINIMUM_CANDIDATES:
-        problems.append(_choose('candidates', 'two_or_more_distinct_candidates_required'))
     problems.extend(field_problems(request, None))
-    same = lambda job: (job['identity']['search_ref'] == search and job['identity']['candidates'] == sorted(
-        request['candidates']) and job['identity']['per_candidate'] == request['per_candidate']
-        and job['resource_id'] == request['resource_id'])
+    same = lambda job: job['identity']['search_ref'] == search and job['resource_id'] == request['resource_id']
     problems.extend(check_resource_and_continuation(request, resources=resources, jobs=jobs, same=same))
     return problems
 
 
 APPLICATION = JobApplication(
     application='MSA', child=CHILD, service='bvbrc_msa', provider=PROVIDER, product_kind=PRODUCT_KIND,
-    request_fields=REQUEST_FIELDS, estimate_fields=('per_candidate',),
-    field_schemas={'per_candidate': {'type': 'integer', 'minimum': PER_CANDIDATE_RANGE[0],
-                                     'maximum': PER_CANDIDATE_RANGE[1]},
-                   'resource_id': {'type': 'string', 'minLength': 1}},
+    request_fields=REQUEST_FIELDS, estimate_fields=(),
+    field_schemas={'resource_id': {'type': 'string', 'minLength': 1}},
     curve=DURATION_CURVE, kind=lambda fields: 'MSA:' + ALIGNER.lower() + ':' + ALPHABET,
     field_problems=field_problems, prepare=prepare, extract=extract, describe_identity=describe_identity)
 
 __all__ = ['ALIGNER', 'ALPHABET', 'APPLICATION', 'CHILD', 'DURATION_CURVE', 'PER_CANDIDATE_RANGE', 'PROVIDER',
            'REQUEST_FIELDS',
            'TARGET_NAME', 'check_commission', 'commission_size', 'expected_job_seconds', 'graded_rows', 'msa_options',
-           'plan_rows',
+           'alignment_rows', 'plan_rows',
            'planned_size',
            'reusable_alignment', 'search_rows', 'settings_of']

@@ -1,14 +1,14 @@
 """Where the job stands, as a pure function of the view: the commission (the parent input); the target read from the held
 records (its sequence artifact and length); one row per completed unit; the state the units give
 (``bvbrc_job_child.episode_state``); the latest job held (its handoff and check rows) with its latest check and the
-estimate recorded with its launch; the planned size of the job under the commission's ``per_candidate``; the graded
+estimate recorded with its launch; the planned size of the job (all the search's distinct sequences); the graded
 alignments (``bvbrc_msa_alignment.graded_rows``); and the yield table."""
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_records import returned_with_names
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import yield_table
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
     episode_state, job_notice, job_view, resumed_rows, search_facts, unit_row)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
-    APPLICATION, graded_rows, plan_rows, planned_size, search_rows)
+    APPLICATION, alignment_rows, graded_rows, planned_size, search_rows)
 
 
 def internal_summary(view):
@@ -24,13 +24,12 @@ def internal_summary(view):
                if unit['tool'] == 'monitor' and row['status'] == 'completed'
                and row['state'] not in ('finished', 'failed', 'unknown')]
     length = len(sequence.strip())
-    plan = plan_rows(search_rows(records, {'subject_refs': [parent['query_ref']]}, parent['search_ref']),
-                     parent['candidates'], parent['fields']['per_candidate'])
+    plan = alignment_rows(search_rows(records, {'subject_refs': [parent['query_ref']]}, parent['search_ref']))
     return {'fields': parent['fields'], 'units': parent['units'], 'until': parent['until'], 'prior': parent['prior'],
             'resumed': parent['resumed'], 'known_ended': parent['known_ended'], 'target': parent['target'],
             'scope': parent['scope'], 'organism': parent['organism'],
             'commission': {'query_ref': parent['query_ref'], 'search_ref': parent['search_ref'],
-                           'candidates': parent['candidates'], 'sequence_ref': record['sequence_ref'],
+                           'sequence_ref': record['sequence_ref'],
                            'target_length': length},
             'planned': planned_size(plan, length),
             'notice': (job_notice(search_facts(job), revised[-1] if revised else None)

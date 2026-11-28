@@ -15,9 +15,9 @@ child's folder keeps its own five-action ``decide``/``action``/``TOOLS``; each b
         service='bvbrc_msa',               # the ``service`` fact written into each ledger row
         provider='bvbrc_msa',              # the provider of the source of the graded result
         product_kind='multiple_sequence_alignment',  # the data-product kind its extract records (records/data_products)
-        request_fields=('per_candidate', 'resource_id'),   # what a launch request restates (``resource_id`` always)
-        estimate_fields=('per_candidate',),                # what an estimate restates (subset)
-        field_schemas={'per_candidate': {...JSON schema...}, 'resource_id': {'type': 'string', 'minLength': 1}},
+        request_fields=('resource_id',),                   # what a launch request restates (``resource_id`` always)
+        estimate_fields=(),                                # what an estimate restates (subset)
+        field_schemas={'resource_id': {'type': 'string', 'minLength': 1}},
         curve={'constant': 10.0, 'powers': {'residues': 1.0}},   # the duration curve the ledger's jobs are fitted from
                                            # (``jobs.duration_curve``): its keys are job facts of ``prepare``
         kind=lambda fields: 'MSA:muscle:protein',   # the application part of the ledger kind

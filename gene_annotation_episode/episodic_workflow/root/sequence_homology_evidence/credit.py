@@ -36,7 +36,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.msa_alignment_sheet import (
     group_can_conserve)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_msa_alignment import (
-    PER_CANDIDATE_RANGE, commission_size as msa_commission_size, plan_rows, search_rows)
+    alignment_rows, commission_size as msa_commission_size, plan_rows, search_rows)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.all_vs_all_run import (
     MINIMUM_CANDIDATES as ALL_VS_ALL_MINIMUM_CANDIDATES, PER_CANDIDATE_RANGE as ALL_VS_ALL_PER_CANDIDATE_RANGE,
     commission_keys as all_vs_all_commission_keys)
@@ -148,17 +148,14 @@ def msa_state(summary, records):
             'contexts': alignment_contexts(records, scope, sources), 'rows': {}, 'plans': {}}
 
 
-def msa_value(state, records, query, search_ref, names, per_candidate):
-    """The proved maximum of one commission of ``bvbrc_msa`` (see ``ceiling``): 0 unless two candidates each have at least
-    enough sequences in the plan to conserve a column (``group_can_conserve``) and the plan's sequences do not all lie inside one held alignment's; else
-    ``differential_credit.msa_test_ceiling`` over the eligible candidates."""
+def msa_value(state, records, query, search_ref):
+    """The proved maximum of one commission of ``bvbrc_msa`` (see ``ceiling``): 0 unless two function groups of the plan each have at least
+    enough sequences to conserve a column (``group_can_conserve``) and the plan's sequences do not all lie inside one held alignment's; else
+    ``differential_credit.msa_test_ceiling`` over the eligible groups."""
     if search_ref not in state['rows']:
         state['rows'][search_ref] = search_rows(records, {'subject_refs': [query]}, search_ref)
-    rows = state['rows'][search_ref]
-    plan = []
-    for name in names:
-        plan.extend(state['plans'].setdefault((search_ref, name, per_candidate),
-                                              plan_rows(rows, [name], per_candidate)))
+    plan = state['plans'].setdefault(search_ref, alignment_rows(state['rows'][search_ref]))
+    names = sorted({row['candidate'] for row in plan})
     members = frozenset((row['candidate'], row['md5']) for row in plan)
     if any(members <= held for held in state['contexts'].get(query, ())):
         return 0.0
@@ -173,47 +170,30 @@ def msa_value(state, records, query, search_ref, names, per_candidate):
                             eligible)
 
 
-def msa_refused(summary, search_ref, names, per_candidate):
+def msa_refused(summary, search_ref):
     """Whether ``msa_best`` leaves this commission out: an alignment product of it is
     held, or it was commissioned and no outstanding job of it is continued."""
-    ordered = sorted(names)
-    if any(search_ref in row['used'] and row['settings']['candidates'] == ordered
-           and row['settings']['per_candidate'] == per_candidate for row in summary['reusable_alignments']):
+    if any(search_ref in row['used'] for row in summary['reusable_alignments']):
         return True
-    commissioned = [(row['arguments']['search_ref'], sorted(row['arguments']['candidates']),
-                     row['arguments']['per_candidate']) for row in summary['units']
+    commissioned = [row['arguments']['search_ref'] for row in summary['units']
                     if row['kind'] == 'child' and row['slot'] == 'bvbrc_msa']
-    return (search_ref, ordered, per_candidate) in commissioned and not any(
-        job['outstanding'] and job['identity']['search_ref'] == search_ref
-        and job['identity']['candidates'] == ordered and job['identity']['per_candidate'] == per_candidate
-        for job in summary['bvbrc_msa_jobs'])
+    return search_ref in commissioned and not any(
+        job['outstanding'] and job['identity']['search_ref'] == search_ref for job in summary['bvbrc_msa_jobs'])
 
 
 def msa_best(summary, records):
     """``(ceiling, arguments)`` of the commission of ``bvbrc_msa`` with the largest proved maximum among those the head's checks
-    would accept now: every held graded search with at least two admitted candidates (``summary['msa_options']``), every
-    subset of at least two of them (in the option's order), every sequence count (largest first); ties go to the
-    smaller candidate set (a candidate that adds nothing is not named), then the larger count, then the first found. ``(0.0, None)`` when there is none. More than 12
-    admitted candidates: only the full set (the maximum is not lowered by adding a candidate, apart from repeats)."""
+    would accept now: every held graded search with at least two admitted candidates (``summary['msa_options']``); the
+    first found on a tie. ``(0.0, None)`` when there is none."""
     state, best = msa_state(summary, records), (0.0, None)
-    low, high = PER_CANDIDATE_RANGE
     for item in summary['msa_options']:
-        names = item['candidates']
-        if len(names) < 2 or summary['held_sequences'].get(item['query_ref']) != 'protein':
+        if len(item['candidates']) < 2 or summary['held_sequences'].get(item['query_ref']) != 'protein':
             continue
-        subsets = ([names] if len(names) > 12 else [[name for i, name in enumerate(names) if mask >> i & 1]
-                                                   for mask in range((1 << len(names)) - 1, 0, -1)])
-        for chosen in subsets:
-            if len(chosen) < 2:
-                continue
-            for count in range(high, low - 1, -1):
-                if msa_refused(summary, item['search_ref'], chosen, count):
-                    continue
-                value = msa_value(state, records, item['query_ref'], item['search_ref'], chosen, count)
-                if value > best[0] + 1e-12 or (best[1] is not None and abs(value - best[0]) <= 1e-12 and value > 0
-                                               and len(chosen) < len(best[1]['candidates'])):
-                    best = (value, {'query_ref': item['query_ref'], 'search_ref': item['search_ref'],
-                                    'candidates': list(chosen), 'per_candidate': count})
+        if msa_refused(summary, item['search_ref']):
+            continue
+        value = msa_value(state, records, item['query_ref'], item['search_ref'])
+        if value > best[0] + 1e-12:
+            best = (value, {'query_ref': item['query_ref'], 'search_ref': item['search_ref']})
     return best
 
 
@@ -387,7 +367,7 @@ def best_arguments(summary, records, action_type, ctx):
     (the actions whose arguments the ceiling does not distinguish here). For ``bvbrc_blast``: the
     continuation (``until`` ``extracted``) of the outstanding search of the query that reaches the ceiling, when it has one
     (``bvbrc_blast_best``; a new search: ``None``). For ``bvbrc_msa``:
-    the query, the search, the candidates (a subset of those admitted) and the sequences per candidate (``msa_best``). For
+    the query and the search (``msa_best``). For
     ``bvbrc_metacats``: the query and the alignment (``metacats_best``). For ``all_vs_all``: the query, the search, the
     candidates and the sequences per candidate (``all_vs_all_best``)."""
     if action_type == 'bvbrc_blast':
@@ -492,15 +472,15 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``bvbrc_blast``: the same, with the hits bounded by the application's ``blast_max_hits`` default
       (``bvbrc_hit_bound``).
     * ``bvbrc_msa``: derived from the current state, as a proved maximum (the proof is in
-      ``differential_credit.msa_test_ceiling``). For one commission (the target, the search, the candidates named, the
-      sequences per candidate) the plan is deterministic (``plan_rows``: each candidate's top hits by value, one per distinct
-      sequence), so each candidate's group size in the alignment is known: a candidate with too few sequences to conserve a column (``group_can_conserve``), or fewer than two such candidates, earns 0; an alignment whose input (candidates and sequences, in any order) lies
+      ``differential_credit.msa_test_ceiling``). For one commission (the target and the search) the plan is deterministic
+      (``alignment_rows``: every distinct sequence of the search, each in the group of its own hit's function name), so each
+      group's size in the alignment is known: a group with too few sequences to conserve a column (``group_can_conserve``), or fewer than two such groups, earns 0; an alignment whose input (groups and sequences, in any order) lies
       entirely inside one held alignment's earns 0 (a repeat). Otherwise a candidate's value is at most ``EXPECTED_DISTINGUISHING_SITES``
       x ``SITE_WEIGHT`` x (the target positions that no held alignment's stretches covered for it:
       ``candidate_measurements.positions_shown``) / ``REGION_RESIDUES`` x the msa sheet's weight and the alignment's rise is at most the entries of the candidates
       it can admit plus the largest of those bounds among the listed candidates (one pair: ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
-      the head's checks would accept now (``msa_best``: every held search, every subset of at least two of its admitted
-      candidates, every sequence count; commissions already held or already commissioned are left out), so that the
+      the head's checks would accept now (``msa_best``: every held search with at least two admitted candidates;
+      commissions already held or already commissioned are left out), so that the
       ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``. A group context
       that differs from every held alignment keeps the open bound: the aligner's columns for a group depend on the other
       groups in the alignment, so nothing about a pair already compared carries over.
@@ -582,11 +562,9 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     if action_type == 'bvbrc_msa':
         if arguments is None:
             return msa_best(summary, records)[0]
-        if any(arguments['search_ref'] in row['used'] and row['settings']['candidates'] == sorted(arguments['candidates'])
-               and row['settings']['per_candidate'] == arguments['per_candidate'] for row in summary['reusable_alignments']):
+        if any(arguments['search_ref'] in row['used'] for row in summary['reusable_alignments']):
             return 0.0
-        return msa_value(msa_state(summary, records), records, arguments['query_ref'], arguments['search_ref'],
-                         arguments['candidates'], arguments['per_candidate'])
+        return msa_value(msa_state(summary, records), records, arguments['query_ref'], arguments['search_ref'])
     if action_type == 'hmmer_profile_scan':
         databases = (ctx.settings['profile_databases'] if arguments is None
                      else {arguments['database']: ctx.settings['profile_databases'][arguments['database']]})
