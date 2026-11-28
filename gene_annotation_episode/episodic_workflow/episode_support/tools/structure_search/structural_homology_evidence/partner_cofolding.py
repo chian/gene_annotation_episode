@@ -23,7 +23,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.structura
     PROVIDER, grade_partner_cofolding)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.structural_homology_evidence.tool_grading_artifacts import (
     record_grading_product, retain_tool_grading, source_tool_grading_entries)
-from gene_annotation_episode.episodic_workflow.episode_support.records.data_products import find_reusable, record_product
+from gene_annotation_episode.episodic_workflow.episode_support.records.data_products import record_product
 from gene_annotation_episode.episodic_workflow.episode_support.records.structural_homology_evidence.domain import (
     ContractError)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.partner_cofolding_inputs import (
@@ -31,7 +31,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_s
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.partner_cofolding_job import (
     INPUT_FILES, OUTPUT_FILE, PROGRAM_NAME, RUN_CHAI_PY, SEED, cofolding_batch_job)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    JobApplication, _choose, _failed, check_resource_and_continuation)
+    JobApplication, _failed)
 
 CHILD = 'partner_cofolding'
 SERVICE = 'chai1'
@@ -62,22 +62,6 @@ def component_id(ligand):
 def cofolding_settings(ligands):
     """The settings of a result as a data product (closed JSON): the reuse key with the target's sequence artifact."""
     return {'service': SERVICE, 'application': APPLICATION_NAME, 'ligands': sorted(ligands), 'seed': SEED}
-
-
-def reusable_cofolding(reader, query_ref, ligands):
-    """The held result product of exactly this target and these ligands, or ``None``."""
-    return find_reusable(reader, RESULTS_KIND, [reader.get(query_ref)['sequence_ref']], cofolding_settings(ligands))
-
-
-def field_problems(request, commission):
-    """The ligands: two to four, distinct, each named ``ligand:<component id>``."""
-    ligands = request['ligands']
-    problems = []
-    if not LIGAND_COUNT[0] <= len(ligands) <= LIGAND_COUNT[1]:
-        problems.append(_choose('ligands', 'ligand_count_out_of_range', minimum=LIGAND_COUNT[0], maximum=LIGAND_COUNT[1]))
-    if len(set(ligands)) != len(ligands):
-        problems.append(_choose('ligands', 'ligands_are_not_distinct'))
-    return problems
 
 
 def prepare(ctx, request, commission):
@@ -165,34 +149,6 @@ def graded_rows(reader):
     return rows
 
 
-def check_commission(request, *, scope_subjects, sequences, held_ligands, resources, jobs, commissioned, cofolded):
-    """The things to fix in the head's commission of this child (``request``: ``query_ref``, ``ligands``, ``resource_id``,
-    ``until``), before any child is commissioned. ``sequences`` is ``{record: molecule}``; ``held_ligands`` the ligand candidate
-    names the head holds (``ligand:<id>``); ``jobs`` the head's held jobs (``structure_search_child.held_jobs`` with ``APPLICATION``);
-    ``commissioned`` the ``(query, frozenset of ligands)`` of the earlier commissions; ``cofolded`` ``{query: the ligand names
-    already co-folded for it}`` (``graded_rows``). The conditions: the query is a protein sequence of the scope; the ligands are two to
-    four, distinct, held, and none co-folded before for that query; the resource is a bound PBS resource; an outstanding job of
-    this commission is continued (``until`` ``extracted``) and another one blocks it; the same set already commissioned and not
-    outstanding is not commissioned again."""
-    problems = []
-    query, ligands = request['query_ref'], request['ligands']
-    if query not in scope_subjects or sequences.get(query) != 'protein':
-        problems.append(_choose('query_ref', 'query_is_not_a_protein_sequence_of_the_scope',
-                                choose_from=[ref for ref in scope_subjects if sequences.get(ref) == 'protein']))
-    problems.extend(field_problems(request, None))
-    for ligand in ligands:
-        if ligand not in held_ligands:
-            problems.append(_choose('ligands', 'ligand_is_not_held', ligand=ligand))
-        elif ligand in cofolded.get(query, ()):
-            problems.append(_choose('ligands', 'ligand_already_cofolded_for_the_query', ligand=ligand))
-    same = lambda job: (job['identity']['query_ref'] == query and set(job['identity']['ligands']) == set(ligands)
-                        and job['resource_id'] == request['resource_id'])
-    problems.extend(check_resource_and_continuation(request, route_kind=ROUTE_KIND, resources=resources, jobs=jobs, same=same))
-    if (query, frozenset(ligands)) in commissioned and not any(job['outstanding'] and same(job) for job in jobs):
-        problems.append(_choose('ligands', 'cofolding_already_commissioned'))
-    return problems
-
-
 APPLICATION = JobApplication(
     application=APPLICATION_NAME, child=CHILD, service=SERVICE, provider=PROVIDER, product_kind=RESULTS_KIND,
     request_fields=REQUEST_FIELDS, estimate_fields=('ligands',),
@@ -200,10 +156,10 @@ APPLICATION = JobApplication(
                                'items': {'type': 'string', 'minLength': 1}},
                    'resource_id': {'type': 'string', 'minLength': 1}},
     size_field='residues', kind=lambda fields: str(len(fields['ligands'])),
-    field_problems=field_problems, prepare=prepare, extract=extract, describe_identity=describe_identity,
+    prepare=prepare, extract=extract, describe_identity=describe_identity,
     route_kind=ROUTE_KIND, model_sources=(), first_job_seconds=FIRST_JOB_SECONDS,
     service_estimate=lambda native: None)   # the PBS route records no estimate of its own
 
 __all__ = ['APPLICATION', 'CHILD', 'FIRST_JOB_SECONDS', 'LIGAND_COUNT', 'PROVIDER', 'RESULTS_KIND', 'REQUEST_FIELDS', 'ROUTE_KIND',
-           'STATES', 'check_commission', 'cofolding_settings', 'component_id', 'graded_rows', 'reusable_cofolding',
+           'STATES', 'cofolding_settings', 'component_id', 'graded_rows',
            'target_sequence']

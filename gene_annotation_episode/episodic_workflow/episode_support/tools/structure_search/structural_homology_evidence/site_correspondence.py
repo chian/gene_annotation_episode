@@ -1,5 +1,5 @@
-"""A102's one-shot tool ``site_correspondence``: the check of its request and the library function that runs and grades it (SOP
-Step 3: the model fills out one JSON, ONE deterministic check, ONE function that runs the unit and grades it).
+"""A102's one-shot tool ``site_correspondence``: the library function that runs and grades it (SOP
+Step 3: the model fills out one JSON, ONE function that runs the unit and grades it).
 
 THE REQUEST (controlled fields): ``search_ref`` (the reference of a held graded structure search: the source of provider
 ``foldseek_search`` that ``foldseek_search.extract`` made) and ``site_source`` (``annotated``: UniProt's active-site, binding-site
@@ -7,13 +7,8 @@ and site features of the hits' accessions; ``catalytic``: the M-CSA catalytic re
 sites are asked are those of the search that can enter a candidate's mean (``site_correspondence_sheet.asked_hits``: not a
 control, with a product and a B), in rank order.
 
-``check_site_correspondence_request`` is the one check. It refuses, with the fix list (one entry per problem: the field, a code
-and what to choose from): a ``site_source`` that is not offered (``site_source_is_not_offered``); a ``search_ref`` that is not a
-held graded search (``search_is_not_a_held_graded_search``); a search whose raw result or model the caller does not hold
-(``search_result_or_model_not_held``); a search of a database numbered along a solved chain, not the UniProt sequence (see ``UNIPROT_NUMBERED``;
-``site_sources_number_the_uniprot_sequence_and_this_search_has_chain_numbering``); a (search, site source) already graded
-(``site_test_already_graded``). A request that
-passes it simply works.
+The request runs as given. The head offers only a (search, site source) pair of a graded search of a database numbered along the
+UniProt sequence (see ``UNIPROT_NUMBERED``), whose raw result and model it holds, and not yet graded.
 
 ``site_correspondence`` runs a request that passed, as one unit: read the search's sheet, its raw result and its model through
 custody; ask the site source for the asked hits' accessions (``site_annotations``: UniProt in batches of 100 in rank order, or
@@ -40,9 +35,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.structura
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
     foldseek_search)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.site_annotations import (
-    BATCH, MCSA_URL, SITE_SOURCES, UNIPROT_FIELDS, site_annotations)
+    BATCH, MCSA_URL, UNIPROT_FIELDS, site_annotations)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    _choose, _failed)
+    _failed)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.uniprot_hit_names import (
     SEARCH_URL as UNIPROT_URL)
 
@@ -70,30 +65,6 @@ def search_inputs(reader):
                            'result_held': reader.holds(result_ref),
                            'model_held': model_ref is not None and reader.holds(model_ref)}
     return held
-
-
-def check_site_correspondence_request(request, *, searches, graded):
-    """The things to fix in a site-correspondence request, before anything runs; an empty list means it can run.
-
-    ``request`` holds ``search_ref`` and ``site_source``. ``searches`` is ``search_inputs``; ``graded`` the
-    ``(search source reference, site source)`` pairs already graded (``candidate_measurements.held_site_tests``)."""
-    search, source = request['search_ref'], request['site_source']
-    problems = []
-    if source not in SITE_SOURCES:
-        problems.append(_choose('site_source', 'site_source_is_not_offered', choose_from=list(SITE_SOURCES)))
-    if search not in searches:
-        problems.append(_choose('search_ref', 'search_is_not_a_held_graded_search', choose_from=list(searches)))
-    elif searches[search]['row']['database'] not in UNIPROT_NUMBERED:
-        problems.append(_choose('search_ref', 'site_sources_number_the_uniprot_sequence_and_this_search_has_chain_numbering',
-                                choose_from=[reference for reference, held in searches.items()
-                                             if held['row']['database'] in UNIPROT_NUMBERED]))
-    elif not (searches[search]['result_held'] and searches[search]['model_held']):
-        problems.append(_choose('search_ref', 'search_result_or_model_not_held', choose_from=[
-            reference for reference, held in searches.items() if held['result_held'] and held['model_held']]))
-    if search in searches and source in SITE_SOURCES and (search, source) in graded:
-        problems.append(_choose('site_source', 'site_test_already_graded',
-                                choose_from=[name for name in SITE_SOURCES if (search, name) not in graded]))
-    return problems
 
 
 def annotation_settings(site_source):
@@ -165,4 +136,4 @@ def site_correspondence(ctx, *, search_ref, site_source):
 
 
 __all__ = ['UNIPROT_NUMBERED', 'PRODUCT_KIND', 'PROVIDER', 'REQUEST_FIELDS', 'annotation_settings',
-           'check_site_correspondence_request', 'search_inputs', 'site_correspondence']
+           'search_inputs', 'site_correspondence']

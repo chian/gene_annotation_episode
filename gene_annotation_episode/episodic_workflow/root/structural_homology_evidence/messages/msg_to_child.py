@@ -3,7 +3,7 @@
 of the target or the fixed value that tells the child to obtain one, and where the commission ends), and this file builds the
 child's assignment, in the child's own form, from those choices and this episode's summary. The model writes no assignment,
 objective or message: the objective is this episode's own fixed text and the message is empty. A commission the child does not admit
-fails (the check is the head's ``task.check_structure_search``, before the child exists).
+fails.
 
 Every record the child's code reads is named in a ``record_refs`` field of the assignment: the query subject record and, in
 ``input_refs``, every held record it names (a subject and its sequence artifact: ``_custody`` over the summary's ``named_refs``).

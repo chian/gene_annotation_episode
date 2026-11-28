@@ -53,11 +53,11 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job
 from gene_annotation_episode.episodic_workflow.episode_support.readers.protein_structure.foldseek_result import (
     parse_foldseek_result)
 from gene_annotation_episode.episodic_workflow.episode_support.records.data_products import (
-    find_reusable, products, record_product, require_product)
+    products, record_product, require_product)
 from gene_annotation_episode.episodic_workflow.episode_support.records.structural_homology_evidence.domain import (
     ContractError, canonical)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    FAILURE_CODES, JobApplication, _choose, _failed, check_resource_and_continuation)
+    FAILURE_CODES, JobApplication, _failed)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.uniprot_hit_names import (
     BATCH, FIELDS as UNIPROT_FIELDS, SEARCH_URL as UNIPROT_URL, SETTLE, name_hits)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.bvbrc_family_of_proteins import (
@@ -149,15 +149,6 @@ def passed_model(reader, ref, sequence_ref):
     return held_model(reader)
 
 
-def model_problems(model, reader, sequence):
-    """The things to fix in the model a launch would stage: its numbering is not the target's positions."""
-    try:
-        model_positions(reader.get_artifact(model['artifact_ref']), sequence)
-    except ValueError as error:
-        return [_choose('action', 'model_numbering_is_not_the_target_positions', reason=str(error))]
-    return []
-
-
 def obtain_model(ctx, *, source, query_ref):
     """The ``get_model`` unit: a model of the target from ``source``. ``not_found`` is a completed unit that holds nothing;
     a model found is kept as an artifact, a source record and the ``protein_structure_model`` product (see the module). A
@@ -212,11 +203,6 @@ def search_settings(database):
     return {'service': SERVICE, 'application': APPLICATION_NAME, 'database': database, 'mode': MODE}
 
 
-def reusable_search(reader, model_artifact_ref, database):
-    """The held result product of exactly this model file and database, or ``None``."""
-    return find_reusable(reader, RESULTS_KIND, [model_artifact_ref], search_settings(database))
-
-
 def metadata_settings(database):
     """The settings of the hit metadata as a data product (closed JSON): the data service, the fields asked of each hit's
     entry, the batch and the settling step of the naming (``uniprot_hit_names.name_hits``), and the BV-BRC family service of the
@@ -244,13 +230,6 @@ def name_and_chain_hits(database, hits, values):
     return chained, {'products': named['products'], 'asked': named['asked'], 'metadata': named['metadata'],
                      'replies': named['uniprot_replies'], 'failures': named['uniprot_failures'], 'naming': named['naming'],
                      'chains': named['hits'], 'rcsb_replies': named['rcsb_replies'], 'rcsb_failures': named['failures']}
-
-
-def field_problems(request, commission):
-    problems = []
-    if request['database'] not in DATABASES:
-        problems.append(_choose('database', 'database_is_not_offered', choose_from=list(DATABASES)))
-    return problems
 
 
 def prepare(ctx, request, commission):
@@ -392,47 +371,14 @@ def graded_rows(reader):
     return rows
 
 
-def check_commission(request, *, scope_subjects, sequences, resources, jobs, commissioned, models, searches):
-    """The things to fix in the head's commission of this child (``request``: ``query_ref``, ``database``, ``resource_id``,
-    ``until``, ``model_ref`` (a held data-product row of kind ``protein_structure_model``, or ``None``)), before any child is
-    commissioned. ``sequences`` is ``{record: molecule}``; ``models`` is ``{row reference: that row}`` of the head's held
-    model products; ``jobs`` the head's held jobs (``structure_search_child.held_jobs``); ``searches`` ``graded_rows``;
-    ``commissioned`` the ``(query, database, model row or None)`` of the earlier commissions. The conditions: the query is a
-    protein sequence of the scope; the database is offered; the model, when given, is a held model product made from the
-    query's sequence; the resource is a bound Foldseek service; an outstanding job of this commission is continued (``until``
-    ``extracted``, and no model given: the job reads its own) and another one blocks it; a search of the same query, database
-    and model already held, or already commissioned and not outstanding, is not commissioned again."""
-    problems = []
-    query, database, model_ref = request['query_ref'], request['database'], request['model_ref']
-    if query not in scope_subjects or sequences.get(query) != 'protein':
-        problems.append(_choose('query_ref', 'query_is_not_a_protein_sequence_of_the_scope',
-                                choose_from=[ref for ref in scope_subjects if sequences.get(ref) == 'protein']))
-    problems.extend(field_problems(request, None))
-    model = None
-    if model_ref is not None:
-        model = models.get(model_ref)
-        if model is None or model['kind'] != MODEL_KIND:
-            problems.append(_choose('model_ref', 'model_is_not_a_held_protein_structure_model', choose_from=list(models)))
-    same = lambda job: (job['identity']['query_ref'] == query and job['identity']['database'] == database
-                        and job['resource_id'] == request['resource_id']
-                        and (model is None or job['identity']['model_sha256'] == model['settings']['sha256']))
-    problems.extend(check_resource_and_continuation(request, route_kind=APPLICATION.route_kind, resources=resources, jobs=jobs, same=same))
-    if model is not None and any(row['query_ref'] == query and row['database'] == database
-                                 and row['model_sha256'] == model['settings']['sha256'] for row in searches):
-        problems.append(_choose('database', 'search_already_held'))
-    if (query, database, model_ref) in commissioned and not any(job['outstanding'] and same(job) for job in jobs):
-        problems.append(_choose('database', 'search_already_commissioned'))
-    return problems
-
-
 APPLICATION = JobApplication(
     application=APPLICATION_NAME, child=CHILD, service=SERVICE, provider=PROVIDER, product_kind=RESULTS_KIND,
     request_fields=REQUEST_FIELDS, estimate_fields=('database',),
     field_schemas={'database': {'type': 'string', 'enum': list(DATABASES)},
                    'resource_id': {'type': 'string', 'minLength': 1}},
     size_field='residues', kind=lambda fields: MODE + ':' + fields['database'],
-    field_problems=field_problems, prepare=prepare, extract=extract, describe_identity=describe_identity)
+    prepare=prepare, extract=extract, describe_identity=describe_identity)
 
 __all__ = ['APPLICATION', 'CHILD', 'METADATA_PROVIDER', 'MODEL_KIND', 'MODEL_ORIGINS', 'PROVIDER', 'QUERY_FILE',
-           'REQUEST_FIELDS', 'RESULTS_KIND', 'check_commission', 'graded_rows', 'held_model', 'job_model', 'model_positions',
-           'model_problems', 'obtain_model', 'passed_model', 'reusable_search', 'target_sequence']
+           'REQUEST_FIELDS', 'RESULTS_KIND', 'graded_rows', 'held_model', 'job_model', 'model_positions',
+           'obtain_model', 'passed_model', 'target_sequence']

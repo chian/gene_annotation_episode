@@ -2,24 +2,22 @@
 ``structure_search``: the model chooses the controlled fields of the commission (the target, the structure database, the
 Foldseek resource, the model of the target and where the commission ends) and code builds the child's assignment
 (``messages/msg_to_child.py``). And its one-shot tool ``site_correspondence`` (SOP Step 3): the model fills out the two fields of
-a request (``search_ref`` and ``site_source``), ONE deterministic check (``check_site_correspondence_request``) runs in ``action``
-before anything runs and refuses with its fix list, and a request that passes runs as ONE unit (``site_correspondence``: ask the
+a request (``search_ref`` and ``site_source``), and the request runs as given as ONE unit (``site_correspondence``: ask the
 source, grade, keep the sheet through custody). The tool is offered only while a (graded search, site source) pair that can
 succeed is left (``credit.offered_site_pairs``: the head holds the search's raw result and model and the pair is not graded), so
-a request that passes the check works. Its second tool is ``partner_contacts``: the same three things (the request ``search_ref`` and
-``resource_id``, ``check_partner_contacts_request`` run in ``action``, ONE async unit ``partner_contacts`` that downloads the solved
+a request taken from the schema works. Its second tool is ``partner_contacts``: the same three things (the request ``search_ref`` and
+``resource_id``, ONE async unit ``partner_contacts`` that downloads the solved
 structures of the matched entries, runs the local US-align jobs through the job service and keeps two gradings), offered only for a
 graded ``pdb100`` search that can be analysed (``credit.offered_partner_searches``) and a bound local resource, and whose programs
-exist (``partner_options``). Its third tool is ``ligand_transplants``: the request ``model_ref``, ``check_ligand_transplants_request``
-run in ``action``, ONE unit ``ligand_transplants`` that asks AlphaFill for the ligands transplanted into an AlphaFold DB model from solved
+exist (``partner_options``). Its third tool is ``ligand_transplants``: the request ``model_ref``, ONE unit ``ligand_transplants`` that asks AlphaFill for the ligands transplanted into an AlphaFold DB model from solved
 homologs, offered only for a held model whose origin is ``alphafold_db`` and that is not yet tested (``credit.offered_transplant_models``).
 For an RNA target (the molecule of the held sequence record) the head offers two other tools and none of the protein ones, and the
 protein tools are offered for a protein target only. ``rna_family_scan``: the request ``query_ref``, ``database`` and ``resource_id``,
-``check_rna_family_scan_request`` run in ``action``, ONE async unit that runs ``cmscan`` of Infernal over the covariance database of the
+ ONE async unit that runs ``cmscan`` of Infernal over the covariance database of the
 settings as a local job and grades the table; it is offered while an RNA target of the scope exists (with the ceiling 0 once every
 such target is scanned, as ``structure_search`` is offered for a protein with nothing left to search: the yield controller then finds
 nothing worth its cost and stops), its request options only while a target is unscanned and a local resource is bound.
-``rna_structure_agreement``: the request ``scan_ref`` and ``resource_id``, ``check_rna_structure_agreement_request``, ONE async unit that
+``rna_structure_agreement``: the request ``scan_ref`` and ``resource_id``, ONE async unit that
 aligns the span of each family of the scan to its model (``cmfetch`` and ``cmalign`` as a local job) and grades the consensus pairs the
 target can form; offered only for a held scan that lists at least two families and is not yet tested (``credit.offered_agreement_scans``).
 Its one tool the model is never offered is ``apply_grouping``: when the commission carries ``candidate_groups`` (the grouping of the
@@ -30,55 +28,46 @@ Settings of the head: ``python_executable``, ``usalign_executable_directory``, `
 ``covariance_databases`` (``{database name: manifest path}``). It never ends the
 Episode: only the yield controller does. No ``reason`` action.
 
-Its second child is ``partner_cofolding`` (``cofolding_fields``, ``check_partner_cofolding``): the commission names a protein sequence
+Its second child is ``partner_cofolding`` (``cofolding_fields``): the commission names a protein sequence
 of the scope, two to four of the ligand candidates the head holds for it that are not yet co-folded for it, a bound PBS resource and
 ``until``; it is offered while a protein sequence holds at least two such ligands and a PBS resource is bound. Its job is parked and
 resumed as a ``structure_search`` job is (``parked_jobs``, ``resume_action``).
 Settings the child reads: ``allocation``, ``chai_python_executable``, ``chai_environment``.
 
 The child. A slot is offered while its commission can be stated from what this episode holds: a protein sequence of the scope
-(a target whose molecule is not protein gets no commission) and a bound Foldseek resource (``structure_search_fields``). ONE
-deterministic check of the filled commission runs in ``action`` before any child exists (``COMMISSION_CHECKS``): a search of the
-same query, database and model already graded or already commissioned is refused with its fix list, except the resume of the
-parked job (the same fields, ``until`` ``extracted``). A Foldseek job a child launched and returned parked is always finished
+(a target whose molecule is not protein gets no commission) and a bound Foldseek resource (``structure_search_fields``). The
+commission the model fills is the child's commission as given. A Foldseek job a child launched and returned parked is always finished
 (``resume_action``: the episode does not stop while one is parked, and once it is due, or when nothing else is worth its cost,
 its resume is the unit; the rule is the system's, ``method_loop.episode_type``). The service ``job_access`` is read for the bound
 resources a commission may name (``bound_resources``).
 
 Settings: ``yield_bindings`` (``yield_estimator.py``)."""
-from jsonschema import Draft202012Validator, ValidationError
+from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from episode_runtime import ChildCall, ModelRequest, Rejected, ToolCall
-
-from gene_annotation_episode.domain import ContractError
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
-from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.rejection_feedback import (
-    rejection_feedback)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
-from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
-    foldseek_search as foldseek)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
     partner_cofolding as cofolding)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.apply_grouping import (
     TOOL_NAME as GROUPING_TOOL, keep_grouping)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.ligand_transplants import (
-    check_ligand_transplants_request, ligand_transplants)
+    ligand_transplants)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.rna_family_scan import (
     check_rna_family_scan_request, rna_family_scan)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.rna_structure_agreement import (
     check_rna_structure_agreement_request, rna_structure_agreement)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.site_correspondence import (
-    check_site_correspondence_request, site_correspondence)
+    site_correspondence)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.partner_contacts import (
     check_partner_contacts_request, partner_contacts)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    ROUTE_KIND, UNTIL, _choose, seconds_between)
+    ROUTE_KIND, UNTIL, seconds_between)
 
 from .credit import (COFOLDING_SLOT, OBTAIN, PARTNER_TOOL, RNA_AGREEMENT_TOOL, RNA_SCAN_TOOL, SITE_TOOL, TRANSPLANT_TOOL,
-                     agreed_scans, analysed_searches, available_ligands, cofolded_ligands, commissioned, commissioned_cofoldings,
-                     graded_site_pairs, grouping_owed, held_ligands, offered_agreement_scans, offered_cofolding_queries, offered_partner_searches,
-                     offered_site_pairs, offered_transplant_models, queries, rna_queries, scanned_targets, tested_models,
-                     transplant_models, unscanned_queries)
+                     agreed_scans, analysed_searches, available_ligands,
+                     grouping_owed, offered_agreement_scans, offered_cofolding_queries, offered_partner_searches,
+                     offered_site_pairs, offered_transplant_models, queries, rna_queries, scanned_targets,
+                     unscanned_queries)
 from .goal import GOAL
 
 CHILD_SLOTS = {'structure_search': 'structural_homology_evidence/structure_search',
@@ -163,9 +152,8 @@ CHILD_DESCRIPTIONS = {
         'of its commission: query_ref (a protein sequence of your scope; targets gives the molecule of each), database (the '
         'structure database; afdb-swissprot holds AlphaFold models of reviewed UniProt entries), resource_id (a foldseek '
         'resource of bound_resources), model_ref (a model of that target in held_models, passed to the child as it is, or '
-        'obtain_one: the child then obtains a model itself, from a source of its own choosing) and until. Code checks the '
-        'commission before the child is commissioned; if something is wrong it comes back in feedback with the things to fix and '
-        'nothing was commissioned. While a child runs, you do nothing else: your next decision comes after it returns. What '
+        'obtain_one: the child then obtains a model itself, from a source of its own choosing) and until. Code commissions '
+        'the child with your answer as given; a commission that cannot be built fails the run. While a child runs, you do nothing else: your next decision comes after it returns. What '
         'until means: with until launched the child estimates the duration, launches the search and returns at once; the search '
         'then keeps running at the service, you can use your other actions while it runs, and the child is said to be parked. '
         + PARKED_TEXT + ' With until extracted the child follows the search to its end, waiting between status requests for as '
@@ -191,8 +179,8 @@ CHILD_DESCRIPTIONS = {
         ' A ligand already co-folded for the query is not commissioned again. Fill the four fields of its commission: query_ref '
         '(a protein sequence of your scope), ligands (two to four distinct ligand:<chemical component id> candidates from the '
         'ligand candidates you hold for that query, in cofoldable_ligands), resource_id (a pbs resource of bound_resources) and '
-        'until. Code checks the commission before the child is commissioned; if something is wrong it comes back in feedback with '
-        'the things to fix and nothing was commissioned. While a child runs, you do nothing else: your next decision comes after '
+        'until. Code commissions the child with your answer as given; a '
+        'commission that cannot be built fails the run. While a child runs, you do nothing else: your next decision comes after '
         'it returns. What until means: with until launched the child estimates the duration, launches the job and returns at '
         'once; the job then keeps running on the cluster, you can use your other actions while it runs, and the child is said to '
         'be parked. ' + PARKED_TEXT + ' With until extracted the child follows the job to its end, waiting between status '
@@ -228,8 +216,8 @@ SITE_DESCRIPTION = (
     'catalytic residues of the matched proteins that are M-CSA reference entries). What it needs: a graded structure search '
     'that you hold with its raw result and model. Fill out the two fields of its request: search_ref (a graded search, '
     'graded_searches gives each with its source_ref) and site_source. Only pairs not yet graded are offered; the same search '
-    'and site source are not run again. Code checks the request before anything runs; if something is wrong it comes back in '
-    'feedback with the things to fix and nothing ran. A request that passes runs as one unit with no second call: code asks the '
+    'and site source are not run again. Code runs your request as given; a request that '
+    'cannot run fails the run. A request runs as one unit with no second call: code asks the '
     'source for every matched protein of the search (UniProt in batches of 100, M-CSA in one request), grades, and keeps the '
     'sheet. The grading is automatic: each measured candidate\'s value is counted as soon as the unit completes. site_tests shows '
     'the tests held: for each its search, its site source, the matched proteins asked, those with residues, the candidates '
@@ -261,9 +249,9 @@ PARTNER_DESCRIPTION = (
     '(site_correspondence:partner_contacts, candidates are the products, the value of a product is the mean E over its '
     'matched proteins that have a ligand or nucleic-acid partner; a product none of whose matched proteins has one is not '
     'measured, not zero) and the bound partners themselves (bound_partner:pdb100, candidates are ligand:<chemical component '
-    'id> and nucleic_acid:dna or nucleic_acid:rna; the value is the mean E of the matched proteins bound to it). Code checks the '
-    'request before anything runs; if something is wrong it comes back in feedback with the things to fix and nothing ran. A '
-    'request that passes runs as one unit with no second call; the same search is not analysed again. partner_tests shows the '
+    'id> and nucleic_acid:dna or nucleic_acid:rna; the value is the mean E of the matched proteins bound to it). Code runs '
+    'your request as given; a request that cannot run fails the run. A '
+    'request runs as one unit with no second call; the same search is not analysed again. partner_tests shows the '
     'analyses held: for each its search, the structure files asked, skipped without a partner, too large, not obtained, the '
     'matched proteins with partners, the products measured and the partners measured. candidates shows the leading products '
     'and the partner candidates, each with its score and subscoring sheets. ' + CREDIT_TEXT + ' A failed outcome is a fault of '
@@ -285,8 +273,8 @@ TRANSPLANT_DESCRIPTION = (
     'its value in the test is the value of its best transplant and the sheet shows how many transplants it has. A model AlphaFill '
     'holds with no transplant (no_transplants) or has no entry for (no_alphafill_entry) gives no candidate; both count as the test '
     'run. The model the numbers are for is the AlphaFold DB model AlphaFill used (a version that may differ from the model you hold: '
-    'recorded as model_version_differs); only AlphaFill\'s numbers are used. Code checks the request before anything runs; if '
-    'something is wrong it comes back in feedback with the things to fix and nothing ran. A request that passes runs as one unit '
+    'recorded as model_version_differs); only AlphaFill\'s numbers are used. Code runs your request as given; if '
+    'it cannot run the run fails. A request runs as one unit '
     'with no second call. transplant_tests shows the tests held: for each its model, the outcome, the hits and transplants, the '
     'additive transplants and the candidates measured. candidates shows the ligand candidates with their scores and subscoring '
     'sheets. ' + CREDIT_TEXT + ' An answer of another shape, or an HTTP status other than 200 and 404, fails the run.')
@@ -304,8 +292,8 @@ RNA_SCAN_DESCRIPTION = (
     'competing family), and the family\'s GA. A hit\'s value is x^2 / (1 + x^2) with x the bit score over GA (a hit at GA has value one '
     'half, a hit at twice GA 0.8, and it rises gradually towards 1). A candidate is rna_family:<Rfam accession> (its name is the '
     'family\'s Rfam identifier); its value in the test is the value of its best hit. A sequence with no hit gives no candidate '
-    '(no_family) and counts as the test run. One scan of a target is made; code checks the request before anything runs, and if '
-    'something is wrong it comes back in feedback with the things to fix and nothing ran. A request that passes runs as one unit with '
+    '(no_family) and counts as the test run. One scan of a target is made; code runs your request as given, and if '
+    'it cannot run the run fails. A request runs as one unit with '
     'no second call. rna_scan_tests shows the scans held: for each its target, database, outcome, hits, hits overlapped by a better hit '
     'of the clan and families measured. candidates shows the rna_family candidates with their scores and subscoring sheets. '
     + CREDIT_TEXT + ' A failed outcome is a fault of the environment and the same request is not made again.')
@@ -322,8 +310,8 @@ RNA_AGREEMENT_DESCRIPTION = (
     'consensus has no base pair is not measured (not zero). The sheet keeps, as facts that weigh nothing, each consensus stem with its '
     'pairs, pairs present and pairs canonical, the counts of stems wholly, partly and not formable, the target\'s residues inserted '
     'relative to the model and the consensus positions with no residue. The candidates are the scan\'s rna_family candidates, so the '
-    'test measures the candidates already on the list and earns the differential of the top two. Code checks the request before '
-    'anything runs; if something is wrong it comes back in feedback with the things to fix and nothing ran. A request that passes runs '
+    'test measures the candidates already on the list and earns the differential of the top two. Code runs your request as '
+    'given; if it cannot run the run fails. A request runs '
     'as one unit with no second call. rna_agreement_tests shows the tests held: for each its scan, the families aligned, those '
     'measured and the consensus pairs and canonical pairs summed. ' + CREDIT_TEXT + ' A failed outcome is a fault of the '
     'environment and the same request is not made again.')
@@ -369,45 +357,6 @@ def cofolding_fields(summary, resources):
     return properties, list(properties)
 
 
-def check_partner_cofolding(commission, summary, resources, records):
-    """The things to fix in a commission of ``partner_cofolding``: the child's own commission check
-    (``partner_cofolding.check_commission``: the query is a protein sequence of the scope, the ligands are two to four, distinct and
-    held, the resource is a bound PBS resource, an outstanding job of this commission is continued with ``until`` ``extracted``
-    and another one blocks it, the same set commissioned and not outstanding is not commissioned again), and the rule that a
-    ligand co-folded for the query before is not co-folded again (the graded co-folding sheets of the summary,
-    ``cofolded_ligands``)."""
-    query = commission['query_ref']
-    return cofolding.check_commission(
-        commission, scope_subjects=summary['scope']['subject_refs'], sequences=summary['held_sequences'],
-        held_ligands=held_ligands(summary).get(query, []), resources=resources, jobs=summary['partner_cofolding_jobs'],
-        commissioned=commissioned_cofoldings(summary), cofolded=cofolded_ligands(summary))
-
-
-def check_structure_search(commission, summary, resources, records):
-    """The things to fix in a commission of ``structure_search``: the child's own commission check
-    (``foldseek_search.check_commission``: the query is a protein sequence of the scope, the database is offered, the model is a
-    held model product, the resource is a bound Foldseek service, an outstanding job of this search is continued with ``until``
-    ``extracted`` and another one blocks it, a search of the same query, database and model graded, or commissioned and not
-    outstanding, is not commissioned again), over the graded searches the credit's own reader gives (``held_searches``) and the
-    jobs read from the job ledger rows the head holds; and that the model is of the query."""
-    model_ref = None if commission['model_ref'] == OBTAIN else commission['model_ref']
-    request = {'query_ref': commission['query_ref'], 'database': commission['database'],
-               'resource_id': commission['resource_id'], 'until': commission['until'], 'model_ref': model_ref}
-    searches = [{'query_ref': target, 'database': database, 'model_sha256': sha}
-                for target, pairs in summary['held_searches'].items() for database, sha in pairs]
-    problems = foldseek.check_commission(
-        request, scope_subjects=summary['scope']['subject_refs'], sequences=summary['held_sequences'], resources=resources,
-        jobs=summary['structure_search_jobs'],
-        commissioned=[(query, database, None if model == OBTAIN else model) for query, database, model in commissioned(summary)],
-        models={row['id']: row for row in summary['model_rows']}, searches=searches)
-    mine = [row['id'] for row in summary['model_rows'] if row['query_ref'] == commission['query_ref']]
-    if model_ref is not None and mine and model_ref not in mine:
-        problems.append(_choose('model_ref', 'model_is_not_of_the_query', choose_from=mine))
-    if model_ref is None and mine:
-        problems.append(_choose('model_ref', 'a_model_of_the_query_is_held', choose_from=mine))
-    return problems
-
-
 def site_options(summary):
     """The request of the ``site_correspondence`` tool as the model fills it out: one option per graded search that still has a
     site source to grade (``credit.offered_site_pairs``), the search and the site sources left for it. Empty while no pair can
@@ -417,13 +366,6 @@ def site_options(summary):
              'properties': {'name': {'type': 'string', 'enum': [SITE_TOOL]}, 'search_ref': {'type': 'string', 'enum': [search]},
                             'site_source': {'type': 'string', 'enum': [source for found, source in pairs if found == search]}}}
             for search in dict.fromkeys(search for search, _ in pairs)]
-
-
-def check_site_request(request, summary):
-    """The things to fix in a request of ``site_correspondence``: the library's one check
-    (``check_site_correspondence_request``) over the searches the head holds with their raw result and model
-    (``site_correspondence.search_inputs`` as ``internal_summary`` reads it) and the site tests already graded."""
-    return check_site_correspondence_request(request, searches=summary['search_inputs'], graded=graded_site_pairs(summary))
 
 
 def partner_options(summary, resources, settings):
@@ -454,12 +396,6 @@ def transplant_options(summary):
     return [{'type': 'object', 'additionalProperties': False, 'required': ['name', 'model_ref'],
              'properties': {'name': {'type': 'string', 'enum': [TRANSPLANT_TOOL]}, 'model_ref': {'type': 'string', 'enum': [model]}}}
             for model in offered_transplant_models(summary)]
-
-
-def check_transplant_request(request, summary):
-    """The things to fix in a request of ``ligand_transplants``: the library's one check (``check_ligand_transplants_request``) over
-    the held models and the models already tested."""
-    return check_ligand_transplants_request(request, models=transplant_models(summary), tested=tested_models(summary))
 
 
 def rna_scan_options(summary, resources, settings):
@@ -517,7 +453,6 @@ def check_rna_agreement_request(request, summary, resources, settings):
 
 
 COMMISSIONS = {SLOT: structure_search_fields, COFOLDING_SLOT: cofolding_fields}
-COMMISSION_CHECKS = {SLOT: check_structure_search, COFOLDING_SLOT: check_partner_cofolding}
 # What of a job's identity the model is shown, per slot (beside the query).
 IDENTITY_VIEWS = {SLOT: lambda identity: {'database': identity['database']},
                   COFOLDING_SLOT: lambda identity: {'ligands': identity['ligands']}}
@@ -591,7 +526,7 @@ def resume_cofolding_commission(job, summary):
 
 def resume_commission(job, summary):
     """The commission that resumes the parked ``job``: the job's own commission again with ``until`` ``extracted`` (the one
-    commission of it the head's check accepts while it is outstanding; it submits nothing): the search's query, database and
+    commission of it while it is outstanding; it submits nothing): the search's query, database and
     resource and the model the job was given (the held model row of its SHA-256)."""
     identity = job['identity']
     model = next(row['id'] for row in summary['model_rows'] if row['settings']['sha256'] == identity['model_sha256'])
@@ -609,9 +544,7 @@ def resume_action(summary, records, ctx):
     ``None`` while no job is parked (of either child), else the resume of one parked job as ``{'action_type': its slot, 'arguments':
     resume_commission(...), 'due': ...}``. ``due`` is True once the job's expected remaining seconds have passed: the estimate
     recorded with its launch minus the seconds from the launch to this decision's recorded time (the wait notice ``jobs_view``
-    shows), at or below zero. The job chosen: the earliest launched among the due ones, else the earliest launched. The
-    commission passes the head's own check (``COMMISSION_CHECKS``), else this raises: a resume the check refuses is a fault of
-    the episode."""
+    shows), at or below zero. The job chosen: the earliest launched among the due ones, else the earliest launched."""
     owed = grouping_owed(summary)
     if owed:
         return {'action_type': GROUPING_TOOL, 'arguments': {'candidate_groups': owed, 'scope': summary['scope']}, 'due': True}
@@ -622,9 +555,6 @@ def resume_action(summary, records, ctx):
     due = [item for item in parked if remaining(item[1]) <= 0]
     slot, job = min(due or parked, key=lambda item: item[1]['launched_at'])
     arguments = RESUME_COMMISSIONS[slot](job, summary)
-    problems = COMMISSION_CHECKS[slot](arguments, summary, bound_resources(ctx), records)
-    if problems:
-        raise ContractError('a102_resume_commission_refused_by_its_check:' + slot + ':' + repr(problems))
     return {'action_type': slot, 'arguments': arguments, 'due': bool(due)}
 
 
@@ -637,7 +567,7 @@ def outcome_row(row):
     return {key: row[key] for key in ('position', 'slot', 'arguments', 'child_state', 'credit', 'parked')}
 
 
-def decide(summary, feedback, ctx):
+def decide(summary, ctx):
     """Ask the model for the next unit, shown the commission's scope (the targets), the resources, the models, the graded
     searches, the jobs, the leading candidates, its own outcomes, the child it may use, the measured time and the yield table."""
     resources = bound_resources(ctx)
@@ -671,55 +601,16 @@ def decide(summary, feedback, ctx):
                         + ([{'name': RNA_AGREEMENT_TOOL, 'description': RNA_AGREEMENT_DESCRIPTION}]
                            if rna_agreement_options(summary, resources, ctx.settings) else [])
                         or None,
-        'yield_table': summary['yield_table'], 'time_accounting': time_accounting(ctx.clock.progress_time),
-        'feedback': feedback}
+        'yield_table': summary['yield_table'], 'time_accounting': time_accounting(ctx.clock.progress_time)}
     return ModelRequest('REASONING', INSTRUCTIONS, {key: value for key, value in context.items() if value is not None},
                         selection_schema(summary, resources, ctx.settings))
 
 
 def action(response, summary, records, ctx):
-    """Turn the model's answer into one commission, or reject it (no unit): an answer that does not fit the schema, or a
-    commission the check finds something to fix in (rejected with the things to fix)."""
-    resources = bound_resources(ctx)
-    try:
-        Draft202012Validator(selection_schema(summary, resources, ctx.settings)).validate(response)
-    except (ValueError, KeyError, TypeError, ContractError, ValidationError) as error:
-        raise Rejected(rejection_feedback(error, category='action_contract')) from error
+    """Turn the model's answer into the one unit it chose: a tool request as given, or a child commission as given."""
     chosen = response['action']
     slot = chosen['name']
     commission = {key: value for key, value in chosen.items() if key != 'name'}
-    if slot == SITE_TOOL:
-        problems = check_site_request(commission, summary)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': SITE_TOOL + '_request',
-                            'detail': {'request': commission, 'fix': problems}})
-        return ToolCall(SITE_TOOL, commission)
-    if slot == PARTNER_TOOL:
-        problems = check_partner_request(commission, summary, resources, ctx.settings)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': PARTNER_TOOL + '_request',
-                            'detail': {'request': commission, 'fix': problems}})
-        return ToolCall(PARTNER_TOOL, commission)
-    if slot == TRANSPLANT_TOOL:
-        problems = check_transplant_request(commission, summary)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': TRANSPLANT_TOOL + '_request',
-                            'detail': {'request': commission, 'fix': problems}})
-        return ToolCall(TRANSPLANT_TOOL, commission)
-    if slot == RNA_SCAN_TOOL:
-        problems = check_rna_scan_request(commission, summary, resources, ctx.settings)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': RNA_SCAN_TOOL + '_request',
-                            'detail': {'request': commission, 'fix': problems}})
-        return ToolCall(RNA_SCAN_TOOL, commission)
-    if slot == RNA_AGREEMENT_TOOL:
-        problems = check_rna_agreement_request(commission, summary, resources, ctx.settings)
-        if problems:
-            raise Rejected({'status': 'invalid', 'category': RNA_AGREEMENT_TOOL + '_request',
-                            'detail': {'request': commission, 'fix': problems}})
-        return ToolCall(RNA_AGREEMENT_TOOL, commission)
-    problems = COMMISSION_CHECKS[slot](commission, summary, resources, records)
-    if problems:
-        raise Rejected({'status': 'invalid', 'category': slot + '_commission',
-                        'detail': {'commission': commission, 'fix': problems}})
+    if slot in (SITE_TOOL, PARTNER_TOOL, TRANSPLANT_TOOL, RNA_SCAN_TOOL, RNA_AGREEMENT_TOOL):
+        return ToolCall(slot, commission)
     return ChildCall(slot, commission)

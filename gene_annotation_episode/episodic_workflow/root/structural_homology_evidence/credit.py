@@ -139,7 +139,7 @@ def outstanding(summary, query, database, resource_id=None):
 
 
 def refused(summary, query, database, model_ref):
-    """Whether the head's check refuses this commission as a repeat (``task.check_structure_search``): a search of the same
+    """Whether this commission is a repeat (earns nothing): a search of the same
     query, database and model is graded, or the same commission was made and no outstanding job of it is continued."""
     sha = model_sha256(summary, model_ref)
     if sha is not None and [database, sha] in summary['held_searches'].get(query, []):
@@ -195,7 +195,7 @@ def outstanding_cofolding(summary, query, ligands, resource_id=None):
 
 
 def cofolding_refused(summary, query, ligands):
-    """Whether the head's check refuses this commission as a repeat (``task.check_partner_cofolding``): a ligand of it co-folded
+    """Whether this commission is a repeat (earns nothing): a ligand of it co-folded
     for the query before, or the same set commissioned and no outstanding job of it continued."""
     if set(ligands) & cofolded_ligands(summary).get(query, set()):
         return True
@@ -275,8 +275,7 @@ def offered_site_pairs(summary):
     """The ``(search source reference, site source)`` pairs a ``site_correspondence`` request may name now, in the order of the
     graded searches and of ``SITE_SOURCES``: a graded search of a protein sequence of the scope, of a database numbered along the UniProt
     sequence (``site_correspondence.UNIPROT_NUMBERED``: not ``pdb100``, whose hits are numbered along the solved chain), whose raw result and model this
-    episode holds (``site_correspondence.search_inputs``), with a site source not yet graded for it. A request of one of these
-    passes ``check_site_correspondence_request``."""
+    episode holds (``site_correspondence.search_inputs``), with a site source not yet graded for it."""
     graded, targets = graded_site_pairs(summary), queries(summary)
     return [(search, source) for search, held in summary['search_inputs'].items()
             if held['row']['query_ref'] in targets and held['row']['database'] in UNIPROT_NUMBERED
@@ -490,7 +489,7 @@ def ceiling(summary, records, action_type, arguments, ctx):
     * ``partner_cofolding``: the one test of one co-folding of a target with two to four of its held ligand candidates measures
       those ligands, all listed already, so it admits none and earns one differential at most:
       ``differential_credit.partner_cofolding_test_ceiling``, ``w`` when at least two of the commissioned ligands are listed, else
-      0. A commission the head's check would refuse as a repeat earns 0 (``cofolding_refused``: a ligand of it co-folded for the
+      0. A commission that is a repeat earns 0 (``cofolding_refused``: a ligand of it co-folded for the
       query before, or the same set commissioned and not continued). The resume of a parked job (the same fields, ``until``
       ``extracted``) is not a repeat and has the ceiling of what the launch started. With ``arguments`` ``None``: the largest
       over the queries that hold at least two ligand candidates not yet co-folded (``offered_cofolding_queries``), 0 when none.

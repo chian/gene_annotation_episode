@@ -1,12 +1,10 @@
 """A102's one-shot tool ``ligand_transplants`` (row P3 of ``a102_tree.md``; design note ``docs/plan/designs/a102_ligand_transplants.md``):
 which ligands and cofactors have a place in the target's AlphaFold DB model, as they sit in solved homologs (AlphaFill). SOP Step 3:
-the model fills out one JSON, ONE deterministic check, ONE function that runs the unit and grades it.
+the model fills out one JSON, ONE function that runs the unit and grades it.
 
 THE REQUEST (controlled field): ``model_ref`` (a held data-product row of kind ``protein_structure_model`` whose origin is
-``alphafold_db``: AlphaFill is keyed by the model's accession). ``check_ligand_transplants_request`` is the one check. It refuses,
-with the fix list (the field, a code and what to choose from): a ``model_ref`` that is not a held model
-(``model_is_not_a_held_model``); a model that is not an AlphaFold DB model (``model_is_not_from_alphafold_db``); a model already
-tested (``ligand_transplant_test_already_run``). A request that passes it simply works.
+``alphafold_db``: AlphaFill is keyed by the model's accession). The request runs as given; the head offers only a held
+AlphaFold DB model not yet tested.
 
 THE UNIT. One request, ``GET https://alphafill.eu/v1/aff/<accession>/json`` (``fetch_alphafill``). Outcomes that are not failures:
 HTTP 200 with hits (``transplants``); HTTP 200 with ``hits`` null (``no_transplants``: the model exists, nothing was transplanted);
@@ -31,8 +29,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.data_prod
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import foldseek_search
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.partner_contacts import (
     ADDITIVE_FACTS, ADDITIVES)
-from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    _choose)
 
 PROVIDER = sheets.PROVIDER
 PRODUCT_KIND = 'ligand_transplant_results'
@@ -85,22 +81,6 @@ def model_inputs(reader):
             for row in products(reader, foldseek_search.MODEL_KIND)}
 
 
-def check_ligand_transplants_request(request, *, models, tested):
-    """The things to fix in a ``ligand_transplants`` request, before anything runs; an empty list means it can run.
-
-    ``request`` holds ``model_ref``. ``models`` is ``model_inputs``; ``tested`` the model references already tested
-    (``candidate_measurements.held_transplant_models``)."""
-    model = request['model_ref']
-    offered = [ref for ref, held in models.items() if held['origin'] == ORIGIN and ref not in tested]
-    if model not in models:
-        return [_choose('model_ref', 'model_is_not_a_held_model', choose_from=offered)]
-    if models[model]['origin'] != ORIGIN:
-        return [_choose('model_ref', 'model_is_not_from_alphafold_db', choose_from=offered)]
-    if model in tested:
-        return [_choose('model_ref', 'ligand_transplant_test_already_run', choose_from=offered)]
-    return []
-
-
 def ligand_transplants(ctx, *, model_ref):
     """Ask AlphaFill for the transplants of the held model ``model_ref`` and grade them (see the module); keep the answer and the
     grading through custody. ``ctx`` is the tool's ``UnitContext``."""
@@ -135,5 +115,5 @@ def ligand_transplants(ctx, *, model_ref):
             'model_version_differs': sheet['model_version_differs']}
 
 
-__all__ = ['ORIGIN', 'PRODUCT_KIND', 'PROVIDER', 'REQUEST_FIELDS', 'SERVICE', 'alphafill_url', 'check_ligand_transplants_request',
+__all__ = ['ORIGIN', 'PRODUCT_KIND', 'PROVIDER', 'REQUEST_FIELDS', 'SERVICE', 'alphafill_url',
            'fetch_alphafill', 'ligand_transplants', 'model_inputs']

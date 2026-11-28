@@ -3,22 +3,18 @@ resource kind ``foldseek``) in the shape the owner ordered for job children (A10
 A102 adds: ``get_model``. THIS IS A102'S OWN COPY of that machinery (the repository's per-axis library convention): A101's
 module is fixed to the resource kind ``bvbrc`` and stays untouched, so tuning one axis never changes the other.
 
-The actions, each with ONE deterministic check over the model's filled JSON and what the episode holds (a check with problems
-makes the episode's ``action`` raise ``Rejected`` with the fix list; nothing is run; a passed check simply works):
+The actions (the model's choice runs as given):
 
 * ``get_model`` (A102's own): obtain a model of the target from one source (``alphafold_db`` or ``esmfold``), offered only
-  while no model is held and the source was not tried (``sources_offered``, ``check_get_model``). The unit itself is in
+  while no model is held and the source was not tried (``sources_offered``). The unit itself is in
   ``foldseek_search.obtain_model``.
-* ``estimate`` (gated): the seconds the search is expected to take and their basis, exactly the ledger's figure
-  (``ledger_estimate``); any other figure is refused with its field and ``choose_from`` the figure.
-* ``launch``: refused unless an estimate AND a model are held (``estimate_required``, ``model_required``); one launch per
-  estimate; refused when the product it would make is already held.
+* ``estimate``: the seconds the search is expected to take and their basis; the ledger's figure (``ledger_estimate``) is shown.
+* ``launch``: the job, with the fields of the commission.
 * ``fix`` (only after a failure), ``monitor`` (a wait in a stated range, one status request, a revised remaining time) and
   ``extract`` (fetch and grade in one unit).
 
 HOW THE CHILD BINDS THIS. ``foldseek_search.APPLICATION`` is the one ``JobApplication(...)``; the child's ``task.py`` calls the
-functions here with it. The recipe is that of A101 (``JobApplication``'s fields, ``prepare``, ``extract``, ``describe_identity``,
-``field_problems``): ``prepare`` runs in the launch unit and returns ``{'job', 'inputs', 'job_facts', 'identity'}``; the
+functions here with it. The recipe is that of A101 (``JobApplication``'s fields, ``prepare``, ``extract``, ``describe_identity``): ``prepare`` runs in the launch unit and returns ``{'job', 'inputs', 'job_facts', 'identity'}``; the
 identity is kept in the handoff row's ``estimates`` so that the head and a continuation read it from the row (a parent holds
 the row, not the job's input artifacts); what the job was given is read from the handoff row's staged inputs
 (``detail.input_refs``) and never recomputed.
@@ -146,7 +142,7 @@ def timing(facts, now):
 
 
 def _choose(field, code, **detail):
-    """One thing to fix in the model's JSON: the field, the code and what to choose from."""
+    """One reason a request cannot run as named: the field, the code and what it could name instead."""
     return {'field': field, 'code': code, **detail}
 
 
@@ -173,7 +169,6 @@ class JobApplication:
     field_schemas: dict
     size_field: str
     kind: Callable
-    field_problems: Callable
     prepare: Callable
     extract: Callable
     describe_identity: Callable
@@ -199,7 +194,7 @@ def ledger_estimate(trend, learned_basis, first_job_seconds=FIRST_JOB_SECONDS):
     'expected_seconds'}``. With measured jobs the basis is ``learned_basis`` and the seconds are what the line of duration
     against size gives for this job when the line is fitted, else the median of the measured jobs; with none the basis is
     ``no_earlier_measurement`` and the seconds are ``FIRST_JOB_SECONDS``. Rounded to 0.1 s and held inside
-    ``ESTIMATE_RANGE``, so the figure the model is shown is the figure the check requires."""
+    ``ESTIMATE_RANGE``, so the figure the model is shown is the ledger's."""
     if trend['measured']:
         fit = trend['size_fit']
         seconds = (fit['predicted_seconds'] if fit is not None and fit['predicted_seconds'] is not None
@@ -208,19 +203,6 @@ def ledger_estimate(trend, learned_basis, first_job_seconds=FIRST_JOB_SECONDS):
     else:
         seconds, basis = first_job_seconds, 'no_earlier_measurement'
     return {'basis': basis, 'expected_seconds': min(max(round(seconds, 1), ESTIMATE_RANGE[0]), ESTIMATE_RANGE[1])}
-
-
-def estimate_problems(request, figure, found, field):
-    """The things to fix in an estimate's ``basis`` and ``expected_seconds`` against ``figure`` (``ledger_estimate``):
-    the basis must be the ledger's (``found`` measured jobs, reported as ``field``) and the seconds the ledger's figure."""
-    problems = []
-    if request['basis'] != figure['basis']:
-        problems.append(_choose('basis', 'basis_does_not_match_the_learned_statistics', **{field: found},
-                                choose_from=[figure['basis']]))
-    if request['expected_seconds'] != figure['expected_seconds']:
-        problems.append(_choose('expected_seconds', 'expected_seconds_is_not_the_ledger_estimate',
-                                choose_from=[figure['expected_seconds']]))
-    return problems
 
 
 def learned(table, binding, fields, size):
@@ -303,7 +285,7 @@ def episode_state(rows, model_held, ready_state=None):
     ``{'state', 'estimate', 'request', 'failed_request', 'fixed_field', 'last_failure_code', 'estimates_made',
     'launches'}``. Before a launch the state is ``estimated`` only with an estimate AND a model held, ``model_held`` with a
     model only, ``no_model`` otherwise (an estimate may be held without a model: it is the job's duration, which depends on
-    the size of the target, and a launch is refused until a model is held). An application that needs no model passes
+    the size of the target, and a launch needs a model held). An application that needs no model passes
     ``model_held`` true and its ``ready_state``: the state before an estimate is then ``ready_state``."""
     held = {'estimate': None, 'request': None, 'failed_request': None, 'fixed_field': None, 'last_failure_code': None,
             'estimates_made': 0, 'launches': 0}
@@ -376,7 +358,7 @@ def unit_row(position, unit):
     return row
 
 
-# -- the checks: the things to fix in the model's JSON -----------------------------------------------------------------
+# -- the sources -----------------------------------------------------------------
 def sources_offered(binding, rows, *, model_held, sequence):
     """The model sources ``get_model`` offers: none while a model is held; else each source not tried by an earlier
     ``get_model`` unit of this episode (whatever its outcome), and ``esmfold`` only for a sequence the service takes (standard
@@ -389,149 +371,11 @@ def sources_offered(binding, rows, *, model_held, sequence):
             and not (source == 'esmfold' and len(sequence) > ESMFOLD_MAX_LENGTH)]
 
 
-def check_get_model(request, *, rows, model_held, sequence):
-    """``request``: ``source``. The conditions: no model is held; the sequence has only standard amino acids; the source was
-    not tried; ``esmfold`` only for a sequence of at most ``ESMFOLD_MAX_LENGTH`` residues."""
-    problems = []
-    if model_held:
-        problems.append(_choose('action', 'model_already_held'))
-    if PROTEIN_ALPHABET.fullmatch(sequence) is None:
-        problems.append(_choose('action', 'target_sequence_has_residues_no_model_source_takes'))
-    tried = [row['source'] for row in rows if row['action'] == 'get_model']
-    if request['source'] in tried:
-        problems.append(_choose('source', 'source_already_tried', choose_from=[
-            source for source in MODEL_SOURCES if source not in tried]))
-    if request['source'] == 'esmfold' and len(sequence) > ESMFOLD_MAX_LENGTH:
-        problems.append(_choose('source', 'sequence_longer_than_the_esmfold_limit', maximum=ESMFOLD_MAX_LENGTH,
-                                length=len(sequence)))
-    return problems
-
-
-def check_estimate(binding, request, *, state, learned_trend, commission):
-    """``request``: the binding's ``estimate_fields``, ``expected_seconds``, ``basis``. The conditions: no job is
-    running or waiting for a fix; the application's own checks of the fields pass; the seconds are in range; the estimate
-    is the ledger's (``learned_trend['ledger_estimate']``, which the decision shows): the basis says what it rests on
-    (``learned_from_earlier_jobs`` only when the ledger has measured jobs of this kind, ``no_earlier_measurement`` only
-    when it has none) and the seconds are the ledger's figure for it."""
-    problems = list(binding.field_problems(request, commission))
-    if state['state'] in ('launched', 'finished', 'failed'):
-        problems.append(_choose('action', {'launched': 'job_running_monitor_it', 'finished': 'job_finished_extract_it',
-                                           'failed': 'failure_needs_a_fix'}[state['state']]))
-    if not ESTIMATE_RANGE[0] <= request['expected_seconds'] <= ESTIMATE_RANGE[1]:
-        problems.append(_choose('expected_seconds', 'expected_seconds_out_of_range', minimum=ESTIMATE_RANGE[0],
-                                maximum=ESTIMATE_RANGE[1]))
-    problems.extend(estimate_problems(request, learned_trend['ledger_estimate'], learned_trend['measured'], 'measured_jobs'))
-    return problems
-
-
-def check_launch(binding, request, *, state, fields, resources, commission, model, reusable=None):
-    """``request``: the binding's ``request_fields``. The conditions: an estimate is held (the gate: nothing is
-    launched before one is made) and it restates the same estimate fields; a model of the target is held (``model``: its
-    facts, or ``None``); the application's own checks pass; the resource is a bound Foldseek service; no job is running,
-    finished or extracted; the first request is the commission's, after a failure only after a fix, with a request that
-    differs from the failed one in the field the fix named; and the product this job would make is not already held
-    (``reusable``: the held product row, from the binding's ``find_reusable``)."""
-    problems = list(binding.field_problems(request, commission))
-    if state['estimate'] is None:
-        problems.append(_choose('action', 'estimate_required', take_first='estimate'))
-    elif any(state['estimate'][name] != request[name] for name in binding.estimate_fields):
-        problems.append(_choose('action', 'differs_from_the_estimate', estimate={
-            name: state['estimate'][name] for name in binding.estimate_fields}))
-    if binding.model_sources and model is None:
-        problems.append(_choose('action', 'model_required', take_first='get_model'))
-    if resources.get(request['resource_id']) != binding.route_kind:
-        problems.append(_choose('resource_id', 'resource_is_not_a_' + binding.route_kind + '_service',
-                                choose_from=[name for name, kind in resources.items() if kind == binding.route_kind]))
-    if state['state'] in ('launched', 'finished', 'extracted'):
-        problems.append(_choose('action', {'launched': 'job_already_launched', 'finished': 'job_already_finished',
-                                           'extracted': 'result_already_held'}[state['state']]))
-    elif state['state'] == 'failed':
-        problems.append(_choose('action', 'fix_required_after_the_failure', take_first='fix'))
-    elif state['failed_request'] is None:
-        for name in binding.request_fields:
-            if request[name] != fields[name]:
-                problems.append(_choose(name, 'differs_from_the_commission', commission=fields[name]))
-    elif request[state['fixed_field']] == state['failed_request'][state['fixed_field']]:
-        problems.append(_choose(state['fixed_field'], 'repeats_the_failed_request_in_the_fixed_field',
-                                failed=state['failed_request'][state['fixed_field']]))
-    if reusable is not None:
-        problems.append(_choose('action', binding.product_kind + '_already_held', row=reusable['id']))
-    return problems
-
-
-def check_fix(binding, request, *, state):
-    """``request``: ``failure_code``, ``field``. A failure is waiting for its fix, the code is that of the last failure
-    and the field is one of the request's."""
-    if state['state'] != 'failed':
-        return [_choose('action', 'nothing_to_fix')]
-    problems = []
-    if request['failure_code'] != state['last_failure_code']:
-        problems.append(_choose('failure_code', 'is_not_the_last_failure', choose_from=[state['last_failure_code']]))
-    if request['field'] not in binding.request_fields:
-        problems.append(_choose('field', 'is_not_a_request_field', choose_from=list(binding.request_fields)))
-    return problems
-
-
-def _held(request, job):
-    if job is None:
-        return [_choose('handoff_ref', 'no_job_held')]
-    if request['handoff_ref'] != job['handoff']['id']:
-        return [_choose('handoff_ref', 'handoff_is_not_the_held_job', choose_from=[job['handoff']['id']])]
-    return []
-
-
 def minimum_wait(description, facts, now):
     """The fewest seconds a status request of the held job must wait (0 when it may be made now): what
     ``seconds_until_allowed`` gives and the clock margin when it is above 0."""
     allowed = seconds_until_allowed(description, facts, now)
     return 0.0 if allowed <= 0 else math.ceil(allowed + CLOCK_MARGIN_SECONDS)
-
-
-def check_monitor(request, *, state, job, minimum):
-    """``request``: ``handoff_ref``, ``wait_seconds``, ``expected_remaining_seconds``. A job is launched and not known to
-    have ended; the handoff is the held job; the wait is within its range, whose lower end is ``minimum``."""
-    problems = _held(request, job)
-    if not problems and state['state'] != 'launched':
-        problems.append(_choose('action', {'no_model': 'nothing_launched', 'model_held': 'nothing_launched', 'ready': 'nothing_launched',
-                                           'estimated': 'nothing_launched', 'finished': 'job_already_shows_finished',
-                                           'extracted': 'result_already_held',
-                                           'failed': 'job_failed_fix_required'}[state['state']]))
-    if not minimum <= request['wait_seconds'] <= WAIT_RANGE_MAX:
-        problems.append(_choose('wait_seconds', 'wait_seconds_out_of_range', minimum=minimum, maximum=WAIT_RANGE_MAX))
-    if not 0 <= request['expected_remaining_seconds'] <= ESTIMATE_RANGE[1]:
-        problems.append(_choose('expected_remaining_seconds', 'expected_seconds_out_of_range', minimum=0,
-                                maximum=ESTIMATE_RANGE[1]))
-    return problems
-
-
-def check_extract(request, *, state, job):
-    """``request``: ``handoff_ref``. The handoff is the held job and its latest monitor shows it finished with results
-    available; the result is not already held."""
-    problems = _held(request, job)
-    if not problems and state['state'] != 'finished':
-        problems.append(_choose('action', {'no_model': 'nothing_launched', 'model_held': 'nothing_launched', 'ready': 'nothing_launched',
-                                           'estimated': 'nothing_launched', 'launched': 'job_not_known_to_be_finished',
-                                           'extracted': 'result_already_held',
-                                           'failed': 'job_failed_fix_required'}[state['state']]))
-    return problems
-
-
-def check_resource_and_continuation(request, *, route_kind, resources, jobs, same):
-    """The commission conditions every job child shares: the resource is a bound service of ``route_kind``; a job outstanding for this
-    commission (``same(job)``: the job's identity and request are the commission's) is continued with ``until``
-    ``extracted`` and one that is not the commission's blocks it; a job already closed for it is not commissioned again."""
-    problems = []
-    if resources.get(request['resource_id']) != route_kind:
-        problems.append(_choose('resource_id', 'resource_is_not_a_' + route_kind + '_service',
-                                choose_from=[name for name, kind in resources.items() if kind == route_kind]))
-    for job in jobs:
-        if job['outstanding'] and not same(job):
-            problems.append(_choose('until', 'commission_must_continue_the_outstanding_job', job=job['identity']))
-        if job['outstanding'] and same(job) and request['until'] != 'extracted':
-            problems.append(_choose('until', 'a_continuation_follows_the_job_to_its_result', choose_from=['extracted']))
-        if job['closed'] and same(job):
-            problems.append(_choose('until', 'job_already_held'))
-    return problems
 
 
 # -- the tools -------------------------------------------------------------------------------------------------------
@@ -646,8 +490,7 @@ def common_instructions(what, result):
         'followed to its graded result; when resumed is true the job was launched by an earlier commission (state launched '
         'or finished): no estimate or launch is possible, the job is monitored and extracted. The episode ends by itself '
         'when its credit reaches the target of the commission; you cannot end it.\n\n'
-        'You do not write a request. You answer with one action as JSON; code checks your JSON before anything runs and '
-        'runs the job.\n'
+        'You do not write a request. You answer with one action as JSON; code runs the job.\n'
         '- get_model: obtain a model of the target from one source. Offered only while no model is held and for the '
         'sources not tried yet (sources). alphafold_db: the AlphaFold DB model (a prediction) of the UniProt entry whose '
         'sequence is exactly the target\'s; the answer not_found (no such entry, or no model for it) is a completed unit that '
@@ -662,9 +505,8 @@ def common_instructions(what, result):
         '(measured is how many, typical_seconds their median, latest_seconds the newest first, size_fit, when present, a line '
         'of seconds against the model\'s residue count) the basis is learned_from_earlier_jobs and the seconds are what '
         'size_fit gives for this job, else typical_seconds; with none the basis is no_earlier_measurement and the seconds '
-        'are the fixed first figure. Any other figure is refused.\n'
-        '- launch: the job, with the fields of the commission and the model held. Refused unless an estimate and a model '
-        'are held (state estimated). One launch per estimate. Refused when the product it would make is already held.\n'
+        'are the fixed first figure.\n'
+        '- launch: the job, with the fields of the commission and the model held.\n'
         '- monitor: one status request of the launched job (handoff_ref: the handoff record in job). wait_seconds is how '
         'long the unit waits before it asks: at least minimum_wait_seconds and at most the maximum shown. '
         'expected_remaining_seconds is your revised expectation of the time left. The first request that shows the job '
@@ -672,10 +514,7 @@ def common_instructions(what, result):
         '- extract: only when the latest monitor shows the job finished (state finished). Code fetches the result and '
         'grades it in the same unit: ' + result + '\n'
         '- fix: only after a failure (state failed): the failure code you address (last_failure_code) and the request field '
-        'you will change. Only after a fix does a launch pass, with a request that differs from the failed one in that '
-        'field, after a new estimate.\n'
-        'If your JSON is wrong you are told each problem as a code with the field it concerns (feedback.problems) and nothing '
-        'has run; each problem is a field, a code and what to choose from.\n\n'
+        'you will change.\n\n'
         'States: no_model (no model held), model_held (a model, no estimate), estimated (a model and an estimate), launched, '
         'finished, extracted, failed.\n\n'
         'Credit is bounded and only for what is new in this commission: a model obtained by get_model (credit.model_unit; '
@@ -797,9 +636,8 @@ def common_finding(summary):
 
 __all__ = ['ACTIONS', 'COMMON_ASSIGNMENT', 'COMMON_FINDING', 'ESTIMATE_BASES', 'ESTIMATE_RANGE', 'FAILURE_CODES',
            'FIRST_JOB_SECONDS', 'JobApplication', 'MODEL_SOURCES', 'MODEL_STATUSES', 'ROUTE_KIND', 'STATES', 'UNTIL',
-           'WAIT_RANGE_MAX', 'bounded_credit', 'check_estimate', 'check_extract', 'check_fix', 'check_get_model',
-           'check_launch', 'check_monitor', 'check_resource_and_continuation', 'common_finding', 'common_instructions',
-           'completion_controller', 'episode_state', 'estimate_problems', 'held_jobs', 'job_notice', 'job_view',
+           'WAIT_RANGE_MAX', 'bounded_credit', 'common_finding', 'common_instructions',
+           'completion_controller', 'episode_state', 'held_jobs', 'job_notice', 'job_view',
            'launch_job', 'ledger_estimate', 'ledger_kind', 'learned', 'minimum_wait', 'monitor_job', 'output_schema',
            'read_common', 'record_estimate', 'resumed_rows', 'search_facts', 'seconds_between', 'seconds_until_allowed',
            'sources_offered', 'timing', 'unit_row']
