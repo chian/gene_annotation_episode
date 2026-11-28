@@ -44,7 +44,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ge
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
     fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.hpc.resource_records import (
-    CAPABILITY_SCHEMA, HANDOFF_SCHEMA, RESOURCE_ROLES, SELECTION_SCHEMA, _string, _validate, obj)
+    CAPABILITY_SCHEMA, HANDOFF_SCHEMA, RESOURCE_ROLES, _string, _validate, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge, catalog as knowledge_catalog)
@@ -57,9 +57,6 @@ CHILD_SLOTS = {'launch_api': 'gene_context_evidence/resource_work_submission/api
 SERVICES = ('resource_adapter', 'native_events')
 ADAPTER = 'resource_adapter'
 EVENTS = 'native_events'
-# What each child declares as selectable beyond the facts every commission selects (see msg_to_child.py).
-EXTRA_FACTS = {'launch_api': ('adapter_facts',), 'launch_local': ('adapter_facts',),
-               'launch_hpc': ('adapter_facts',)}
 
 CATALOG = [
     {'name': 'resource.capabilities',
@@ -79,8 +76,7 @@ CATALOG = [
 OPEN_RECORD = {'type': 'object'}
 HISTORY = ('Your own earlier selected actions and their exact outcomes are in completed_action_reports; reading '
            'them executes and credits no work again.\n')
-CHILDREN = ('\nTo use a resource child, select a child action naming its slot (one of child_options), an '
-            'objective, the chosen resource_selection taken from resource_capabilities, and an initial_report. A '
+CHILDREN = ('\nTo use a resource child, select a child action naming its slot (one of child_options). A '
             'commissioned child completes inside that unit; its finding and execution handoffs are in the '
             'outcome. Its execution handoffs are the facts this episode returns.\n')
 NATIVE_EVENTS = ('\nThe separate native_event_targets input names native notification targets assigned or actually '
@@ -250,12 +246,7 @@ def _branch(properties):
 
 
 def _child_branch(slot):
-    arguments = {'objective': {'type': 'string', 'minLength': 1}, 'resource_selection': SELECTION_SCHEMA,
-                 'initial_report': OPEN_RECORD}
-    if slot in EXTRA_FACTS:
-        arguments['facts'] = {'type': 'array', 'items': {'type': 'string', 'enum': list(EXTRA_FACTS[slot])}}
-    return _branch({'kind': {'type': 'string', 'const': 'child'}, 'slot': {'type': 'string', 'const': slot},
-                    'arguments': _branch(arguments)})
+    return _branch({'kind': {'type': 'string', 'const': 'child'}, 'slot': {'type': 'string', 'const': slot}})
 
 
 def _schema(slots):
@@ -336,7 +327,7 @@ def _named_refs(value):
 
 def action(response, summary, records, ctx):
     """An answer that cannot be made into a command gets a validity fix."""
-    _, slots = _offered(summary, ctx)
+    capabilities, slots = _offered(summary, ctx)
     schema = _schema(slots)
     try:
         decoded = decode_response(response, schema)
@@ -358,7 +349,10 @@ def action(response, summary, records, ctx):
     if kind == 'wait':
         return ToolCall('wait', {'condition': selection['condition']})
     if kind == 'child':
-        return ChildCall(selection['slot'], selection['arguments'])
+        slot = selection['slot']
+        return ChildCall(slot, {'resource_capabilities': [value for value in capabilities
+                                                          if value['kind'] == RESOURCE_ROLES[slot]
+                                                          and _permitted(summary['assignment'], value)]})
     tool, given = selection['tool'], selection['arguments']
     if tool in ('knowledge_lookup', 'launch_instruction_lookup'):
         return ToolCall(tool, given)

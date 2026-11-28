@@ -14,12 +14,20 @@ knowledge inheritance (system custody). Every record the child's code will read 
 key raises where the child is built.
 
 The head fills the child's new fields from its own parent input: the scope, the finding unit and the units. The
-model supplies only what the old model supplied (the objective, the purpose, the child's own assignment fields and
-the return fields it wants)."""
+form of what the model chooses to tell the child (the objective, the purpose, the child's own assignment fields and
+the return fields it wants) is filled here, by the model of this Episode, for the child the decision named."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
 
+from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
+    decode_strict_output, strict_output_schema)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.construction_records import (
     selector_selection)
+from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
+    REF, obj)
 
 from .final_to_parent import RETURN_FORM
 
@@ -142,6 +150,81 @@ SELECTABLE['partner_presence_evidence'] = {name: field.meaning for name, field i
                                            if not field.required}
 
 
+EVIDENCE_THROUGH_CHILDREN = (
+    "Choose each child's return fields to carry the evidence needed for your question. committed_record_refs carries "
+    "the acquired scientific record references; select the provider's coverage/completeness fields when interpreting "
+    'acquired rows or an empty result. A job handle, usable handoff or null failure field alone does not return the '
+    'search data. Keep a completed empty acquisition distinct from partial or unavailable acquisition, and keep those '
+    'acquisition facts separate from evidence for a biological function. Reporting does not require another '
+    "supported/contradicted, function, path or scope verdict: use the grading sheet's existing criteria and status, "
+    "without inventing a score threshold or asking a child to judge the same result again.")
+
+# What a monitor may be asked to observe of a job (the monitor's ``requested_fields``).
+MONITOR_FIELDS = (*JOB_PROGRESS_FIELDS, 'log_windows')
+TEXT = {'type': 'string', 'minLength': 1}
+REFS = {'type': 'array', 'items': REF, 'uniqueItems': True}
+OBJECT = {'type': 'object'}
+# What the model supplies to commission each child (the old assignment fields the model chose; every other field of
+# the child's form is filled by ``msg_to_child`` from this episode's own parent input): (properties, required).
+CHILD_FIELDS = {
+    'partner_presence_evidence': ({'process_selection': OBJECT, 'revision_origin': OBJECT, 'evidence_refs': REFS,
+                                   'constraints': OBJECT, 'context': OBJECT},
+                                  ['process_selection', 'evidence_refs', 'constraints', 'context']),
+    'launch': ({'requests': OBJECT, 'immutable_input_versions': {'type': 'array', 'items': OBJECT},
+                'constraints': OBJECT, 'launch_instructions': OBJECT, 'record_refs': REFS,
+                'received_handoff_resources': {'type': 'array', 'items': TEXT, 'uniqueItems': True}},
+               ['requests', 'immutable_input_versions', 'constraints']),
+    'results': ({'handoff_ref': TEXT, 'selector': OBJECT, 'target': OBJECT, 'record_refs': REFS,
+                 'initial_result_refs': REFS}, ['handoff_ref', 'selector', 'target']),
+    'monitor': ({'requested_fields': {'type': 'array', 'items': {'enum': list(MONITOR_FIELDS)},
+                                      'uniqueItems': True}}, ['requested_fields']),
+    'hpc': ({'commission_id': TEXT, 'commission_source_ref': REFS, 'tool_request': OBJECT,
+             'received_record_refs': REFS, 'input_refs': REFS}, []),
+}
+# The record-reference arguments of each child commission.
+RECORD_ARGUMENTS = {'partner_presence_evidence': ('evidence_refs',), 'launch': ('record_refs',),
+                    'results': ('record_refs', 'initial_result_refs'), 'monitor': (),
+                    'hpc': ('commission_source_ref', 'received_record_refs', 'input_refs')}
+TRANSPORT = {'open_records_as_text': True, 'argument_transport_error': 'a107_argument_transport_not_carried'}
+CONTEXT_FIELDS = ('objective', 'scope', 'constraints', 'context', 'evidence_refs', 'proposed_annotation_ref',
+                  'held_record_refs', 'revisions', 'scoring_sheet', 'committed_record_refs', 'received',
+                  'child_reports', 'outstanding_jobs')
+
+
+def child_form(slot):
+    """What the model tells a child: ``return_fields`` is the selectable fields it wants of what the child declares;
+    a child that declares none has no ``return_fields`` (an array schema needs its ``items``, and an ``enum`` of no
+    names admits nothing). No text of the model passes to a monitor."""
+    properties, required = CHILD_FIELDS[slot]
+    names = sorted(SELECTABLE[slot])
+    head = {} if slot == 'monitor' else {'objective': TEXT, 'purpose': TEXT}
+    fields = {**head, **properties}
+    if names:
+        fields['return_fields'] = {'type': 'array', 'items': {'enum': names}, 'uniqueItems': True}
+    return obj(fields, [*head, *(['return_fields'] if names else []), *required])
+
+
+def child_answer(slot, arguments, summary):
+    """The model fills the form of the commission to the child the decision named. An answer that does not fit the
+    form, or names a record this Episode does not hold, gets a validity fix: the same form asked for again."""
+    form = child_form(slot)
+    sent = strict_output_schema(form, **TRANSPORT)
+    context = {'child': slot, 'return_fields_the_child_can_be_asked_for': SELECTABLE[slot], **arguments,
+               **{name: summary[name] for name in CONTEXT_FIELDS if name in summary}}
+    answer = episode_model().ask('message_to_child', EVIDENCE_THROUGH_CHILDREN, context, sent)
+    while True:
+        decoded = decode_strict_output(answer, form, **TRANSPORT)
+        invalid = form_problems(decoded, form)
+        if not invalid:
+            invalid = [missing([name], reference, summary['held_record_refs'])
+                       for name in RECORD_ARGUMENTS[slot] for reference in decoded.get(name, [])
+                       if reference not in summary['held_record_refs']]
+        if not invalid:
+            return decoded
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid},
+                                     sent)
+
+
 def present(arguments, names):
     """The optional arguments the model supplied, under the child's field names."""
     return {name: arguments[name] for name in names if arguments.get(name) is not None}
@@ -184,7 +267,7 @@ def assignment_for(slot, arguments, summary):
     raise LookupError('unsupported_child_slot:' + slot)
 
 
-def monitor(arguments, summary):
+def monitor(arguments, answer, summary):
     """The commission of the monitor for one outstanding job (the old ``prepare_request``: this parent requests
     information and never polls). The job is passed as records in custody, never by name: the handoff row of the job
     ledger this episode holds and the check rows of that job it holds (earlier monitors returned them in
@@ -196,15 +279,16 @@ def monitor(arguments, summary):
         objective='Assess the progress of job ' + job['job'] + '.', message={},
         assignment={'version': 'monitor_assignment', 'handoff_refs': [job['handoff_ref']],
                     'known_progress_refs': job['record_refs'][1:], 'dependency_handoff_refs': [],
-                    'requested_fields': list(arguments['requested_fields']),
+                    'requested_fields': list(answer['requested_fields']),
                     'information_unit': summary['information_unit']},
-        selection=tuple(arguments['return_fields']))
+        selection=tuple(answer['return_fields']))
 
 
 def msg_to_child(slot, arguments, summary):
+    answer = child_answer(slot, arguments, summary)
     if slot == 'monitor':
-        return monitor(arguments, summary)
-    return ChildMessage(objective=arguments['objective'],
-                        message={'purpose': arguments['purpose']},
-                        assignment=assignment_for(slot, arguments, summary),
-                        selection=tuple(arguments.get('return_fields', ())))
+        return monitor(arguments, answer, summary)
+    return ChildMessage(objective=answer['objective'],
+                        message={'purpose': answer['purpose']},
+                        assignment=assignment_for(slot, answer, summary),
+                        selection=tuple(answer.get('return_fields', ())))

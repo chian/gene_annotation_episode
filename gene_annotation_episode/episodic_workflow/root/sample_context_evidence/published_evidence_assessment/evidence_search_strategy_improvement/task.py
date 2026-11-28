@@ -49,16 +49,14 @@ SEARCH_REQUEST_PROVIDER = 'europepmc_search_request'
 
 CHILD_DESCRIPTION = (
     'Hand ONE search you wrote (search_query_ref: a reference from input_list, the searches you have written and not '
-    'yet handed out; you hand over the reference, never text) to the search child with the objective of its work. '
+    'yet handed out; you hand over the reference, never text) to the search child. '
     'The child runs that search against the provider, measures each hit of its results against the question, picks '
     'one hit, and has that paper examined; what is found in the paper is graded there. A search handed to the child '
     'is done and is not offered again. You search, fetch and read nothing yourself.')
-OBJECTIVE = {'type': 'string', 'minLength': 1,
-             'description': 'What the child should look for in the results of the search and why'}
 HISTORY_GUIDANCE = ('\nThe searches you wrote are shown as written_searches and your own earlier units as '
                     'own_literature_outcomes; that page creates no new action and does not execute or credit the '
                     'historical work again.')
-CHILD_GUIDANCE = ('\nWrite a search (write_search), then hand it to the search child with its objective. Revise the '
+CHILD_GUIDANCE = ('\nWrite a search (write_search), then hand it to the search child. Revise the '
                   'terms of the next search in light of what the child returned (child_returns). A child earns credit '
                   'in this episode only through the records it returns.')
 RETURN_GUIDANCE = ('\nWhat returns to your parent is your credit and the counts code reads from the A108 sheets your '
@@ -69,7 +67,7 @@ RETURN_GUIDANCE = ('\nWhat returns to your parent is your credit and the counts 
 def child_arguments(input_list):
     """The child commission's arguments: ``search_query_ref`` names one search of the input list only, so a search
     already handed out (consumed) cannot be selected."""
-    return obj({'objective': OBJECTIVE, 'search_query_ref': {**REF, 'enum': list(input_list)}})
+    return obj({'search_query_ref': {**REF, 'enum': list(input_list)}})
 
 
 def offered_children(input_list):

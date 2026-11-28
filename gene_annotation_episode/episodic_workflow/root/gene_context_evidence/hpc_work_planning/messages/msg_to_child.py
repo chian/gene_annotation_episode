@@ -30,12 +30,55 @@ machinery or moved: ``task.py`` ``action`` rejects a second launch of a plan and
 system's unit journal is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a
 wrong commission fails."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.forms.gene_context_evidence.execution_contracts import (
+    obj)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems, missing)
+from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
+    RECORD_SCHEMAS)
 
 from ..task import (EXECUTION_SELECTION, LAUNCH_JOB_INSTRUCTIONS, LAUNCH_SELECTION, MONITOR_SELECTION,
                     PREDICTION_SELECTION, RESULTS_SELECTION)
 
 INITIAL_REPORT = 'nothing yet'
 RESULTS_VERSION = 'execution_results_assignment'
+MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
+                         'result_available')
+_TEXT = {'type': 'string', 'minLength': 1}
+MONITOR_FORM = obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
+                                         'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
+                    'known_progress_refs': {'type': 'array', 'items': _TEXT},
+                    'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
+                                                         'items': {'type': 'string',
+                                                                   'enum': sorted(RECORD_SCHEMAS)}}})
+MONITOR_INSTRUCTIONS = (
+    'Fill the commission of the monitor child to report the state of one execution target (a handoff handle). This '
+    'parent requests information; it never polls here.')
+RESULTS_FORM = obj({'selector': {'type': 'object'}, 'known_result_refs': {'type': 'array', 'items': _TEXT}},
+                   required=['selector'])
+RESULTS_INSTRUCTIONS = (
+    'Fill the commission of the result-acquisition child for actual investigation of result files of the attached '
+    'handoff of one plan. selector is the generic native selector: paths, or one path with offset and limit.')
+
+
+def filled(instructions, context, schema, held=()):
+    """The commission's form as the model fills it, asked again while it does not fit the schema or names a
+    known result that does not exist."""
+    def problems(answer):
+        rows = form_problems(answer, schema)
+        if rows:
+            return rows
+        return [missing(['known_result_refs', str(index)], reference, held)
+                for index, reference in enumerate(answer.get('known_result_refs', [])) if reference not in held]
+    answer = episode_model().ask('message_to_child', instructions, context, schema)
+    rows = problems(answer)
+    while rows:
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
+                                     schema)
+        rows = problems(answer)
+    return answer
 
 
 def identity_of(summary):
@@ -92,21 +135,30 @@ def msg_to_child(slot, arguments, summary):
             message={'initial_report': INITIAL_REPORT, 'plan_ref': plan['plan_ref'], 'hpc_execution_job': job},
             assignment=assignment, selection=LAUNCH_SELECTION)
     if slot == 'monitor':
+        form = filled(MONITOR_INSTRUCTIONS, {
+            'target_handle': arguments['target_handle'],
+            'received_progress_refs': [ref for report in summary['monitors']
+                                       if report['target_handle'] == arguments['target_handle']
+                                       for ref in report['progress_refs']]}, MONITOR_FORM)
         return ChildMessage(
             objective='Report the state of execution target ' + arguments['target_handle'],
             message={'initial_report': INITIAL_REPORT},
             assignment={'version': 'monitor_assignment', 'target_handle': arguments['target_handle'],
-                        'requested_fields': list(arguments['requested_fields']),
-                        'known_progress_refs': list(arguments['known_progress_refs']),
-                        'permitted_committed_record_types': list(arguments['permitted_committed_record_types']),
+                        'requested_fields': list(form['requested_fields']),
+                        'known_progress_refs': list(form['known_progress_refs']),
+                        'permitted_committed_record_types': list(form['permitted_committed_record_types']),
                         'information_unit': arguments['information_unit']},
             selection=MONITOR_SELECTION)
     if slot == 'results':
         plan = next(item for item in summary['ledger_view']['plans'] if item['plan_ref'] == arguments['plan_ref'])
+        form = filled(RESULTS_INSTRUCTIONS, {'plan_ref': plan['plan_ref'], 'handoff_ref': plan['handoff_ref'],
+                                             'workspace': plan['workspace'],
+                                             'held_result_refs': list(summary['result_artifacts'])},
+                      RESULTS_FORM, list(summary['result_artifacts']))
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [plan['handoff_ref']],
-                      'selector': arguments['selector'], 'resource_kind': 'hpc', 'workspace': plan['workspace'],
+                      'selector': form['selector'], 'resource_kind': 'hpc', 'workspace': plan['workspace'],
                       'acquired_record_unit': arguments['acquired_record_unit']}
-        known = list(arguments.get('known_result_refs', []))
+        known = list(form.get('known_result_refs', []))
         if known:
             assignment['initial_result_refs'] = known
             assignment['initial_result_artifact_refs'] = [summary['result_artifacts'][ref] for ref in known]

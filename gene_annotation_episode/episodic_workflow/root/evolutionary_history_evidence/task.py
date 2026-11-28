@@ -82,8 +82,8 @@ CHILD_SLOTS = {'evolutionary_history_evidence': 'evolutionary_history_evidence',
                'results': _PREFIX + 'execution_result_acquisition'}
 SERVICES = ()
 MODEL_ROLE = 'REASONING'
-# How the action schema travels to the model: the model endpoint takes no open object, so a record whose fields the
-# schema leaves open (a child's ``scope`` and ``initial_report``) travels as JSON text and is decoded here.
+# How a schema travels to the model: the model endpoint takes no open object, so a record whose fields the schema
+# leaves open travels as JSON text and is decoded here.
 TRANSPORT = {'open_records_as_text': True, 'argument_transport_error': 'a104_tool_argument_transport_unsupported'}
 # The old ``allowed_child_roles``: the children the model is offered.
 OFFERED_CHILDREN = ('evolutionary_history_evidence', 'hpc')
@@ -97,10 +97,6 @@ PROCESS_LOOKUPS = ('process.search', 'process.entry', 'process.sources')
 KNOWLEDGE_LOOKUPS = ('knowledge.search', 'knowledge.entry', 'knowledge.read')
 # The old ``scientific_operations.execute``: the received records are the permitted refs of these two tools.
 PERMITTED_RECORD_TOOLS = ('result.blast.hsp', 'source.locate')
-# The return fields (selectable fields of each child's own return form) this task offers the model to select.
-RETURN_FIELDS = {
-    'evolutionary_history_evidence': ('committed_record_refs',),
-    'hpc': ('hpc_credit', 'hpc_model_ref', 'hpc_accepted_obligations', 'hpc_result_refs')}
 CHILD_PURPOSE = {
     'evolutionary_history_evidence':
         'Commission a narrower evolutionary-history investigation of this evidence axis with its own thought '
@@ -205,27 +201,9 @@ def _ref_schema(slot, prefix):
 
 
 _THOUGHT_REF = _ref_schema('thought_pattern', 'P')
-_EVIDENCE_AXIS = _ref_schema('evidence_axis', 'A')
-_EVIDENCE_AXIS['properties']['option_id'] = {'const': 'A104'}
 _TOOL_SELECTOR = obj({'name': _TEXT, 'resources': {'enum': ['api', 'local', 'hpc']}})
-_TOOL_INFO = obj({**_TOOL_SELECTOR['properties'], 'description': _TEXT, 'instructions': _TEXT})
 REVISION_ARGUMENTS = obj({'thought_pattern': _THOUGHT_REF,
                           'child_tool_info': {'type': 'array', 'items': _TOOL_SELECTOR, 'uniqueItems': True}})
-_CANONICAL_SELECTION = obj({'version': {'const': SELECTION_VERSION}, 'evidence_axis': _EVIDENCE_AXIS,
-                            'thought_pattern': _THOUGHT_REF,
-                            'child_tool_info': {'type': 'array', 'items': _TOOL_INFO, 'uniqueItems': True}})
-_REVISION_ORIGIN = obj({'version': {'const': REVISION_ORIGIN_VERSION},
-                        'parent_invocation_ref': {'type': 'string', 'pattern': '^scientific_invocation_[a-f0-9]{24}$'},
-                        'preparation_operation_ref': {'type': 'string', 'pattern': '^operation_[a-f0-9]{24}$'}})
-_OWN_ASSIGNMENT = obj({'selection': _CANONICAL_SELECTION, 'evidence_refs': {'type': 'array', 'items': _TEXT},
-                       'constraints': {'type': 'object'}, 'context': {'type': 'object'},
-                       'revision_origin': _REVISION_ORIGIN},
-                      required=['selection', 'evidence_refs', 'constraints', 'context'])
-_HPC_ASSIGNMENT = obj({'commission_id': _TEXT, 'commission_source_ref': {'type': 'array', 'items': _TEXT},
-                       'tool_request': obj({'name': _TEXT, 'resources': {'enum': ['api', 'local', 'hpc']},
-                                            'arguments_json': _TEXT, 'result_reader': _TEXT, 'objective': _TEXT}),
-                       'input_refs': {'type': 'array', 'items': _TEXT}}, required=['input_refs'])
-CHILD_ASSIGNMENTS = {'evolutionary_history_evidence': _OWN_ASSIGNMENT, 'hpc': _HPC_ASSIGNMENT}
 
 
 def _embedded(schema):
@@ -490,19 +468,10 @@ def _common_entries(settings):
     return entries
 
 
-def _child_option(slot, assignment_schema):
+def _child_option(slot):
     properties = {'kind': {'type': 'string', 'const': 'episode_child'},
-                  'role': {'type': 'string', 'const': slot},
-                  'objective': {'type': 'string', 'minLength': 1, 'description': 'The child episode objective.'},
-                  'purpose': {'type': 'string', 'minLength': 1,
-                              'description': 'What the child result is for, for the child.'},
-                  'scope': {'type': 'object', 'description': 'A Store scope within this scope.'},
-                  'initial_report': {'type': 'object', 'description': 'Values for the child to start from.'},
-                  'assignment': assignment_schema,
-                  'return_fields': {'type': 'array', 'items': {'enum': list(RETURN_FIELDS[slot])},
-                                    'description': 'The selectable result fields wanted from the child.'}}
-    return {**obj(properties, required=[name for name in properties if name != 'initial_report']),
-            'description': CHILD_PURPOSE[slot]}
+                  'role': {'type': 'string', 'const': slot}}
+    return {**obj(properties), 'description': CHILD_PURPOSE[slot]}
 
 
 def decision_schema(summary, settings):
@@ -523,7 +492,7 @@ def decision_schema(summary, settings):
                                'arguments': _embedded(entry['input_schema'])}),
                         'description': entry['description']})
     for slot in OFFERED_CHILDREN:
-        options.append(_child_option(slot, CHILD_ASSIGNMENTS[slot]))
+        options.append(_child_option(slot))
     return obj({'selection': {'anyOf': options}})
 
 
@@ -598,8 +567,7 @@ def _unit(selection, summary, records):
             call['permitted_record_refs'] = list(records.refs())
         return ToolCall('selected_tool', call)
     if kind == 'episode_child':
-        return ChildCall(selection['role'], {name: value for name, value in selection.items()
-                                             if name not in ('kind', 'role')})
+        return ChildCall(selection['role'], {})
     raise ValueError('a104_selection_kind_unknown:' + str(kind))
 
 

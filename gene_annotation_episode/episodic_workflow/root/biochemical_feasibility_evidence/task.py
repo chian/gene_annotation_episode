@@ -37,7 +37,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.laun
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.scientific_instruction_text import (
     REASONING_COMMIT_REQUIREMENT)
-from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.sequence_and_context_sources import (
     component_axis_native_hpc as native)
 from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
@@ -196,14 +195,11 @@ SELECTABLE = {
 
 _TEXT = {'type': 'string', 'minLength': 1}
 _REF = {'type': 'string', 'minLength': 1}
-_REFS = {'type': 'array', 'items': _REF, 'uniqueItems': True}
-_STRINGS = {'type': 'array', 'items': _TEXT, 'uniqueItems': True}
 
 ACTION_ANSWER = (
     '\nAnswer with one selection from the offered actions and its arguments as JSON object text in arguments_json '
     '(the actions list gives the argument schema of each). A tool runs as one unit. A child commission is one unit '
-    'whose child works to its own end and returns its typed result; the facts you list in a commission are the '
-    'selectable return facts you want from it. The configured controller owns continuation. A lookup is a tool: its '
+    'whose child works to its own end and returns its typed result. The configured controller owns continuation. A lookup is a tool: its '
     'outcome is in the history at your next decision. Write your current interpretation with write_interpretation; '
     'it earns nothing by itself and does not end the investigation.')
 
@@ -386,59 +382,28 @@ TOOL_DEFINITIONS = {
 }
 
 
-def _facts(slot):
-    return {'type': 'array', 'items': {'type': 'string', 'enum': list(SELECTABLE[slot])}, 'uniqueItems': True}
-
-
-def _child(slot, properties, required, description):
-    schema = obj({'objective': _TEXT, 'purpose': _TEXT, **properties, 'facts': _facts(slot)},
-                 required=['objective', 'purpose', *required])
-    return (description, schema)
-
-
-# The monitor is commissioned on a job this episode holds as outstanding: the model names the job by its held handoff
-# reference and says what the monitor may observe of it; no text of the model passes to the monitor.
-MONITOR_FIELDS = (*JOB_PROGRESS_FIELDS, 'log_windows')
+# The commission of a child is filled in ``messages/msg_to_child.py``; the decision names the step: the child, and the
+# job or the commission it is about.
 MONITOR_DESCRIPTION = (
     'Commission one check of the progress of a job you hold as outstanding: handoff_ref (the handoff reference of '
-    'one job of outstanding_jobs) and requested_fields (what the monitor may observe of it). This parent requests '
-    'information; it never polls here. It returns its credit, what it found of the job (its state, whether its '
-    'results are available) and its check records; facts selects its measurements.')
+    'one job of outstanding_jobs). This parent requests information; it never polls here. It returns its credit, '
+    'what it found of the job (its state, whether its results are available) and its check records.')
 
 
 def monitor_arguments(jobs):
-    return obj({'handoff_ref': {'enum': [job['handoff_ref'] for job in jobs]},
-                'requested_fields': {'type': 'array', 'items': {'enum': list(MONITOR_FIELDS)}, 'uniqueItems': True},
-                'facts': _facts('monitor')}, required=['handoff_ref', 'requested_fields'])
+    return obj({'handoff_ref': {'enum': [job['handoff_ref'] for job in jobs]}})
 
 
 CHILD_DEFINITIONS = {
-    'launch': _child('launch', {
-        'assignment': obj({'requests': {'type': 'object'}, 'immutable_input_versions': {'type': 'array'},
-                           'constraints': {'type': 'object'}, 'launch_instructions': {'type': 'object'},
-                           'received_handoff_resources': _STRINGS},
-                          required=['requests', 'immutable_input_versions', 'constraints']),
-        'input_refs': _REFS}, ['assignment'],
-        'Commission the launch of concrete execution requests on explicit resource ids; it returns the original '
-        'handoff records. input_refs are the records the job inputs name, held by this episode.'),
-    'results': _child('results', {
-        'handoff_ref': _REF, 'selector': {'type': 'object'},
-        'resource_kind': {'enum': ['local', 'hpc']}}, ['handoff_ref', 'selector', 'resource_kind'],
-        'Commission the acquisition of the original selected execution results through the original handoff '
-        'record this episode holds.'),
-    'hpc': _child('hpc', {
-        'commission_id': _TEXT, 'commission_source_ref': _REF, 'tool_request': {'type': 'object'},
-        'input_refs': _REFS}, ['input_refs'],
-        'Commission HPC work planning for a commission (exactly one of commission_id and commission_source_ref); '
-        'input_refs are the records the planned jobs read.'),
-    'biochemical_feasibility_evidence': _child('biochemical_feasibility_evidence', {
-        'assignment': obj({'selection': {'type': 'object'}, 'evidence_refs': _REFS, 'constraints': {'type': 'object'},
-                           'context': {'type': 'object'}, 'revision_origin': {'type': 'object'}},
-                          required=['selection', 'evidence_refs', 'constraints']),
-        'received_record_refs': _REFS}, ['assignment'],
-        'Commission a recursive A110 investigation with its own thought pattern and tool selection (copy the '
-        'selection and revision_origin that process_revise returned). The proposed annotation, scope and context '
-        'are inherited.'),
+    'launch': ('Commission the launch of concrete execution requests on explicit resource ids; it returns the '
+               'original handoff records.', obj({})),
+    'results': ('Commission the acquisition of the original selected execution results through the original handoff '
+                'record this episode holds.', obj({'handoff_ref': _REF})),
+    'hpc': ('Commission HPC work planning for a commission (exactly one of commission_id and '
+            'commission_source_ref).', obj({'commission_id': _TEXT, 'commission_source_ref': _REF}, required=[])),
+    'biochemical_feasibility_evidence': (
+        'Commission a recursive A110 investigation with its own thought pattern and tool selection. The proposed '
+        'annotation, scope and context are inherited.', obj({})),
 }
 
 
@@ -520,21 +485,8 @@ _TASK_TEXT = (
     'findings and specific failures.\n\n'
     'Keep the assigned evidence axis, thought pattern and selected tools for this episode. process_revise prepares '
     'a different thought pattern and/or tool selection for a new child; it does not change this episode or start '
-    'that child. To commission that alternative, copy its selection and revision_origin into a separately selected '
-    "child assignment with the child's job, scope, constraints and typed return. Children own their iterative "
+    'that child. Children own their iterative '
     'choices. The configured controller owns continuation.')
-
-_CHILD_RETURNS = (
-    "Choose each child's return facts to carry the evidence needed for your question. committed_record_refs "
-    'carries the acquired scientific record references; select the provider\'s coverage/completeness facts when '
-    'interpreting acquired rows or an empty result. A job handle, usable handoff or null failure field alone does '
-    'not return the search data. Keep a completed empty acquisition distinct from partial or unavailable '
-    'acquisition, and keep those acquisition facts separate from evidence for a biological function.'
-    # Owner's grading decision (R19, ``task_decision._task`` at 97308b94c): a grading sheet's own criteria and status
-    # are the result; no episode re-judges or re-thresholds a sheet that is already graded.
-    ' Reporting does not require another supported/contradicted, function, path or scope verdict: use the grading '
-    "sheet's existing criteria and status, without inventing a score threshold or asking a child to judge the same "
-    'result again.')
 
 
 def prompt_sections(summary, names):
@@ -561,9 +513,6 @@ def prompt_sections(summary, names):
         sections.append(('Selected tool: ' + tool['name'] + ' (' + tool['resources'] + ')',
                          {'description': tool['description'], 'instructions': tool['instructions']}))
     sections.append(('Permitted child roles', [name for name in names if name in CHILD_SLOTS]))
-    sections.append(('Evidence through child returns', _CHILD_RETURNS))
-    sections.append(('Callable selection operands for child assignment (copy exact values)',
-                     summary['selection']))
     return [{'title': title, 'content': content} for title, content in sections]
 
 
@@ -631,9 +580,7 @@ def action(response, summary, records, ctx):
             invalid = [{**row, 'at': ['arguments_json', *row['at']]}
                        for row in form_problems(arguments, argument_schema(selection, jobs))]
             if not invalid:
-                named = {'biochemical_feasibility_evidence': (('assignment', 'evidence_refs'), ('received_record_refs',)),
-                         'launch': (('input_refs',),), 'results': (('handoff_ref',),),
-                         'hpc': (('input_refs',), ('commission_source_ref',))}
+                named = {'results': (('handoff_ref',),), 'hpc': (('commission_source_ref',),)}
                 for path in named.get(selection, ()):
                     value = arguments
                     for key in path:

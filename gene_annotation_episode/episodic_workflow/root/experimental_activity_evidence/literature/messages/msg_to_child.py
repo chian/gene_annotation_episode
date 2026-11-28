@@ -14,10 +14,38 @@ articles its pages examined (the next run's searches do not offer them again) an
 Records (decision T5): the commission names every record this episode holds (its passed records and what it produced
 or was returned)."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
+    obj)
 
 LEADS = 'literature_source_lead_dispositions'
 SHEET_STATE_REFS = 'sheet_state_refs'
 EXAMINED = 'examined_article_refs'
+
+OBJECTIVE_FORM = obj({'objective': {'type': 'string', 'minLength': 1,
+                                    'description': 'What the child should investigate about the search approach and '
+                                                   'why'}})
+OBJECTIVE_INSTRUCTIONS = (
+    'Select the strategy child with its objective; what it returns is shown to you as child_returns. You hand the '
+    'strategy your objective only; it writes the searches itself and has them run, one at a time.')
+
+
+def objective_of(summary):
+    """The objective the model writes for the strategy child, with the validity fix: it fits the form."""
+    context = {'literature_goal_plan': summary['literature_goal_plan'],
+               'own_literature_outcomes': summary['own_literature_outcomes'],
+               'credit_binding': summary['credit_binding'], 'last_local_outcome': summary['last_local_outcome'],
+               'child_returns': summary['child_returns']}
+    answer = episode_model().ask('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_FORM)
+    rows = form_problems(answer, OBJECTIVE_FORM)
+    while rows:
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
+                                     OBJECTIVE_FORM)
+        rows = form_problems(answer, OBJECTIVE_FORM)
+    return answer['objective']
 
 
 def msg_to_child(slot, arguments, summary):
@@ -29,6 +57,7 @@ def msg_to_child(slot, arguments, summary):
                   SHEET_STATE_REFS: list(summary['sheet_state_refs']),
                   EXAMINED: list(summary['examined_article_refs']), 'scope': summary['scope'],
                   'received_record_refs': list(summary['held_record_refs'])}
-    return ChildMessage(objective=arguments['objective'],
-                        message={'objective': arguments['objective'], 'task_key': summary['task_key']},
+    objective = objective_of(summary)
+    return ChildMessage(objective=objective,
+                        message={'objective': objective, 'task_key': summary['task_key']},
                         assignment=assignment, selection=(SHEET_STATE_REFS, EXAMINED, LEADS))

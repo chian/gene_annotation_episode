@@ -1,9 +1,14 @@
-"""The commission of each child. A commission is controlled data only: the model chooses among values this episode holds
-(``task.commission_fields``: a subject of the scope, a program and a hosted database of fixed sets, a number in a range,
-a bound API resource), and this file builds the child's assignment, in the child's own form, from those choices and this
-episode's summary. The model writes no assignment, objective or message: the objective is this episode's own fixed text
-for the slot and the message is empty. A commission the child does not admit fails (no check here).
 
+"""The commission of each child, made here (the owner, 2026-11-27: "building the message is part of the message passing
+design. You have to decide what message to pass"). The task names the child; this file fills the commission's form
+(``commission_fields``: a subject of the scope, a program and a hosted database of fixed sets, a number in a range, a
+bound API resource): a field the form leaves one value for is filled by code, the others by this episode's model
+(``filled_form``: asked, checked, and asked again for a valid form while it does not fit). The child's assignment, in the
+child's own form, is then built by code from the filled form and this episode's summary. A commission is controlled data
+only: the objective is this episode's own fixed text for the slot and the message is the filled form. A commission that
+already states every field (the system's resume of a parked job: the job's own commission again) is passed as it is. A
+
+commission the child does not admit fails (no check here).
 Every record the child's code reads is named in a ``record_refs`` field of the assignment: the query subject record and,
 in ``input_refs``, every held record it names, and those name in turn (a subject and its sequence artifact: ``_custody``
 over the summary's ``named_refs``). When this episode holds an outstanding search of the query that the commission
@@ -20,6 +25,14 @@ from episode_runtime import ChildMessage
 
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.candidate_measurements import (
     ALIGNMENT_KIND, REPORT_KIND)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form, missing
+from gene_annotation_episode.episodic_workflow.episode_support.records.sequence_homology_evidence.domain import obj
+from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
+    all_vs_all_run as all_vs_all)
+from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
+    bvbrc_blast_search as bvbrc)
+from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
+    bvbrc_msa_alignment as msa)
 
 ANALYSIS_KIND = 'database_search'
 
@@ -45,6 +58,190 @@ REQUIRED_RETURN = {
     'bvbrc_metacats': ('execution_handoff_refs', 'check_refs', 'closure_refs', 'graded_refs'),
     'all_vs_all': ('graded_refs',),
 }
+
+
+# The programs the head commissions: those its credit can score. The A101 subscore (``route_native_grading``) scores the
+# sheet of a ``blastp`` search; for any other program it raises (``a101_translated_or_nucleotide_map_not_bound``,
+# ``a101_original_protein_mapping_required``), which would end the run (offline run O3). The child itself takes every
+# program of the service.
+COMMISSION_PROGRAMS = ('blastp',)
+# The fields of each commission's form.
+FIELDS = {'bvbrc_blast': ('query_ref', 'program', 'database', 'resource_id', 'until'),
+          'bvbrc_msa': ('query_ref', 'search_ref', 'candidates', 'per_candidate', 'resource_id', 'until'),
+          'bvbrc_metacats': ('query_ref', 'alignment_ref', 'resource_id', 'until'),
+          'all_vs_all': ('query_ref', 'search_ref', 'candidates', 'per_candidate')}
+# What this episode's model is told when it fills a commission's form.
+FILLING = ('This episode has decided to commission its child. Fill the commission\'s form: what the child is asked to work '
+           'on. settled holds the fields of the form that leave no choice; best_commission, when shown, is the commission '
+           'this episode\'s credit ceiling for the step is of; the other entries are what this episode holds that the '
+           'choice reads. Controlled values only, each from what the form allows. ')
+UNTIL_TEXT = ('until: launched (the child estimates the duration, launches the job and returns at once; the job keeps '
+              'running at the service and is collected later) or extracted (the child follows the job to its graded '
+              'result).')
+FORM_TEXT = {
+    'bvbrc_blast': 'The child searches the query against one precomputed BV-BRC database. database: bacteria-archaea holds '
+                   'the proteins of the reference and representative bacterial and archaeal genomes; viral-reference '
+                   'holds those of the reference and representative viral genomes; neither holds the other\'s. '
+                   'organism_candidates, when not empty, says which organism the query\'s DNA is from: search the '
+                   'database that holds that kind of organism first. bvbrc_searches shows the searches already held or '
+                   'running. ' + UNTIL_TEXT,
+    'bvbrc_msa': 'The child aligns the target with sequences of the candidates named; code takes them from the held graded '
+                 'search (the hits with the highest values, per_candidate of each). search_ref: a held graded search of '
+                 'the query; candidates: two or more of the product names admitted from it (msa_options), exactly as '
+                 'shown; per_candidate: how many sequences of each. An alignment earns by the regions of the target it '
+                 'newly shows for a candidate: held_alignments, jobs and commissioned show what was already aligned. '
+                 + UNTIL_TEXT,
+    'bvbrc_metacats': 'The child tests one held alignment with MetaCATS, with groups built by code from its candidates. '
+                      'alignment_ref: a row of metacats_options. A report earns by the regions it newly confirms: '
+                      'held_metacats, jobs and commissioned show what was already analysed. ' + UNTIL_TEXT,
+    'all_vs_all': 'The child puts the target and sequences of the candidates named (code takes them from the held graded '
+                  'search, per_candidate of each) in one set, searches the set against itself and clusters it. search_ref, '
+                  'candidates and per_candidate as msa_options shows them; held_clusterings and commissioned show the sets '
+                  'already clustered.',
+}
+
+
+def bvbrc_blast_fields(summary, resources):
+    """The commission of ``bvbrc_blast``: the query among the scope's held sequences, the program, the precomputed BV-BRC
+    database and the BV-BRC resource, each from a fixed set. Not offered while the scope holds no sequence or no BV-BRC
+    resource is bound."""
+    queries = [ref for ref in summary['targets'] if ref in summary['held_sequences']]
+    services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
+    if not queries or not services:
+        return None
+    properties = {'query_ref': {'enum': queries}, 'program': {'enum': list(COMMISSION_PROGRAMS)},
+                  'database': {'enum': list(bvbrc.DATABASES)}, 'resource_id': {'enum': services},
+                  'until': {'enum': list(bvbrc.UNTIL)}}
+    return properties, list(properties)
+
+
+def bvbrc_msa_fields(summary, resources):
+    """The commission of ``bvbrc_msa``: the target and the held graded BV-BRC search (each from the held ones that admit
+    at least two product candidates for it), the candidates (two or more of the admitted names), the number of sequences
+    per candidate and the BV-BRC resource, each from a fixed set. Not offered while no held graded BV-BRC search admits two
+    product candidates or no BV-BRC resource is bound."""
+    options = [item for item in summary['msa_options'] if len(item['candidates']) >= msa.MINIMUM_CANDIDATES
+               and summary['held_sequences'].get(item['query_ref']) == 'protein']
+    services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
+    if not options or not services:
+        return None
+    names = list(dict.fromkeys(name for item in options for name in item['candidates']))
+    properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
+                  'search_ref': {'enum': [item['search_ref'] for item in options]},
+                  'candidates': {'type': 'array', 'uniqueItems': True, 'minItems': msa.MINIMUM_CANDIDATES,
+                                 'items': {'enum': names}},
+                  'per_candidate': {'type': 'integer', 'minimum': msa.PER_CANDIDATE_RANGE[0],
+                                    'maximum': msa.PER_CANDIDATE_RANGE[1]},
+                  'resource_id': {'enum': services}, 'until': {'enum': list(bvbrc.UNTIL)}}
+    return properties, list(properties)
+
+
+def all_vs_all_fields(summary, resources):
+    """The commission of ``all_vs_all``: the target and the held graded BV-BRC search (each from the held ones that admit at least
+    two product candidates for it), the candidates (two or more of the admitted names) and the number of sequences per candidate. Not
+    offered while no held graded BV-BRC search admits two product candidates. (The child runs on a local resource and its model
+    chooses the clustering tuning: neither is a field of the commission.)"""
+    options = [item for item in summary['msa_options'] if len(item['candidates']) >= all_vs_all.MINIMUM_CANDIDATES
+               and summary['held_sequences'].get(item['query_ref']) == 'protein']
+    if not options:
+        return None
+    names = list(dict.fromkeys(name for item in options for name in item['candidates']))
+    properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
+                  'search_ref': {'enum': [item['search_ref'] for item in options]},
+                  'candidates': {'type': 'array', 'uniqueItems': True, 'minItems': all_vs_all.MINIMUM_CANDIDATES,
+                                 'items': {'enum': names}},
+                  'per_candidate': {'type': 'integer', 'minimum': all_vs_all.PER_CANDIDATE_RANGE[0],
+                                    'maximum': all_vs_all.PER_CANDIDATE_RANGE[1]}}
+    return properties, list(properties)
+
+
+def bvbrc_metacats_fields(summary, resources):
+    """The commission of ``bvbrc_metacats``: the alignment (a held data-product row of kind ``multiple_sequence_alignment``
+    with at least two candidate groups of at least two sequences: ``metacats_options``), its target and the
+    BV-BRC resource (the p-value is fixed, not a field), each from a fixed set. Not offered while no such alignment is held or no BV-BRC resource is bound."""
+    options = summary['metacats_options']
+    services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
+    if not options or not services:
+        return None
+    properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
+                  'alignment_ref': {'enum': [item['alignment_ref'] for item in options]},
+                  'resource_id': {'enum': services},
+                  'until': {'enum': list(bvbrc.UNTIL)}}
+    return properties, list(properties)
+
+
+# The form of each commission: a function of (summary, resources) that returns ``(properties, required)`` of controlled
+# values, or ``None`` while the commission cannot be stated.
+COMMISSIONS = {'bvbrc_blast': bvbrc_blast_fields, 'bvbrc_msa': bvbrc_msa_fields, 'bvbrc_metacats': bvbrc_metacats_fields,
+               'all_vs_all': all_vs_all_fields}
+
+
+def commission_fields(slot, summary, resources):
+    """The form of the commission of ``slot``, as ``(properties, required)``: controlled values only. ``None`` while
+    this episode holds nothing the commission could be stated from: the task then does not offer the slot."""
+    return COMMISSIONS[slot](summary, resources)
+
+
+def _shown(slot, summary, settled, arguments):
+    """What the filling of the commission's form reads: the settled fields, the candidate organisms, the commission the
+    step's credit ceiling is of (when the task's action gave one) and what this episode holds of that kind of work."""
+    shown = {'settled': settled, 'organism_candidates': summary['organism_candidates']}
+    if 'best' in arguments:
+        shown['best_commission'] = arguments['best']
+    made = [row['arguments'] for row in summary['units'] if row['kind'] == 'child' and row['slot'] == slot]
+    if slot == 'bvbrc_blast':
+        shown.update(held_sequences=summary['held_sequences'],
+                     bvbrc_searches=[{name: row[name] for name in ('query_ref', 'program', 'database', 'latest_state',
+                                                                   'outstanding')} for row in summary['bvbrc_searches']])
+    elif slot == 'bvbrc_metacats':
+        shown.update(metacats_options=summary['metacats_options'], held_metacats=summary['held_metacats'],
+                     jobs=[{name: job[name] for name in ('identity', 'latest_state', 'outstanding')}
+                           for job in summary['bvbrc_metacats_jobs']], commissioned=made)
+    else:
+        shown.update(msa_options=summary['msa_options'], candidates=summary['candidates'], commissioned=made)
+        if slot == 'bvbrc_msa':
+            shown.update(held_alignments=summary['held_alignments'],
+                         jobs=[{name: job[name] for name in ('identity', 'latest_state', 'outstanding')}
+                               for job in summary['bvbrc_msa_jobs']])
+        else:
+            shown['held_clusterings'] = summary['held_clusterings']
+    return shown
+
+
+def _cannot_be(slot, form, summary):
+    """The rows for what a form that fits its schema names that cannot be commissioned at all: a query the program does
+    not take, a search that is not a held graded search of the query, a candidate not admitted from that search, a target
+    that is not the alignment's. Never whether a commission that can run is worth making."""
+    rows, held = [], summary['held_sequences']
+    if slot == 'bvbrc_blast' and held[form['query_ref']] != 'protein':
+        rows.append({'at': ['query_ref'], 'rule': 'program_does_not_take_the_query_molecule',
+                     'choose_from': [ref for ref in summary['targets'] if held.get(ref) == 'protein']})
+    if slot in ('bvbrc_msa', 'all_vs_all'):
+        options = [item for item in summary['msa_options'] if item['query_ref'] == form['query_ref']]
+        search = [item for item in options if item['search_ref'] == form['search_ref']]
+        if not search:
+            rows.append(missing(['search_ref'], form['search_ref'], [item['search_ref'] for item in options]))
+        rows.extend(missing(['candidates', index], name, search[0]['candidates'])
+                    for index, name in enumerate(form['candidates']) if search and name not in search[0]['candidates'])
+    if slot == 'bvbrc_metacats':
+        (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == form['alignment_ref']]
+        if alignment['query_ref'] != form['query_ref']:
+            rows.append(missing(['query_ref'], form['query_ref'], [alignment['query_ref']]))
+    return rows
+
+
+def _filled(slot, arguments, summary):
+    """The commission's form, filled: as the arguments state it when they state every field (the system's resume of a
+    parked job); else the fields with one possible value by code and the others by this episode's model."""
+    if all(name in arguments for name in FIELDS[slot]):
+        return {name: arguments[name] for name in FIELDS[slot]}
+    properties, _ = commission_fields(slot, summary, arguments['resources'])
+    settled = {name: field['enum'][0] for name, field in properties.items() if len(field.get('enum', ())) == 1}
+    chosen = {name: field for name, field in properties.items() if name not in settled}
+    if chosen:
+        settled.update(filled_form('message_to_child', FILLING + FORM_TEXT[slot], _shown(slot, summary, settled, arguments),
+                                   obj(chosen), lambda form: _cannot_be(slot, {**settled, **form}, summary)))
+    return {name: settled[name] for name in FIELDS[slot]}
 
 
 def _selection(slot, arguments):
@@ -195,5 +392,6 @@ ASSIGNMENTS = {'bvbrc_blast': _bvbrc_blast, 'bvbrc_msa': _bvbrc_msa, 'bvbrc_meta
 
 
 def msg_to_child(slot, arguments, summary):
-    return ChildMessage(objective=OBJECTIVES[slot], message={}, assignment=ASSIGNMENTS[slot](arguments, summary),
+    form = _filled(slot, arguments, summary)
+    return ChildMessage(objective=OBJECTIVES[slot], message=form, assignment=ASSIGNMENTS[slot](form, summary),
                         selection=_selection(slot, arguments))

@@ -31,12 +31,51 @@ inheritance (``assemble_request``) and the comparison of the launch with the pla
 ``task.py`` ``action`` rejects a second launch of a plan and a launch of a closed plan, and the system's unit journal
 is the one record of a launch. A plan this episode does not hold raises ``StopIteration``: a wrong commission fails."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.forms.biochemical_feasibility_evidence.execution_contracts import (
+    obj)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems, missing)
+from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
+    RECORD_SCHEMAS)
 
 from ..task import (EXECUTION_SELECTION, LAUNCH_JOB_INSTRUCTIONS, LAUNCH_SELECTION, MONITOR_SELECTION,
                     PREDICTION_SELECTION, RESULTS_RESOURCE_KIND, RESULTS_SELECTION)
 
 INITIAL_REPORT = 'nothing yet'
 RESULTS_VERSION = 'execution_results_assignment'
+MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
+                         'result_available')
+_TEXT = {'type': 'string', 'minLength': 1}
+MONITOR_FORM = obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
+                                         'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
+                    'known_progress_refs': {'type': 'array', 'items': _TEXT},
+                    'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
+                                                         'items': {'type': 'string',
+                                                                   'enum': sorted(RECORD_SCHEMAS)}}})
+RESULTS_FORM = obj({'selector': {'type': 'object'}})
+MONITOR_INSTRUCTIONS = (
+    'Fill the commission form of the monitor child for the execution target given: the exposed fields it may observe, '
+    'the progress observations you already hold of that same target, and the record types whose committed records it '
+    'may return.')
+RESULTS_INSTRUCTIONS = (
+    'Fill the commission form of the result-acquisition child for the handed-off job given: the selector of the '
+    'result files to acquire from it.')
+
+
+def filled(instructions, context, schema, held=None, at=None):
+    """The form the model fills for a child, with the validity fix: it fits the schema and names only records that
+    exist."""
+    answer = episode_model().ask('message_to_child', instructions, context, schema)
+    while True:
+        rows = form_problems(answer, schema)
+        if not rows and held is not None:
+            rows = [missing([at], ref, held) for ref in answer[at] if ref not in held]
+        if not rows:
+            return answer
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
+                                     schema)
 
 
 def ledger_refs(summary):
@@ -88,18 +127,26 @@ def msg_to_child(slot, arguments, summary):
             message={'initial_report': INITIAL_REPORT, 'plan_ref': plan['plan_ref']},
             assignment=assignment, selection=LAUNCH_SELECTION)
     if slot == 'monitor':
+        held = sorted({ref for report in summary['monitors'] if report['target_handle'] == arguments['target_handle']
+                       for ref in report['progress_refs']})
+        form = filled(MONITOR_INSTRUCTIONS, {'target_handle': arguments['target_handle'],
+                                             'progress_refs_held_of_this_target': held}, MONITOR_FORM,
+                      held, 'known_progress_refs')
         return ChildMessage(
             objective='Report the state of execution target ' + arguments['target_handle'],
             message={'initial_report': INITIAL_REPORT},
             assignment={'version': 'monitor_assignment', 'target_handle': arguments['target_handle'],
-                        'requested_fields': list(arguments['requested_fields']),
-                        'known_progress_refs': list(arguments.get('known_progress_refs', [])),
-                        'permitted_committed_record_types': list(arguments['permitted_committed_record_types']),
+                        'requested_fields': list(form['requested_fields']),
+                        'known_progress_refs': list(form['known_progress_refs']),
+                        'permitted_committed_record_types': list(form['permitted_committed_record_types']),
                         'information_unit': arguments['information_unit']},
             selection=MONITOR_SELECTION)
     if slot == 'results':
+        form = filled(RESULTS_INSTRUCTIONS, {'handoff_ref': arguments['handoff_ref'],
+                                             'plans': [{'plan_ref': plan['plan_ref'], 'manifest': plan['manifest']}
+                                                       for plan in summary['ledger_view']['plans']]}, RESULTS_FORM)
         assignment = {'version': RESULTS_VERSION, 'handoff_ref': [arguments['handoff_ref']],
-                      'selector': arguments['selector'], 'resource_kind': RESULTS_RESOURCE_KIND,
+                      'selector': form['selector'], 'resource_kind': RESULTS_RESOURCE_KIND,
                       'acquired_record_unit': arguments['acquired_record_unit']}
         return ChildMessage(objective='Acquire the requested results of the handed-off execution',
                             message={'initial_report': INITIAL_REPORT}, assignment=assignment,

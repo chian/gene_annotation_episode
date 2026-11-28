@@ -77,8 +77,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_
     MonitorCronController)
 from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.partner_presence_evidence.hpc_resource_prediction import (
     forecast_metric, measured_value, pbs_resource_metrics, physical_attempt_key)
-from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
-    RECORD_SCHEMAS)
 
 _PREFIX = 'partner_presence_evidence/hpc_work_planning/'
 CHILD_SLOTS = {'launch': _PREFIX + 'execution_job_submission',
@@ -89,8 +87,6 @@ CHILD_SLOTS = {'launch': _PREFIX + 'execution_job_submission',
 SERVICES = ('job_access', 'estimate_table')
 MODEL_ROLE = 'REASONING'
 PROJECT_DIRECTORY = '/lus/flare/projects/BioReason-Aurora-Test'
-MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                         'result_available')
 # The selectable return fields each child declares that this episode asks for (the parent selects). A sister's
 # credit, finding and ledger rows are required fields of its return and cannot be selected.
 LAUNCH_SELECTION = ('execution_handoff_refs', 'execution_completed')
@@ -214,8 +210,8 @@ TOOL_CATALOG = {
                             'remote discovery, polling credit, or new scientific work.', obj({})),
 }
 # The children the model may commission (the old child roles ``hpc_prediction``, ``hpc_execution``, ``launch``,
-# ``monitor`` and ``results``). The commission is built in ``messages/msg_to_child.py`` from these arguments and
-# the summary.
+# ``monitor`` and ``results``). The commission is built in ``messages/msg_to_child.py`` from these arguments, the summary
+# and the model's own filling of the fields that tell the child what to do.
 CHILD_CATALOG = {
     'hpc_prediction': ('Commission the resource-prediction sister over this ledger: it fits the time/resource '
                        'model on the measured cases, measures its held-out quality and compares the candidate '
@@ -226,23 +222,14 @@ CHILD_CATALOG = {
                       'the job and parses and accepts its results, and returns what it recorded. It earns the '
                       'accepted accomplishment and the forecast validation.', obj({})),
     'launch': ('Commission the launch child to submit one frozen plan on its resource; it returns the handoff '
-               'reference of the submitted job. Launched once per plan. launch_instructions is the selection of '
-               'launch instruction sections for this launch, when you have one.',
-               obj({'plan_ref': _TEXT, 'launch_instructions': {'type': 'object'}}, required=['plan_ref'])),
+               'reference of the submitted job. Launched once per plan.',
+               obj({'plan_ref': _TEXT})),
     'monitor': ('Commission the monitor child to report the state of one execution target (a handoff handle). For '
                 'actual investigation only: hpc_monitor is the ordinary observation.',
-                obj({'target_handle': _TEXT,
-                     'requested_fields': {'type': 'array', 'uniqueItems': True,
-                                          'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
-                     'known_progress_refs': {'type': 'array', 'items': _TEXT},
-                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
-                                                          'items': {'type': 'string',
-                                                                    'enum': sorted(RECORD_SCHEMAS)}}},
-                    required=['target_handle', 'requested_fields', 'permitted_committed_record_types'])),
+                obj({'target_handle': _TEXT})),
     'results': ('Commission the result-acquisition child to investigate result files of a received handoff. For '
                 'actual investigation only: known parsing is done directly with hpc_results.',
-                obj({'handoff_ref': _TEXT, 'selector': {'type': 'object'}, 'constraints': {'type': 'object'}},
-                    required=['handoff_ref', 'selector'])),
+                obj({'handoff_ref': _TEXT})),
 }
 
 # ------------------------------------------------------------------------------------------- the ledger's state

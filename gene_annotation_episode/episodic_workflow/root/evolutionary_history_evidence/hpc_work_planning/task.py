@@ -83,8 +83,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.evolutionary
     _immutable)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
-from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
-    RECORD_SCHEMAS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
 
@@ -97,8 +95,6 @@ CHILD_SLOTS = {'hpc_prediction': _PREFIX + 'hpc_resource_prediction',
 SERVICES = ('job_access', 'estimate_table')
 MODEL_ROLE = 'REASONING'
 PROJECT_DIRECTORY = '/lus/flare/projects/BioReason-Aurora-Test'
-MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                         'result_available')
 # The return fields each commission selects: the old receivers' typed forms (``hpc_report_form``, the monitor's
 # progress observations). The launch child's ``execution_handoff_refs`` and ``execution_completed`` (the old
 # ``hpc_launch_report_form``) and the results child's ``execution_result_refs`` and ``execution_completed`` are
@@ -213,19 +209,10 @@ CHILD_CATALOG = {
                'reference. Launched once per plan.', obj({'plan_ref': _TEXT})),
     'monitor': ('Commission the monitor child to report the state of one execution target (a handoff handle). This '
                 'parent requests information; it never polls here.',
-                obj({'target_handle': _TEXT,
-                     'requested_fields': {'type': 'array', 'uniqueItems': True,
-                                          'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
-                     'known_progress_refs': {'type': 'array', 'items': _TEXT},
-                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
-                                                          'items': {'type': 'string',
-                                                                    'enum': sorted(RECORD_SCHEMAS)}}})),
+                obj({'target_handle': _TEXT})),
     'results': ('Commission the result-acquisition child for actual investigation of result files of the handoff '
                 'attached to a frozen plan; known parsing is done directly with hpc_results.',
-                obj({'plan_ref': _TEXT, 'selector': {'type': 'object'},
-                     'initial_result_refs': {'type': 'array', 'items': _TEXT},
-                     'initial_result_artifact_refs': {'type': 'array', 'items': _TEXT}},
-                    required=['plan_ref', 'selector'])),
+                obj({'plan_ref': _TEXT})),
 }
 
 
@@ -1257,9 +1244,6 @@ def action(response, summary, records, ctx):
                 plans = {plan['plan_ref'] for plan in summary['ledger_view']['plans']}
                 if 'plan_ref' in arguments and arguments['plan_ref'] not in plans:
                     rows.append(missing(['arguments_json', 'plan_ref'], arguments['plan_ref'], plans))
-                for field in ('initial_result_refs', 'initial_result_artifact_refs'):
-                    rows += [{'at': ['arguments_json', field], 'rule': 'record_not_held', 'named': reference}
-                             for reference in arguments.get(field, []) if not records.holds(reference)]
     if rows:
         return fix_request(MODEL_ROLE, schema, response, rows)
     selection = response['selection']

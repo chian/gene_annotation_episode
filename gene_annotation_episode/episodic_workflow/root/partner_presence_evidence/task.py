@@ -40,7 +40,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.instructions.part
     instruction_view)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.scientific_instruction_text import (
     REASONING_COMMIT_REQUIREMENT)
-from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.strict_output import (
     decode_strict_output, strict_output_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
@@ -49,7 +48,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.partner_p
     CHILD_SELECTION_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest, validate_child_selection,
     validate_revision_origin, validate_selection)
 from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
-    ContractError, REF, identity, obj)
+    ContractError, identity, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.partner_presence_evidence.evidence_operations import (
     A107ToolRegistry)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -57,13 +56,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowle
 from gene_annotation_episode.episodic_workflow.episode_support.tools.unit_outcomes import failure_outcome
 
 from .goal import GOAL
-from .messages.msg_to_child import SELECTABLE
 from .messages.read_from_parent import TOOL_SELECTOR
-
-# The record-reference arguments of each child commission.
-RECORD_ARGUMENTS = {'partner_presence_evidence': ('evidence_refs',), 'launch': ('record_refs',),
-                    'results': ('record_refs', 'initial_result_refs'), 'monitor': (),
-                    'hpc': ('commission_source_ref', 'received_record_refs', 'input_refs')}
 
 # The old child roles by slot (the old ``child_roles``, without the removed literature child): the head itself,
 # launch, results, monitor and HPC.
@@ -126,14 +119,6 @@ RETURN_GUIDANCE = ('\nWhat returns to your parent is your credit and controlled 
                    'sheet: the partner sheets your children returned, side by side with the native '
                    'components and per-use qualifications you hold; no prose of yours is returned. Selecting a tool or a '
                    'child does not end your work: only the numerical controller does.')
-EVIDENCE_THROUGH_CHILDREN = (
-    "Choose each child's return fields to carry the evidence needed for your question. committed_record_refs carries "
-    "the acquired scientific record references; select the provider's coverage/completeness fields when interpreting "
-    'acquired rows or an empty result. A job handle, usable handoff or null failure field alone does not return the '
-    'search data. Keep a completed empty acquisition distinct from partial or unavailable acquisition, and keep those '
-    'acquisition facts separate from evidence for a biological function. Reporting does not require another '
-    "supported/contradicted, function, path or scope verdict: use the grading sheet's existing criteria and status, "
-    "without inventing a score threshold or asking a child to judge the same result again.")
 PROCESS_REVISE_DESCRIPTION = (
     'Prepare a different thought pattern and/or selected actual tools for a new child investigating the same '
     "evidence axis. Return its selection for a separately selected partner_presence_evidence child commission with "
@@ -156,29 +141,6 @@ CHILD_OPTIONS = {
                'measurements.',
     'hpc': 'Plan, predict, allocate, launch, monitor and accept HPC work for the assigned computation; returns the '
            'plan, the allocation outcome and the execution handoffs.'}
-
-# What a monitor may be asked to observe of a job (the monitor's ``requested_fields``).
-MONITOR_FIELDS = (*JOB_PROGRESS_FIELDS, 'log_windows')
-TEXT = {'type': 'string', 'minLength': 1}
-REFS = {'type': 'array', 'items': REF, 'uniqueItems': True}
-OBJECT = {'type': 'object'}
-# What the model supplies to commission each child (the old assignment fields the model chose; every other field of
-# the child's form is filled by ``msg_to_child`` from this episode's own parent input): (properties, required).
-CHILD_FIELDS = {
-    'partner_presence_evidence': ({'process_selection': OBJECT, 'revision_origin': OBJECT, 'evidence_refs': REFS,
-                                   'constraints': OBJECT, 'context': OBJECT},
-                                  ['process_selection', 'evidence_refs', 'constraints', 'context']),
-    'launch': ({'requests': OBJECT, 'immutable_input_versions': {'type': 'array', 'items': OBJECT},
-                'constraints': OBJECT, 'launch_instructions': OBJECT, 'record_refs': REFS,
-                'received_handoff_resources': {'type': 'array', 'items': TEXT, 'uniqueItems': True}},
-               ['requests', 'immutable_input_versions', 'constraints']),
-    'results': ({'handoff_ref': TEXT, 'selector': OBJECT, 'target': OBJECT, 'record_refs': REFS,
-                 'initial_result_refs': REFS}, ['handoff_ref', 'selector', 'target']),
-    'monitor': ({'requested_fields': {'type': 'array', 'items': {'enum': list(MONITOR_FIELDS)},
-                                      'uniqueItems': True}}, ['requested_fields']),
-    'hpc': ({'commission_id': TEXT, 'commission_source_ref': REFS, 'tool_request': OBJECT,
-             'received_record_refs': REFS, 'input_refs': REFS}, []),
-}
 
 
 def instructions():
@@ -221,18 +183,11 @@ def commissionable(jobs):
 
 
 def child_arguments(slot, jobs):
-    """What the model supplies to commission a child. ``return_fields`` is the selectable fields it wants of what
-    the child declares; a child that declares none has no ``return_fields`` (an array schema needs its ``items``,
-    and an ``enum`` of no names admits nothing). A monitor is commissioned on one of ``jobs`` (the outstanding jobs
-    of the summary), named by its held handoff reference; no text of the model passes to it."""
-    properties, required = CHILD_FIELDS[slot]
-    names = sorted(SELECTABLE[slot])
-    head = ({'handoff_ref': {'enum': [job['handoff_ref'] for job in jobs]}} if slot == 'monitor'
-            else {'objective': TEXT, 'purpose': TEXT})
-    fields = {**head, **properties}
-    if names:
-        fields['return_fields'] = {'type': 'array', 'items': {'enum': names}, 'uniqueItems': True}
-    return obj(fields, [*head, *(['return_fields'] if names else []), *required])
+    """What the decision names of a child commission: the step only. A monitor is commissioned on one of ``jobs``
+    (the outstanding jobs of the summary), named by its held handoff reference."""
+    if slot == 'monitor':
+        return obj({'handoff_ref': {'enum': [job['handoff_ref'] for job in jobs]}})
+    return obj({})
 
 
 def action_schema(catalog, summary):
@@ -253,7 +208,7 @@ def action_schema(catalog, summary):
 
 
 # How the action schema travels to the model: the model endpoint takes no open object, so a record whose fields the
-# schema leaves open (the ``OBJECT`` arguments of a commission) travels as JSON text and is decoded in ``action``.
+# schema leaves open (the open arguments of a tool) travels as JSON text and is decoded in ``action``.
 TRANSPORT = {'open_records_as_text': True, 'argument_transport_error': 'a107_argument_transport_not_carried'}
 
 
@@ -305,8 +260,6 @@ def render_prompt(summary, axis, thought, catalog, ctx):
     slots = commissionable(summary['outstanding_jobs'])
     section(parts, 'Permitted child roles', sorted(slots))
     section(parts, 'Child construction and requested facts', {slot: CHILD_OPTIONS[slot] for slot in slots})
-    section(parts, 'Return fields each child can be asked for', {slot: SELECTABLE[slot] for slot in slots})
-    section(parts, 'Evidence through child returns', EVIDENCE_THROUGH_CHILDREN)
     section(parts, 'Tool knowledge', ctx.services['tool_knowledge'].read('context'))
     section(parts, 'Launch instruction library', ctx.services['launch_instructions'].read('context'))
     steering = ['STEERING']
@@ -363,8 +316,7 @@ def action(response, summary, records, ctx):
     if not invalid:
         selection = decoded['selection']
         if selection['kind'] == 'child':
-            named = [(['selection', 'arguments', name], reference) for name in RECORD_ARGUMENTS[selection['slot']]
-                     for reference in selection['arguments'].get(name, [])]
+            named = []
         elif selection['tool'] in ('reason', 'process.revise', *LIBRARY_TOOLS, *KNOWLEDGE_TOOLS):
             named = []
         else:

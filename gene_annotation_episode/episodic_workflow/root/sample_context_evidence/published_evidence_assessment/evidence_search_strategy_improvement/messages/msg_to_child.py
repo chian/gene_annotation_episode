@@ -18,6 +18,13 @@ and, when its own assignment requests A108 components, for the cells of the requ
 A commission that is wrong (a selection the child does not declare, a search this episode did not write, a task the
 child's form does not admit) raises in the child's form, in custody or here and fails the run: nothing here checks it."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.records.sample_context_evidence.domain import obj
+
+from ..goal import GOAL
 
 LEADS = 'literature_source_lead_dispositions'
 GRADING_CELLS = 'literature_a108_grading_cells'
@@ -36,6 +43,27 @@ def selected_fields(task, assignment):
     return tuple(selection)
 
 
+OBJECTIVE = {'type': 'string', 'minLength': 1,
+             'description': 'What the child should look for in the results of the search and why'}
+OBJECTIVE_FORM = obj({'objective': OBJECTIVE})
+OBJECTIVE_INSTRUCTIONS = ('Hand the search to the search child with the objective of its work: what the child should '
+                          'look for in the results of the search and why.')
+
+
+def objective(arguments, summary):
+    """The sender's choice of what to ask the child to look for, filled by the model in the form of the commission."""
+    context = {'goal': GOAL, 'literature_assignment': summary['literature_assignment'],
+               'written_searches': summary['written_searches'], 'child_returns': summary['child_reports'],
+               'search_query_ref': arguments['search_query_ref']}
+    answer = episode_model().ask('message_to_child', OBJECTIVE_INSTRUCTIONS, context, OBJECTIVE_FORM)
+    while True:
+        rows = form_problems(answer, OBJECTIVE_FORM)
+        if not rows:
+            return answer['objective']
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
+                                     OBJECTIVE_FORM)
+
+
 def msg_to_child(slot, arguments, summary):
     if slot != 'source_relevance_assessment':
         raise LookupError('no_such_child_slot:' + slot)
@@ -51,5 +79,5 @@ def msg_to_child(slot, arguments, summary):
                  arguments['search_query_ref'], *assignment['question_context_refs'],
                  summary['proposed_annotation_ref'], *summary['proposed_annotation_subject_refs'],
                  *summary['scope']['subject_refs'], *summary['received_record_refs']]))}
-    return ChildMessage(objective=arguments['objective'], message={'scope': summary['scope']},
+    return ChildMessage(objective=objective(arguments, summary), message={'scope': summary['scope']},
                         assignment=child, selection=selected_fields(summary['task'], assignment))

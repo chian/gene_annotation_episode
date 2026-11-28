@@ -5,8 +5,8 @@ assessed by a reasoning commit (grading is automatic, code attached to the leaf 
 ``verified_source_leads`` (``messages/read_from_parent.py``); the strategy is handed no prior search and no source.
 
 Child. The slot below is the old ``_CHILDREN['literature']`` (the strategy) under the name of its folder. The model
-selects it with the child's objective alone (as nano-graphrag's run hands a strategy its objective): the strategy writes
-its own searches; ``messages/msg_to_child.py`` builds the commission. A child is a unit like any other: what it earns in
+selects it by slot alone; ``messages/msg_to_child.py`` writes the child's objective and builds the commission (the
+strategy writes its own searches). A child is a unit like any other: what it earns in
 this episode is this episode's own credit. The task always offers a unit and never ends the Episode: only the yield
 controller does."""
 from episode_runtime import ChildCall, CustodyError, ModelRequest, ToolCall
@@ -36,8 +36,6 @@ STATE_QUERY = 'state.query'
 STATE_QUERY_DEFINITION = access_library._DEFINITIONS[STATE_QUERY]
 TOOL_NAME = 'state_query'
 
-OBJECTIVE = {'type': 'string', 'minLength': 1,
-             'description': 'What the child should investigate about the search approach and why'}
 CHILD_DESCRIPTION = (
     'Investigate which searches are productive for the claim. You hand the strategy your objective only; it writes '
     'the searches itself and has them run, one at a time. Below it each search returns papers, a paper is picked and '
@@ -47,8 +45,8 @@ CHILD_DESCRIPTION = (
 
 
 def child_arguments(slot):
-    """The description and arguments schema of a child: its objective only (it writes its own searches)."""
-    return CHILD_DESCRIPTION, obj({'objective': OBJECTIVE})
+    """The description and arguments schema of a child: the step alone; the objective is written in ``msg_to_child``."""
+    return CHILD_DESCRIPTION, obj({})
 
 
 def valid_slots():
@@ -61,10 +59,10 @@ CHILD_ARGUMENTS = {slot: child_arguments(slot) for slot in CHILD_SLOTS}
 INSTRUCTIONS = (
     'You own an iterative scientific annotation improvement, not a tool itinerary. You run no provider search, obtain '
     'no paper and read no paper: the strategy child proposes searches and everything below it examines the papers. '
-    'Select one unit per decision: the reading of a record you hold (state_query) or the strategy child with its '
-    'objective. Nothing is assessed by a reasoning commit; grading of what the leaves extract is automatic and its '
+    'Select one unit per decision: the reading of a record you hold (state_query) or the strategy child. '
+    'Nothing is assessed by a reasoning commit; grading of what the leaves extract is automatic and its '
     'results come back as child_returns. Only the numerical controller decides when you stop.\n')
-CHILD_GUIDANCE = ('\nSelect the strategy child with its objective; what it returns is shown to you as child_returns. A '
+CHILD_GUIDANCE = ('\nSelect the strategy child; what it returns is shown to you as child_returns. A '
                   'child earns credit in this episode only through the records it returns.')
 RETURN_GUIDANCE = ('\nWhat returns to your parent is your credit and the features code reads from the grading sheets '
                    'your child returned (evidence type, quantity kind, measured effect, variance, log evidence '

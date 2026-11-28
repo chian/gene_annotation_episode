@@ -88,8 +88,6 @@ RESULT_PROVIDER = 'episode.hpc_result'
 RESULT_VERSION = 'hpc_result'
 TEXT = {'type': 'string', 'minLength': 1}
 STRINGS = {'type': 'array', 'uniqueItems': True, 'items': TEXT}
-MONITOR_FIELDS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                  'result_available')
 
 # What the model reads: the old goal text of this role (``HPCGoal.instructions``), less the sentences about the old
 # report forms and the redelivery of a report (the system admits the return; a commission has one return), and with
@@ -169,15 +167,9 @@ CHILD_SPECS = {
     'launch': ('Commission the Launch child with one frozen plan: it submits that plan\'s actual job on its '
                'resource and returns the usable handoff.', obj({'plan_ref': TEXT})),
     'monitor': ('Commission the progress monitor for one execution target. This requests information; it never '
-                'polls here.', obj({'assignment': obj({
-                    'target_handle': TEXT,
-                    'requested_fields': {'type': 'array', 'uniqueItems': True,
-                                         'items': {'type': 'string', 'enum': list(MONITOR_FIELDS)}},
-                    'known_progress_refs': STRINGS, 'permitted_committed_record_types': STRINGS})})),
+                'polls here.', obj({})),
     'results': ('Commission result acquisition for the attached handoff of one plan, only for an actual '
-                'investigation (hpc_results parses known outputs directly). selector is the generic native '
-                'selector: paths, or one path with offset and limit.',
-                obj({'plan_ref': TEXT, 'selector': {'type': 'object'}})),
+                'investigation (hpc_results parses known outputs directly).', obj({'plan_ref': TEXT})),
 }
 
 
@@ -1146,9 +1138,8 @@ def action(response, summary, records, ctx):
                                             'scope': summary['scope']})
     slot = selection['slot']
     if slot == 'monitor':
-        return ChildCall('monitor', {'assignment': arguments['assignment'],
-                                     'information_unit': ctx.settings['monitor_information_unit']})
+        return ChildCall('monitor', {'information_unit': ctx.settings['monitor_information_unit']})
     if slot == 'launch':
         return ChildCall('launch', {'plan_ref': arguments['plan_ref']})
-    return ChildCall('results', {'plan_ref': arguments['plan_ref'], 'selector': arguments['selector'],
+    return ChildCall('results', {'plan_ref': arguments['plan_ref'],
                                  'acquired_record_unit': ctx.settings['acquired_record_unit']})

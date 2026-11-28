@@ -4,7 +4,7 @@ records this episode graded (the graded records of its comparisons: what its
 credit reads), the handoff records its children returned and the controller's yield
 table.
 
-For the commissions (``task.commission_fields``, ``msg_to_child``) the summary also holds what a commission is
+For the commissions (``msg_to_child``: ``commission_fields``) the summary also holds what a commission is
 chosen from and built with: ``held_record_refs`` (the held records), ``held_sequences`` (the held records
 that carry a sequence, each with its molecule: what the two sequences of a comparison are chosen from),
 ``held_comparisons`` (the pairwise comparisons already held: what the check refuses to run again), ``bvbrc_searches`` (the BV-BRC searches this episode holds, with their records: what a commission of ``bvbrc_blast`` continues), ``held_clusterings`` (the committed clusterings of the ``all_vs_all`` child) and ``named_refs`` (for each held
@@ -48,6 +48,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.annotation_
 
 from ..credit import A101SequenceCredit, held_candidate_table
 from ..task import PAIRWISE_TOOL, PROFILE_TOOL
+from .msg_to_child import FIELDS
 
 EXECUTED = ('completed', 'partial')
 # The tools whose records this episode returns: its graded comparisons, its joinings of its
@@ -111,7 +112,8 @@ def internal_summary(view):
         else:
             report = outcome['report']
             row = {'position': position, 'kind': 'child', 'slot': outcome['slot'], 'status': 'completed',
-                   'arguments': outcome['arguments'], 'child_state': report['finding'].get('state'),
+                   'arguments': {name: outcome['arguments'][name] for name in FIELDS[outcome['slot']]},
+                   'child_state': report['finding'].get('state'),
                    'credit': report['credit'], 'record_refs': list(report['record_refs']),
                    # the child returned parked (its job launched, not extracted: the job children set ``parked`` true then
                    # and only then): the unit's outcome is pending (``credit.outcome_pending``)

@@ -84,7 +84,6 @@ CHILD_SLOTS = {
     'experimental_activity_evidence': 'experimental_activity_evidence',        # A105
 }
 SERVICES = ()
-TAKES_ORGANISM = ('sequence_homology_evidence',)
 # The kinds of claim each linked head can check, read from that head's own claim contract (A105:
 # ``literature_row_contract.CLAIM_PREDICATES``). A claim is offered to every head that lists its predicate.
 CLAIM_CHECKERS = {
@@ -198,7 +197,7 @@ def resume_action(summary, records, ctx):
         if on['outstanding_jobs'] > 0:
             return {'action_type': ANNOTATION_FINDER, 'due': False,
                     'arguments': {'selection': ctx.settings['axis_selections'][ANNOTATION_FINDER],
-                                  'feature_ref': ref, 'organism_candidates': summary['organism']['passed_down']}}
+                                  'feature_ref': ref}}
     return None
 
 
@@ -254,8 +253,6 @@ def action(response, summary, records, ctx):
             arguments['feature_ref'] = step['feature_ref']
         if step['action'] in TAKES_GROUPING:
             arguments['candidate_groups'] = summary['groups'][step['action']]
-    if step['action'] in TAKES_ORGANISM:
-        arguments['organism_candidates'] = summary['organism']['passed_down']
     return ChildCall(step['action'], arguments)
 
 

@@ -11,7 +11,7 @@ INITIAL_CREDIT = 0.0
 
 def internal_summary(view):
     summary = {**view.parent_input, 'steps': [], 'credit': INITIAL_CREDIT, 'handoff_refs': [], 'result_refs': [],
-               'completed': False, 'facts': {}, 'report_update': view.parent_input['initial_report'],
+               'completed': False, 'facts': {},
                'last_status': None,
                'controller': None if view.controller_state is None else view.controller_state.as_record()}
     for unit in view.outcomes:
@@ -20,8 +20,6 @@ def internal_summary(view):
                                  'status': outcome['status'], 'event': outcome.get('event'),
                                  'feedback': outcome.get('feedback')})
         summary['last_status'] = outcome['status']
-        if 'report_update' in unit['arguments']:
-            summary['report_update'] = unit['arguments']['report_update']
         if outcome.get('credit') is not None:
             summary['credit'] = outcome['credit']
         for name in ('handoff_refs', 'result_refs'):

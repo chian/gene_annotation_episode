@@ -34,6 +34,12 @@ preparation, the proposed annotation inherited from this episode, the records of
 model chose (this episode's own when it chose none), this episode's task context, the scope and the records the
 child reads through them. The closed-commission replay of the old method is the system's resume."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems, missing)
+from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import REF, obj
 
 LITERATURE_VERSION = 'literature_assignment'
 LAUNCH_VERSION = 'execution_launch_assignment'
@@ -48,36 +54,138 @@ ALWAYS = {'literature': (), 'launch': ('execution_completed',), 'monitor': (),
           'results': ('execution_completed',), 'perturbation_evidence': ()}
 
 
-def selection(slot, arguments, *extra):
+MONITOR_FIELDS = (*JOB_PROGRESS_FIELDS, 'log_windows')
+FACTS = {
+    'literature': ('literature_source_lead_dispositions',),
+    'launch': ('execution_handoff_refs', 'execution_result_refs', 'execution_completed',
+               'bvbrc_appservice_support_refs', 'bvbrc_application_outcomes'),
+    'monitor': ('job_returncode', 'job_duration_seconds', 'job_elapsed_seconds', 'stdout_bytes', 'stderr_bytes',
+                'log_window_refs', 'event_receipt_refs'),
+    'results': ('execution_handoff_refs', 'execution_completed', 'bvbrc_appservice_support_refs',
+                'bvbrc_application_outcomes'),
+    'perturbation_evidence': ('perturbation_evidence_results', 'committed_record_refs'),
+}
+TEXT = {'type': 'string', 'minLength': 1}
+NULL = {'type': 'null'}
+OPEN_RECORD = {'type': 'object'}
+OPEN_RECORDS = {'type': 'array', 'items': OPEN_RECORD}
+UNIQUE_REFERENCES = {'type': 'array', 'items': REF, 'uniqueItems': True}
+# The one literature task the commission carries (the old ``task_schema`` of the published evidence assessment, its
+# ``verified_source_leads`` kind): the credit unit is this episode's own.
+LITERATURE_TASK = {'evidence_axis': 'A106', 'kind': 'verified_source_leads'}
+
+COMMISSION = {
+    'literature': 'Commission the search of the published literature for evidence that bears on the assigned '
+                  'question: the records that give the question context (question_context_refs). The chain '
+                  'searches, picks and examines the papers itself; you hand it no paper. It returns its credit, '
+                  'the controlled features of its graded sheets and, selected, the sources it verified as leads.',
+    'launch': 'Commission the launch of permitted concrete execution requests on explicit resource ids: requests '
+              '(resource_id -> request), the immutable input versions, the constraints, optionally a pinned '
+              'launch-instruction selection and the records the job inputs name (record_refs). It returns the '
+              'references of the usable handoffs.',
+    'monitor': 'Commission one check of the progress of a job you hold as outstanding: requested_fields (what the '
+               'monitor may observe of it). It returns its credit, what it found of the job (its state, whether '
+               'its results are available) and its check records; return_facts selects its measurements.',
+    'results': 'Commission the acquisition of the original results of a launched job through its handoff '
+               '(handoff_ref, a handoff this episode holds), a selector naming which results and the API service of '
+               'the original job. It returns the retained result records.',
+    'perturbation_evidence': 'Commission a child of this process: copy result.selection and revision_origin of a '
+                             'process_revise preparation into it, with the records of evidence and the constraints '
+                             'the child investigates under. It returns its credit, finding and, selected, its '
+                             'process results and committed records.',
+}
+INSTRUCTIONS = ('Fill the form of the commission to the child. `commission` says what the child does and what the '
+                'form asks; `held_record_refs` are the records you hold; `own_outcomes` are your own earlier outcomes.')
+FORMS = {
+    'literature': lambda summary, job: obj({'question_context_refs': UNIQUE_REFERENCES,
+                                            'return_facts': facts('literature')}),
+    'launch': lambda summary, job: obj({'requests': OPEN_RECORD, 'immutable_input_versions': OPEN_RECORDS,
+                                        'constraints': OPEN_RECORD, 'launch_instructions': {'anyOf': [OPEN_RECORD, NULL]},
+                                        'record_refs': UNIQUE_REFERENCES, 'return_facts': facts('launch')}),
+    'monitor': lambda summary, job: obj({'requested_fields': {'type': 'array', 'items': {'enum': list(MONITOR_FIELDS)},
+                                                              'uniqueItems': True},
+                                         'return_facts': facts('monitor')}),
+    'results': lambda summary, job: obj({'handoff_ref': REF, 'selector': OPEN_RECORD, 'service': TEXT,
+                                         'return_facts': facts('results')}),
+    'perturbation_evidence': lambda summary, job: obj({
+        'selection': OPEN_RECORD, 'revision_origin': OPEN_RECORD,
+        'evidence_refs': {'anyOf': [UNIQUE_REFERENCES, NULL]}, 'constraints': {'anyOf': [OPEN_RECORD, NULL]},
+        'return_facts': facts('perturbation_evidence')}),
+}
+EXTRA_CONTEXT = {
+    'literature': lambda summary, job: {'proposed_annotation_ref': summary['proposed_annotation_ref']},
+    'launch': lambda summary, job: {'handoff_resources': summary['handoff_resources']},
+    'monitor': lambda summary, job: {'job': {name: job[name] for name in (
+        'handoff_ref', 'job', 'resource_id', 'kind', 'submitted_at', 'latest_check')}},
+    'results': lambda summary, job: {'handoff_refs': summary['handoff_refs']},
+    'perturbation_evidence': lambda summary, job: {
+        'last_local_outcome': summary['last_local_outcome'], 'evidence_refs': summary['evidence_refs'],
+        'constraints': summary['constraints']},
+}
+NAMED_RECORDS = {'literature': ('question_context_refs',), 'launch': ('record_refs',), 'results': ('handoff_ref',),
+                 'perturbation_evidence': ('evidence_refs',)}
+
+
+def facts(slot):
+    return {'type': 'array', 'items': {'enum': list(FACTS[slot])}, 'uniqueItems': True}
+
+
+def filled(slot, arguments, summary):
+    """The commission form of the child, filled by the model: asked here, checked against its schema and the records
+    this episode holds, and asked again in a valid form while it does not fit."""
+    job = None
+    if slot == 'monitor':
+        job = {item['handoff_ref']: item for item in summary['outstanding_jobs']}[arguments['handoff_ref']]
+    schema = FORMS[slot](summary, job)
+    context = {'commission': COMMISSION[slot], 'held_record_refs': summary['held_record_refs'],
+               'own_outcomes': summary['own_outcomes'], **EXTRA_CONTEXT[slot](summary, job)}
+    held = summary['held_record_refs']
+    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, schema)
+    while True:
+        invalid = form_problems(answer, schema)
+        if not invalid:
+            for field in NAMED_RECORDS.get(slot, ()):
+                value = answer[field]
+                if value is None:
+                    continue
+                for index, reference in (enumerate(value) if isinstance(value, list) else [(None, value)]):
+                    if reference not in held:
+                        invalid.append(missing([field] + ([] if index is None else [index]), reference, held))
+        if not invalid:
+            return answer
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid},
+                                     schema)
+
+
+def selection(slot, form, *extra):
     """The selected return fields: those the old binding required, those this episode's summary reads and those
     the model asked for, once each and in a fixed order."""
-    return tuple(dict.fromkeys((*REQUIRED[slot], *ALWAYS[slot], *extra, *arguments.get('return_facts', ()))))
+    return tuple(dict.fromkeys((*REQUIRED[slot], *ALWAYS[slot], *extra, *form['return_facts'])))
 
 
-def literature(arguments, summary):
-    task = {**arguments['literature_task'], 'credit_unit': summary['task']['credit_unit']}
-    received = [*arguments['question_context_refs'], summary['proposed_annotation_ref']]
-    assignment = {'version': LITERATURE_VERSION, 'question_context_refs': arguments['question_context_refs'],
+def literature(arguments, summary, form):
+    task = {**LITERATURE_TASK, 'credit_unit': summary['task']['credit_unit']}
+    received = [*form['question_context_refs'], summary['proposed_annotation_ref']]
+    assignment = {'version': LITERATURE_VERSION, 'question_context_refs': form['question_context_refs'],
                   'literature_task': task, 'proposed_annotation_ref': summary['proposed_annotation_ref'],
                   'scope': summary['scope'], 'received_record_refs': list(dict.fromkeys(received))}
-    return assignment, selection('literature', arguments, 'literature_source_lead_dispositions')
+    return assignment, selection('literature', form, 'literature_source_lead_dispositions')
 
 
-def launch(arguments, summary):
-    assignment = {'version': LAUNCH_VERSION, 'requests': arguments['requests'],
-                  'immutable_input_versions': arguments['immutable_input_versions'],
-                  'constraints': arguments['constraints'], 'scope': summary['scope'],
+def launch(arguments, summary, form):
+    assignment = {'version': LAUNCH_VERSION, 'requests': form['requests'],
+                  'immutable_input_versions': form['immutable_input_versions'],
+                  'constraints': form['constraints'], 'scope': summary['scope'],
                   'handoff_unit': arguments['handoff_unit']}
-    if arguments.get('launch_instructions') is not None:
-        assignment['launch_instructions'] = arguments['launch_instructions']
-    if 'record_refs' in arguments:
-        assignment['record_refs'] = arguments['record_refs']
+    if form['launch_instructions'] is not None:
+        assignment['launch_instructions'] = form['launch_instructions']
+    assignment['record_refs'] = form['record_refs']
     if summary['handoff_resources']:
         assignment['received_handoff_resources'] = summary['handoff_resources']
-    return assignment, selection('launch', arguments)
+    return assignment, selection('launch', form)
 
 
-def monitor(arguments, summary):
+def monitor(arguments, summary, form):
     """The commission of the monitor for one outstanding job. The job is passed as records in custody, never by
     name: the handoff row of the job ledger this episode holds and the check rows of that job it holds (earlier
     monitors returned them in ``check_refs``), as the baseline of the new check. A handoff this episode does not
@@ -85,26 +193,27 @@ def monitor(arguments, summary):
     job = {item['handoff_ref']: item for item in summary['outstanding_jobs']}[arguments['handoff_ref']]
     assignment = {'version': MONITOR_VERSION, 'handoff_refs': [job['handoff_ref']],
                   'known_progress_refs': job['record_refs'][1:], 'dependency_handoff_refs': [],
-                  'requested_fields': list(arguments['requested_fields']),
+                  'requested_fields': list(form['requested_fields']),
                   'information_unit': arguments['information_unit']}
-    return assignment, selection('monitor', arguments)
+    return assignment, selection('monitor', form)
 
 
-def results(arguments, summary):
-    assignment = {'version': RESULTS_VERSION, 'handoff_ref': [arguments['handoff_ref']],
-                  'selector': arguments['selector'], 'service': arguments['service']}
-    return assignment, selection('results', arguments)
+def results(arguments, summary, form):
+    assignment = {'version': RESULTS_VERSION, 'handoff_ref': [form['handoff_ref']],
+                  'selector': form['selector'], 'service': form['service']}
+    return assignment, selection('results', form)
 
 
-def own_kind(arguments, summary):
-    evidence = arguments.get('evidence_refs', summary['evidence_refs'])
-    assignment = {'selection': arguments['selection'], 'proposed_annotation_ref': summary['proposed_annotation_ref'],
-                  'evidence_refs': evidence, 'constraints': arguments.get('constraints', summary['constraints']),
-                  'context': summary['context'], 'revision_origin': arguments['revision_origin'],
+def own_kind(arguments, summary, form):
+    evidence = summary['evidence_refs'] if form['evidence_refs'] is None else form['evidence_refs']
+    assignment = {'selection': form['selection'], 'proposed_annotation_ref': summary['proposed_annotation_ref'],
+                  'evidence_refs': evidence,
+                  'constraints': summary['constraints'] if form['constraints'] is None else form['constraints'],
+                  'context': summary['context'], 'revision_origin': form['revision_origin'],
                   'scope': summary['scope'],
                   'received_record_refs': list(dict.fromkeys([summary['proposed_annotation_ref'], *evidence,
                                                               *summary['received_record_refs']]))}
-    return assignment, selection('perturbation_evidence', arguments)
+    return assignment, selection('perturbation_evidence', form)
 
 
 COMMISSIONS = {'literature': literature, 'launch': launch, 'monitor': monitor, 'results': results,
@@ -116,6 +225,6 @@ OBJECTIVES = {'literature': 'assess_published_evidence', 'launch': 'launch_execu
 
 
 def msg_to_child(slot, arguments, summary):
-    assignment, selected = COMMISSIONS[slot](arguments, summary)
+    assignment, selected = COMMISSIONS[slot](arguments, summary, filled(slot, arguments, summary))
     return ChildMessage(objective=OBJECTIVES[slot], message={},
                         assignment=assignment, selection=selected)

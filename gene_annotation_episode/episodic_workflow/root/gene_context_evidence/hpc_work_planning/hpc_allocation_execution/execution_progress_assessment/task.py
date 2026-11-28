@@ -36,7 +36,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.va
 from gene_annotation_episode.episodic_workflow.episode_support.readers.gene_context_evidence.source_bytes import (
     source_window)
 from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
-    ContractError, RECORD_SCHEMAS, REF, identity, obj)
+    ContractError, REF, identity, obj)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -71,7 +71,6 @@ credit. No event probability, gain or scientific credit follows from registratio
 
 _TEXT = {'type': 'string', 'minLength': 1}
 _FIELDS = {'type': 'array', 'items': {'enum': list(FIELD_OPTIONS)}, 'uniqueItems': True}
-_TYPES = {'type': 'array', 'uniqueItems': True, 'items': {'enum': sorted(RECORD_SCHEMAS)}}
 EVENT_CONDITION = obj({'version': {'const': 'event_condition'},
                        'events': {'type': 'array', 'items': obj({'handle': _TEXT, 'event': _TEXT,
                                                                   'after_cursor': {'type': 'integer', 'minimum': 0}})},
@@ -240,8 +239,7 @@ def selection_schema(descriptor, has_dependencies):
                for entry in tool_catalog(descriptor)]
     if has_dependencies:
         options.append(obj({'kind': {'const': 'child'}, 'slot': {'const': 'monitor'},
-                            'arguments': obj({'dependency_handle': _TEXT, 'requested_fields': deepcopy(_FIELDS),
-                                              'permitted_committed_record_types': deepcopy(_TYPES)})}))
+                            'arguments': obj({'dependency_handle': _TEXT})}))
     return obj({'selection': {'anyOf': options}})
 
 

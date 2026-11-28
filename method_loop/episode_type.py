@@ -47,7 +47,10 @@ The loop of one Episode:
 3. ``ToolCall(name, arguments)`` runs ``tools[name](arguments, ctx)`` as one ``Leaf`` (``ctx`` a ``UnitContext``);
    its outcome is ``{'kind': 'tool', 'tool', 'arguments', 'outcome', 'produced'}``. ``ChildCall(slot, arguments)``
    commissions the child from ``msg_to_child`` as one ``ChildEpisodeUnit``; its outcome is ``{'kind': 'child',
-   'slot', 'arguments', 'message', 'completion', 'result', 'report'}`` (``message`` is the ``ChildMessage`` as a
+   'slot', 'arguments', 'message', 'completion', 'result', 'report'}``. The message is made first: ``msg_to_child`` is
+   given what the task's action carries and decides what the child is told; the unit's ``arguments``, which are
+   priced (``ceiling``, ``situations``), recorded and journaled, are the task's with the fields of the message it
+   built (``ChildMessage.message``) over them (``message`` is the ``ChildMessage`` as a
    record, ``result`` the child's admitted typed result, ``report`` what ``read_from_child`` made of it, called
    once). The unit's attempt is journaled before a tool runs or a child is built. A commission the child's forms
    do not admit, or that passes a record the Episode does not hold, raises and ends the run.
@@ -212,7 +215,8 @@ class ToolCall:
 
 @dataclass(frozen=True)
 class ChildCall:
-    """Commission the child in ``slot`` as one unit; ``arguments`` go to ``msg_to_child``."""
+    """Commission the child in ``slot`` as one unit; ``arguments``, what the task's action carries, go to
+    ``msg_to_child``, which makes the message."""
     slot: str
     arguments: Mapping
 
@@ -894,12 +898,22 @@ class _SystemSource:
 
     def _unit(self, view, position, decision, summary, context, offered):
         """The unit of an action. An action is a ``ToolCall`` or a ``ChildCall``: the task cannot end its
-        Episode, so anything else is an error of the episode's ``decide`` or ``action``."""
-        if isinstance(decision, (ToolCall, ChildCall)):
-            chosen = self._chosen(view, position, decision, summary, context, offered)
-            if isinstance(decision, ToolCall):
-                return self._tool(view, position, decision, chosen)
-            return self._child(view, position, decision, summary, chosen)
+        Episode, so anything else is an error of the episode's ``decide`` or ``action``. Of a child the message is made
+        first (``msg_to_child``, given what the task's action carries): the commission is what the task's arguments and
+        the message's own fields say together, and that is what is priced, recorded and journaled."""
+        if isinstance(decision, ToolCall):
+            return self._tool(view, position, decision, self._chosen(view, position, decision, summary, context, offered))
+        if isinstance(decision, ChildCall):
+            binding = self._binding
+            if decision.slot not in self._builders:
+                raise LookupError('task_child_slot_not_declared:' + binding.binding_path + ':' + str(decision.slot))
+            message = self._call(binding._member('msg_to_child'), decision.slot,
+                                 _closed(dict(decision.arguments), 'child_arguments'), summary)
+            if not isinstance(message, ChildMessage):
+                raise TypeError('msg_to_child_must_return_a_ChildMessage:' + binding.binding_path)
+            decision = ChildCall(decision.slot, {**decision.arguments, **message.message})
+            return self._child(view, position, decision, summary, message,
+                               self._chosen(view, position, decision, summary, context, offered))
         raise TypeError('task_action_must_be_a_ToolCall_or_a_ChildCall:' + self._binding.binding_path + ':'
                         + repr(decision))
 
@@ -926,15 +940,10 @@ class _SystemSource:
             return outcome
         return Leaf(call, extract, lambda _call, outcome: self._unit_input(view, position, outcome, chosen), label)
 
-    def _child(self, view, position, call, summary, chosen):
+    def _child(self, view, position, call, summary, message, chosen):
         binding, bound = self._binding, self._bound
-        if call.slot not in self._builders:
-            raise LookupError('task_child_slot_not_declared:' + binding.binding_path + ':' + str(call.slot))
         builder = self._builders[call.slot]
         arguments = _closed(dict(call.arguments), 'child_arguments')
-        message = self._call(binding._member('msg_to_child'), call.slot, arguments, summary)
-        if not isinstance(message, ChildMessage):
-            raise TypeError('msg_to_child_must_return_a_ChildMessage:' + binding.binding_path)
         asked = _closed({'slot': call.slot, 'arguments': arguments,
                          'message': {'objective': message.objective, 'message': dict(message.message),
                                      'assignment': dict(message.assignment), 'selection': list(message.selection)}},

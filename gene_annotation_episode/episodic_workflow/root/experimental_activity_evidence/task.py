@@ -58,9 +58,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.st
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import (
-    REF, REFS, identity, obj, source_location_inputs, validate_schema)
+    identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.experimental_database_records import (
     reader_schema as experimental_records_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.option_records import scientific_digest
@@ -127,67 +127,21 @@ SHA256 = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
 OPTION_REF = obj({'version': {'const': 'experimental_activity_evidence_option_ref'}, 'library_id': SHA256,
                   'slot': {'enum': ['evidence_axis', 'thought_pattern']}, 'option_id': TEXT, 'entry_sha256': SHA256})
 TOOL_SELECTOR = obj({'name': TEXT, 'resources': {'enum': ['api', 'local', 'hpc']}})
-SELECTION = obj({'version': TEXT, 'evidence_axis': OPTION_REF, 'thought_pattern': OPTION_REF,
-                 'child_tool_info': {'type': 'array', 'items': TOOL_SELECTOR, 'uniqueItems': True}})
-EVIDENCE_TASK = obj({'version': {'const': 'evidence_axis_task'}, 'kind': {'const': 'whole_axis_findings'},
-                     'evidence_axis': {'const': 'A105'},
-                     'credit_unit': {'type': 'number', 'exclusiveMinimum': 0,
-                                     'description': 'Use the finding unit of the explicitly configured credit '
-                                                    'definition for this exact task; do not select or change its '
-                                                    'cost.'}})
-REVISION_ORIGIN = obj({'version': {'const': REVISION_ORIGIN_VERSION}, 'parent_invocation_ref': TEXT,
-                       'preparation_operation_ref': TEXT})
-HEAD_ASSIGNMENT = obj({'selection': SELECTION, 'proposed_annotation_ref': REF, 'evidence_refs': REFS,
-                       'constraints': {'type': 'object'}, 'context': obj({'evidence_task': EVIDENCE_TASK}),
-                       'revision_origin': REVISION_ORIGIN},
-                      required=['selection', 'evidence_refs', 'constraints', 'context'])
 REVISION_ARGUMENTS = obj({'thought_pattern': OPTION_REF,
                           'child_tool_info': {'type': 'array', 'items': TOOL_SELECTOR, 'uniqueItems': True}})
 
-# The literature assignment (private copy of what the published-evidence assessment takes; the head states it in its
-# own text and schema and sends it by name, rule 5). The one task is the search for sources of a claim.
-VERIFIED_SOURCE_LEADS = (
-    'Send this task for a claim that has no graded evidence yet. The literature child proposes searches, has them run, '
-    'opens the pages of the papers they find, extracts the experiments those report and grades them on the claim. It '
-    'returns its credit and the states of the subscoring sheet. It needs no experiment record, no search and no paper '
-    'beforehand; it finds out whether a paper reports an experiment at all.')
-
-
-def literature_task_schema():
-    """The commissioned literature task and its explicit local credit unit: the one kind, ``verified_source_leads``."""
-    yield_settings = obj({'kind': {'enum': ['accumulation', 'remaining_commissioned_credit']},
-                          'cutoff': {'type': 'number', 'minimum': 0},
-                          'uncertainty_alpha': {'type': 'number', 'exclusiveMinimum': 0, 'exclusiveMaximum': 1}})
-    base = {'version': {'const': 'literature_local_task'}, 'evidence_axis': {'const': 'A105'},
-            'credit_unit': {'type': 'number', 'exclusiveMinimum': 0}, 'yield_settings': yield_settings,
-            'kind': {'const': 'verified_source_leads', 'description': VERIFIED_SOURCE_LEADS}}
-    return obj(base, required=[key for key in base if key != 'yield_settings'])
-
-
-def literature_assignment_schema():
-    properties = {'version': {'const': 'literature_assignment'}, 'question_context_refs': REFS,
-                  'literature_task': literature_task_schema(), 'proposed_annotation_ref': REF}
-    return obj(properties, required=['version', 'question_context_refs', 'literature_task',
-                                     'proposed_annotation_ref'])
-
-
-OBJECTIVE = {'type': 'string', 'minLength': 1, 'description': 'The child episode objective.'}
-SCOPE = {'type': 'object', 'description': 'A Store scope within this scope.'}
-CHILD_ARGUMENTS = {
+CHILD_DESCRIPTIONS = {
     'experimental_activity_evidence': (
         'Commission a narrower A105 experimental-activity investigation over a sub-scope of this scope with its own '
         'selection (the evidence axis, a thought pattern and tools) and its own typed return; it returns its credit '
-        'and the typed findings it retained. Name every record it needs in evidence_refs: the records of the '
-        "sub-scope's subjects and the evidence.",
-        obj({'objective': OBJECTIVE, 'scope': SCOPE, 'assignment': HEAD_ASSIGNMENT})),
+        'and the typed findings it retained.'),
     'literature': (
         'Commission an A105 published-evidence assessment of one proposed annotation: it proposes searches, has them '
         'run, opens the papers they find, grades each experiment those report with its purpose-specific subscoring '
-        'sheet and returns its credit, its typed findings and the typed answer its task requires. Name the question '
-        "context it starts from. The one task is literature_task.kind 'verified_source_leads': the child searches, "
+        'sheet and returns its credit, its typed findings and the typed answer its task requires. '
+        "The one task is literature_task.kind 'verified_source_leads': the child searches, "
         'opens pages and grades what it finds, and returns the sheet states and its credit. It needs no paper, '
-        'search or experiment record from you.',
-        obj({'objective': OBJECTIVE, 'scope': SCOPE, 'assignment': literature_assignment_schema()})),
+        'search or experiment record from you.'),
 }
 
 HISTORY_START = 'On a fresh provider conversation,'
@@ -235,7 +189,7 @@ EVIDENCE_AXIS_ENTRY_GOAL = (
     "both result.selection and revision_origin into that child's assignment to identify it as an alternative "
     "approach. Only retrieved actual tools "
     "are available; their descriptions do not grant execution. The configured controller owns continuation.")
-CHILD_GUIDANCE = ('\nSelect a child with its objective, scope and assignment when a narrower question warrants '
+CHILD_GUIDANCE = ('\nSelect a child when a narrower question warrants '
                   'iteration; what it returns is shown to you as child_returns. A child earns credit in this '
                   'episode only through the records it returns.\n'
                   'What earns credit here: a retained finding from a committed reasoning assessment with its grading '
@@ -243,8 +197,7 @@ CHILD_GUIDANCE = ('\nSelect a child with its objective, scope and assignment whe
                   '(state_query, process_search, process_entry, process_sources, process_revise) earn no credit; '
                   'they can only prepare a commission or a commit. You run no provider search and read no paper '
                   'yourself: the literature child does. For a claim with no graded evidence yet, commission the '
-                  "literature child with literature_task.kind 'verified_source_leads' (its one task); it does the "
-                  'searching, page reading and grading.')
+                  'literature child; it does the searching, page reading and grading.')
 REVISE_DESCRIPTION = ('Prepare a different thought pattern and/or selected actual tools for a new child investigating '
                       'the same evidence axis. Return its selection for a separately selected child commission with '
                       "the child's scope, constraints and typed return. Copy result.selection and revision_origin "
@@ -311,8 +264,7 @@ def selection_schema(names, commit_schema):
     schema: kinds ``tool`` and ``child``)."""
     tools = [obj({'kind': {'const': 'tool'}, 'tool': {'const': entry['name']}, 'arguments': entry['input_schema']})
              for entry in catalog(names, commit_schema)]
-    children = [obj({'kind': {'const': 'child'}, 'slot': {'const': slot}, 'arguments': CHILD_ARGUMENTS[slot][1]})
-                for slot in CHILD_SLOTS]
+    children = [obj({'kind': {'const': 'child'}, 'slot': {'const': slot}}) for slot in CHILD_SLOTS]
     return obj({'selection': {'anyOf': [*tools, *children]}})
 
 
@@ -580,10 +532,9 @@ THOUGHT_FIELDS = ('id', 'name', 'description', 'use_when', 'live_alternatives', 
 
 
 def child_options():
-    """The children the model may select: slot, description and the arguments it takes (the old
-    ``child_option_information``, over this episode's own slots)."""
-    return [{'slot': slot, 'description': CHILD_ARGUMENTS[slot][0], 'arguments': CHILD_ARGUMENTS[slot][1]}
-            for slot in CHILD_SLOTS]
+    """The children the model may select: slot and description (the old ``child_option_information``, over this
+    episode's own slots)."""
+    return [{'slot': slot, 'description': CHILD_DESCRIPTIONS[slot]} for slot in CHILD_SLOTS]
 
 
 def instructions(goal_text, *, knowledge):
@@ -642,9 +593,8 @@ def decide(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call or one child commission, as given. An answer that cannot be made
-    into a command (it does not fit its schema, or a commission names a record this episode does not hold) gets a
-    validity fix: one model call for the same command in a valid form. What ``msg_to_child`` builds is not checked
-    here: a wrong commission fails where the child is built."""
+    into a command (it does not fit its schema) gets a validity fix: one model call for the same command in a valid
+    form. The commission of a child is made and checked in ``msg_to_child``."""
     names = offered(summary)
     schema = selection_schema(names, summary['reasoning_schema'])
     try:
@@ -652,19 +602,11 @@ def action(response, summary, records, ctx):
         invalid = form_problems(answer, schema)
     except ModelOutputError:
         answer, invalid = None, [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid and answer['selection']['kind'] == 'child':
-        assignment = answer['selection']['arguments']['assignment']
-        for field in ('evidence_refs', 'question_context_refs', 'proposed_annotation_ref'):
-            named = assignment.get(field, [])
-            for index, reference in enumerate(named if isinstance(named, list) else [named]):
-                if not records.holds(reference):
-                    invalid.append(missing(['selection', 'arguments', 'assignment', field, str(index)], reference,
-                                           records.refs()))
     if invalid:
         return fix_request('REASONING', strict_output_schema(schema, **TRANSPORT), response, invalid)
     selection = answer['selection']
     if selection['kind'] == 'child':
-        return ChildCall(selection['slot'], selection['arguments'])
+        return ChildCall(selection['slot'], {})
     return ToolCall(selection['tool'], {'arguments': selection['arguments'], 'scope': summary['scope'],
                                         'selection': summary['selection'],
                                         'proposed_annotation_ref': summary['proposed_annotation_ref']})

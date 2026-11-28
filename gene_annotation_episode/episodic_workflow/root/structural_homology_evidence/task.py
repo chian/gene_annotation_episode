@@ -1,7 +1,7 @@
 """The task of the A102 head: one model-chosen unit per decision. The head has two child commissions and its tools. The commission of its child
-``structure_search``: the model chooses the controlled fields of the commission (the target, the structure database, the
-Foldseek resource, the model of the target and where the commission ends) and code builds the child's assignment
-(``messages/msg_to_child.py``). And its one-shot tool ``site_correspondence`` (SOP Step 3): the model fills out the two fields of
+``structure_search``: the decision chooses the step and the Foldseek resource; the other controlled fields of the commission (the
+target, the structure database, the model of the target and where the commission ends) are filled by the model in
+``messages/msg_to_child.py``, which builds the child's assignment. And its one-shot tool ``site_correspondence`` (SOP Step 3): the model fills out the two fields of
 a request (``search_ref`` and ``site_source``), and the request runs as given as ONE unit (``site_correspondence``: ask the
 source, grade, keep the sheet through custody). The tool is offered only while a (graded search, site source) pair that can
 succeed is left (``credit.offered_site_pairs``: the head holds the search's raw result and model and the pair is not graded), so
@@ -36,7 +36,7 @@ Settings the child reads: ``allocation``, ``chai_python_executable``, ``chai_env
 
 The child. A slot is offered while its commission can be stated from what this episode holds: a protein sequence of the scope
 (a target whose molecule is not protein gets no commission) and a bound Foldseek resource (``structure_search_fields``). The
-commission the model fills is the child's commission as given. A Foldseek job a child launched and returned parked is always finished
+commission is the child's as given. A Foldseek job a child launched and returned parked is always finished
 (``resume_action``: the episode does not stop while one is parked, and once it is due, or when nothing else is worth its cost,
 its resume is the unit; the rule is the system's, ``method_loop.episode_type``). The service ``job_access`` is read for the bound
 resources a commission may name (``bound_resources``).
@@ -44,7 +44,6 @@ resources a commission may name (``bound_resources``).
 Settings: ``yield_bindings`` (``yield_estimator.py``)."""
 from episode_runtime import ChildCall, ModelRequest, ToolCall
 
-from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import fix_request, form_problems
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
@@ -62,9 +61,9 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_s
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.partner_contacts import (
     check_partner_contacts_request, partner_contacts)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
-    ROUTE_KIND, UNTIL, seconds_between)
+    ROUTE_KIND, seconds_between)
 
-from .credit import (COFOLDING_SLOT, OBTAIN, PARTNER_TOOL, RNA_AGREEMENT_TOOL, RNA_SCAN_TOOL, SITE_TOOL, TRANSPLANT_TOOL,
+from .credit import (COFOLDING_SLOT, PARTNER_TOOL, RNA_AGREEMENT_TOOL, RNA_SCAN_TOOL, SITE_TOOL, TRANSPLANT_TOOL,
                      agreed_scans, analysed_searches, available_ligands,
                      grouping_owed, offered_agreement_scans, offered_cofolding_queries, offered_partner_searches,
                      offered_site_pairs, offered_transplant_models, queries, rna_queries, scanned_targets,
@@ -121,8 +120,8 @@ TOOLS = {GROUPING_TOOL: apply_grouping_tool, SITE_TOOL: site_correspondence_tool
 INSTRUCTIONS = (
     GOAL + '\n\n'
     'You are the head of this investigation. At each decision you choose exactly one action, from the actions offered '
-    '(child_options and tool_options), by answering with the controlled fields of its commission or request; code builds '
-    'everything the child is told. '
+    '(child_options and tool_options), by answering with the controlled fields of its request, or for a child its slot and the resource; the '
+    'rest of what the child is told is filled in the message to the child. '
     'The child owns its own iterative work, and the configured yield controller owns continuation: you cannot end the '
     'episode. Recorded facts come from actual records and are shown to you as they are: the targets with their molecule and '
     'length, the models held (origin, residues, mean pLDDT: a model\'s own confidence, not similarity), the graded searches, '
@@ -149,19 +148,10 @@ CHILD_DESCRIPTIONS = {
         '[1 + (RMSD / 2 A)^2] (n the aligned pairs, RMSD in angstroms), looks up the hit\'s UniProt recommended protein name, and '
         'each distinct product name is a candidate (vocabulary product) whose value in the test is the mean B of its hits; the '
         'hit that is the target\'s own model in its own database is a control and gives no value to any candidate; a hit never '
-        'asked about (the naming stops once the candidates settle) names no candidate. ' + CREDIT_TEXT + ' Fill the five fields '
-        'of its commission: query_ref (a protein sequence of your scope; targets gives the molecule of each), database (the '
-        'structure database; afdb-swissprot holds AlphaFold models of reviewed UniProt entries), resource_id (a foldseek '
-        'resource of bound_resources), model_ref (a model of that target in held_models, passed to the child as it is, or '
-        'obtain_one: the child then obtains a model itself, from a source of its own choosing) and until. Code commissions '
-        'the child with your answer as given; a commission that cannot be built fails the run. While a child runs, you do nothing else: your next decision comes after it returns. What '
-        'until means: with until launched the child estimates the duration, launches the search and returns at once; the search '
-        'then keeps running at the service, you can use your other actions while it runs, and the child is said to be parked. '
-        + PARKED_TEXT + ' With until extracted the child follows the search to its end, waiting between status requests for as '
-        'long as the search takes, and extracts the result into the graded sheet; it is also how a parked search is continued: '
-        'while structure_search_jobs shows a search of the target as outstanding, commissioning the child again with the same '
-        'query, database and resource, the model that search was given and until extracted continues that search and submits '
-        'nothing (code passes back the records the child returned). What comes back: the state of the search (no_model, '
+        'asked about (the naming stops once the candidates settle) names no candidate. ' + CREDIT_TEXT + ' Fill the one field '
+        'of its decision here: resource_id (a foldseek resource of bound_resources); the other fields of the commission are filled '
+        'in the message to the child. Code commissions the child with your answer as given; a commission that cannot be built fails the run. While a child runs, you do nothing else: your next decision comes after it returns. '
+        + PARKED_TEXT + ' What comes back: the state of the search (no_model, '
         'model_held, estimated, launched, finished, extracted or failed), the model\'s origin, residues and mean pLDDT, the hit, '
         'named, not-asked and candidate counts, the seconds estimated and observed, the last failure code and the credit; the '
         'models and the graded sheet are kept as labelled data products. When the search is parked (parked true) the report is a '
@@ -177,18 +167,11 @@ CHILD_DESCRIPTIONS = {
         'when the sample has an inter-chain clash; a ligand candidate\'s value in the test is the mean of its five samples. The '
         'value is the model\'s predicted structural compatibility, never measured binding. It admits no candidate (the ligands are '
         'already on your list) and earns only the differential of the two highest-scored ligands it measures. ' + CREDIT_TEXT +
-        ' A ligand already co-folded for the query is not commissioned again. Fill the four fields of its commission: query_ref '
-        '(a protein sequence of your scope), ligands (two to four distinct ligand:<chemical component id> candidates from the '
-        'ligand candidates you hold for that query, in cofoldable_ligands), resource_id (a pbs resource of bound_resources) and '
-        'until. Code commissions the child with your answer as given; a '
+        ' A ligand already co-folded for the query is not commissioned again. Fill the one field of its decision here: resource_id '
+        '(a pbs resource of bound_resources); the other fields of the commission are filled in the message to the child. Code '
+        'commissions the child with your answer as given; a '
         'commission that cannot be built fails the run. While a child runs, you do nothing else: your next decision comes after '
-        'it returns. What until means: with until launched the child estimates the duration, launches the job and returns at '
-        'once; the job then keeps running on the cluster, you can use your other actions while it runs, and the child is said to '
-        'be parked. ' + PARKED_TEXT + ' With until extracted the child follows the job to its end, waiting between status '
-        'requests for as long as it takes, and extracts the result into the graded sheet; it is also how a parked job is '
-        'continued: while partner_cofolding_jobs shows a job of the query with these ligands as outstanding, commissioning the '
-        'child again with the same query, ligands and resource and until extracted continues that job and submits nothing (code '
-        'passes back the records the child returned). The seconds a job takes include its wait in the cluster\'s queue, which can '
+        'it returns. ' + PARKED_TEXT + ' The seconds a job takes include its wait in the cluster\'s queue, which can '
         'be tens of minutes; the estimate is learned from the jobs measured so far. What comes back: the state of the job (ready, '
         'estimated, launched, finished, extracted or failed), the ligand, candidate, sample and clashing-sample counts of the '
         'graded sheet, the highest and lowest ligand value, the seconds estimated and observed, the last failure code and the '
@@ -325,36 +308,24 @@ def bound_resources(ctx):
 
 
 def structure_search_fields(summary, resources):
-    """What the model supplies to commission ``structure_search``, as ``(properties, required)``: controlled values only. ``None`` while
-    this episode holds nothing the commission could be chosen from (no protein sequence in the scope, or no bound Foldseek
-    resource): the slot is then not offered. The model is one of the held models of the targets, or ``obtain_one`` while a target
-    has none."""
-    targets = queries(summary)
+    """What the decision supplies to commission ``structure_search``, as ``(properties, required)``: the bound Foldseek resource (the
+    other fields of the commission are filled in ``messages/msg_to_child.py``). ``None`` while this episode holds nothing the
+    commission could be chosen from (no protein sequence in the scope, or no bound Foldseek resource): the slot is then not offered."""
     services = [name for name, kind in resources.items() if kind == ROUTE_KIND]
-    if not targets or not services:
+    if not queries(summary) or not services:
         return None
-    models = [row['id'] for row in summary['model_rows'] if row['query_ref'] in targets]
-    if any(all(row['query_ref'] != target for row in summary['model_rows']) for target in targets):
-        models.append(OBTAIN)
-    properties = {'query_ref': {'type': 'string', 'enum': targets}, 'database': {'type': 'string', 'enum': list(DATABASES)},
-                  'resource_id': {'type': 'string', 'enum': services}, 'model_ref': {'type': 'string', 'enum': models},
-                  'until': {'type': 'string', 'enum': list(UNTIL)}}
+    properties = {'resource_id': {'type': 'string', 'enum': services}}
     return properties, list(properties)
 
 
 def cofolding_fields(summary, resources):
-    """What the model supplies to commission ``partner_cofolding``, as ``(properties, required)``: controlled values only. ``None``
-    while no protein sequence of the scope holds two ligand candidates not yet co-folded for it, or no PBS resource is bound: the
-    slot is then not offered."""
-    targets = offered_cofolding_queries(summary)
+    """What the decision supplies to commission ``partner_cofolding``, as ``(properties, required)``: the bound PBS resource (the other
+    fields of the commission are filled in ``messages/msg_to_child.py``). ``None`` while no protein sequence of the scope holds two
+    ligand candidates not yet co-folded for it, or no PBS resource is bound: the slot is then not offered."""
     services = [name for name, kind in resources.items() if kind == cofolding.ROUTE_KIND]
-    if not targets or not services:
+    if not offered_cofolding_queries(summary) or not services:
         return None
-    ligands = list(dict.fromkeys(ligand for target in targets for ligand in available_ligands(summary, target)))
-    properties = {'query_ref': {'type': 'string', 'enum': targets},
-                  'ligands': {'type': 'array', 'minItems': cofolding.LIGAND_COUNT[0], 'maxItems': cofolding.LIGAND_COUNT[1],
-                              'items': {'type': 'string', 'enum': ligands}},
-                  'resource_id': {'type': 'string', 'enum': services}, 'until': {'type': 'string', 'enum': list(UNTIL)}}
+    properties = {'resource_id': {'type': 'string', 'enum': services}}
     return properties, list(properties)
 
 

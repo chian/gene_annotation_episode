@@ -49,7 +49,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.configuration.per
 from gene_annotation_episode.episodic_workflow.episode_support.forms.perturbation_evidence.evidence_axis_contracts import (
     VERSION as EVIDENCE_AXIS_VERSION, validate_evidence_axis_entry)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.instruction_spans import replace_span
-from gene_annotation_episode.episodic_workflow.episode_support.jobs.job_progress import FIELDS as JOB_PROGRESS_FIELDS
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.launch_instructions import (
     INSTRUCTIONS as LAUNCH_INSTRUCTIONS, LaunchInstructions)
 from gene_annotation_episode.episodic_workflow.episode_support.instructions.perturbation_evidence.evidence_axis_instructions import (
@@ -66,7 +65,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.perturbat
     CHILD_SELECTION_VERSION, OPTION_REF_VERSION, REVISION_ORIGIN_VERSION, SELECTION_VERSION, scientific_digest,
     selection_fields, selector_selection, validate_child_selection, validate_revision_origin, validate_selection)
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
-    REF, identity, obj, source_location_inputs, validate_schema)
+    identity, obj, source_location_inputs, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.perturbation_evidence.tools import ToolRegistry
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_catalog import (
@@ -86,14 +85,9 @@ CHILD_SLOTS = {
     'perturbation_evidence': 'perturbation_evidence',
 }
 SERVICES = ()
-# What a monitor may be asked to observe of a job (the monitor's ``requested_fields``).
-MONITOR_FIELDS = (*JOB_PROGRESS_FIELDS, 'log_windows')
 
 TEXT = {'type': 'string', 'minLength': 1}
 SHA256 = {'type': 'string', 'pattern': '^[a-f0-9]{64}$'}
-OPEN_RECORD = {'type': 'object'}   # travels as JSON text; an optional one may be null (the strict transport)
-OPEN_RECORDS = {'type': 'array', 'items': OPEN_RECORD}   # an array schema names its items
-UNIQUE_REFERENCES = {'type': 'array', 'items': REF, 'uniqueItems': True}
 # What this episode is offered of the tools the commission selected: it reads the records it holds. Every tool that
 # runs a provider search or obtains or reads a source is not offered to it.
 ROLE_REGISTRY_NAMES = ('state.query',)
@@ -105,83 +99,29 @@ TOOL_SELECTOR = obj({'name': TEXT, 'resources': RESOURCES})
 REVISION_ARGUMENTS = obj({'thought_pattern': THOUGHT_REF,
                           'child_tool_info': {'type': 'array', 'items': TOOL_SELECTOR, 'uniqueItems': True}})
 
-# The fact sources each child declares as selectable (read as data from the child's ``RETURN_FORM``), under their
-# old names; the model names the ones it wants and ``msg_to_child`` selects them.
-FACTS = {
-    'literature': ('literature_source_lead_dispositions',),
-    'launch': ('execution_handoff_refs', 'execution_result_refs', 'execution_completed',
-               'bvbrc_appservice_support_refs', 'bvbrc_application_outcomes'),
-    'monitor': ('job_returncode', 'job_duration_seconds', 'job_elapsed_seconds', 'stdout_bytes', 'stderr_bytes',
-                'log_window_refs', 'event_receipt_refs'),
-    'results': ('execution_handoff_refs', 'execution_completed', 'bvbrc_appservice_support_refs',
-                'bvbrc_application_outcomes'),
-    'perturbation_evidence': ('perturbation_evidence_results', 'committed_record_refs'),
-}
-# The sources the old ``required_return_sources`` of each child binding required (this parent's own copy): a launch
-# returns the original handoff; a monitor always returns its check rows; a child of this process its committed records
-# and, from the first level, its process results (the old rule of the path length is not carried).
-REQUIRED_FACTS = {'literature': (), 'launch': ('execution_handoff_refs',), 'monitor': (),
-                  'results': (), 'perturbation_evidence': ('perturbation_evidence_results', 'committed_record_refs')}
-# No text passes to a child: its objective is fixed by its slot in msg_to_child (controlled messaging).
-HEAD = {}
-
-
-def facts_property(slot):
-    return {'return_facts': {'type': 'array', 'items': {'enum': list(FACTS[slot])}, 'uniqueItems': True}}
-
-
-# The one literature task the model commissions (the old ``task_schema`` of the published evidence assessment, its
-# ``verified_source_leads`` kind): the credit unit is this episode's own, filled by ``msg_to_child``.
-LITERATURE_TASK = obj({'evidence_axis': {'const': 'A106'}, 'kind': {'const': 'verified_source_leads'}})
-
 COMMISSION = {
     'literature': 'Commission the search of the published literature for evidence that bears on the assigned '
-                  'question: the records that give the question context (question_context_refs) and the one task '
-                  'asked (literature_task, verified_source_leads). The chain searches, picks and examines the '
-                  'papers itself; you hand it no paper. It returns its credit, the controlled features of its '
-                  'graded sheets and, selected, the sources it verified as leads.',
-    'launch': 'Commission the launch of permitted concrete execution requests on explicit resource ids: requests '
-              '(resource_id -> request), the immutable input versions, the constraints, optionally a pinned '
-              'launch-instruction selection and the records the job inputs name (record_refs). It returns the '
-              'references of the usable handoffs.',
+                  'question. The chain searches, picks and examines the papers itself; you hand it no paper. It '
+                  'returns its credit, the controlled features of its graded sheets and, selected, the sources it '
+                  'verified as leads.',
+    'launch': 'Commission the launch of permitted concrete execution requests on explicit resource ids. It returns '
+              'the references of the usable handoffs.',
     'monitor': 'Commission one check of the progress of a job you hold as outstanding: handoff_ref (the handoff '
-               'reference of one job of outstanding_jobs) and requested_fields (what the monitor may observe of it). '
-               'It returns its credit, what it found of the job (its state, whether its results are available) and '
-               'its check records; return_facts selects its measurements.',
-    'results': 'Commission the acquisition of the original results of a launched job through its handoff '
-               '(handoff_ref, a handoff this episode holds), a selector naming which results and the API service of '
-               'the original job. It returns the retained result records.',
-    'perturbation_evidence': 'Commission a child of this process: copy result.selection and revision_origin of a '
-                             'process_revise preparation into it, with the records of evidence and the constraints '
-                             'the child investigates under. It returns its credit, finding and, selected, its '
-                             'process results and committed records.',
+               'reference of one job of outstanding_jobs). It returns its credit, what it found of the job (its '
+               'state, whether its results are available) and its check records.',
+    'results': 'Commission the acquisition of the original results of a launched job through its handoff. It '
+               'returns the retained result records.',
+    'perturbation_evidence': 'Commission a child of this process, with a process_revise preparation. It returns its '
+                             'credit, finding and, selected, its process results and committed records.',
 }
 
 
 def commission_arguments(slot, jobs):
-    """What the model supplies for a child; ``msg_to_child`` makes the child's assignment from it, the summary and
-    the settings. ``jobs`` are the outstanding jobs of the summary: a monitor is commissioned on one of them, named
-    by its held handoff reference."""
-    if slot == 'literature':
-        return obj({**HEAD, 'question_context_refs': UNIQUE_REFERENCES, 'literature_task': LITERATURE_TASK,
-                    **facts_property(slot)},
-                   required=['question_context_refs', 'literature_task'])
-    if slot == 'launch':
-        return obj({**HEAD, 'requests': OPEN_RECORD, 'immutable_input_versions': OPEN_RECORDS,
-                    'constraints': OPEN_RECORD, 'launch_instructions': OPEN_RECORD,
-                    'record_refs': UNIQUE_REFERENCES, **facts_property(slot)},
-                   required=['requests', 'immutable_input_versions', 'constraints'])
+    """What the model decides of a child: the step. A monitor is commissioned on one of the outstanding jobs, named
+    by its held handoff reference; the fields of every commission are filled by ``msg_to_child``."""
     if slot == 'monitor':
-        return obj({**HEAD, 'handoff_ref': {'enum': [job['handoff_ref'] for job in jobs]},
-                    'requested_fields': {'type': 'array', 'items': {'enum': list(MONITOR_FIELDS)},
-                                         'uniqueItems': True}, **facts_property(slot)},
-                   required=['handoff_ref', 'requested_fields'])
-    if slot == 'results':
-        return obj({**HEAD, 'handoff_ref': REF, 'selector': OPEN_RECORD, 'service': TEXT, **facts_property(slot)},
-                   required=['handoff_ref', 'selector', 'service'])
-    return obj({**HEAD, 'selection': OPEN_RECORD, 'revision_origin': OPEN_RECORD, 'evidence_refs': UNIQUE_REFERENCES,
-                'constraints': OPEN_RECORD, **facts_property(slot)},
-               required=['selection', 'revision_origin'])
+        return obj({'handoff_ref': {'enum': [job['handoff_ref'] for job in jobs]}})
+    return obj({})
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -594,17 +534,8 @@ def action(response, summary, records, ctx):
     invalid = form_problems(answer, schema)
     if not invalid:
         chosen = answer['selection']
-        held = records.refs()
-        if chosen['kind'] == 'child':
-            named = {'literature': ('question_context_refs',), 'launch': ('record_refs',), 'results': ('handoff_ref',),
-                     'perturbation_evidence': ('evidence_refs',)}.get(chosen['slot'], ())
-            for field in named:
-                value = chosen['arguments'].get(field, [])
-                for index, reference in (enumerate(value) if isinstance(value, list) else [(None, value)]):
-                    if reference not in held:
-                        invalid.append(missing(['selection', 'arguments', field] + ([] if index is None else [index]),
-                                               reference, held))
-        elif chosen['tool'] == 'report':
+        if chosen['kind'] == 'tool' and chosen['tool'] == 'report':
+            held = records.refs()
             invalid.extend(missing(['selection', 'arguments', 'sources', index, 'source_ref'], item['source_ref'], held)
                            for index, item in enumerate(chosen['arguments']['sources'])
                            if item['source_ref'] not in held)

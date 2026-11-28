@@ -86,8 +86,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.va
     fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
-from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
-    RECORD_SCHEMAS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
 
@@ -100,8 +98,6 @@ CHILD_SLOTS = {'hpc_prediction': _PREFIX + 'hpc_resource_prediction',
 SERVICES = ('job_access', 'estimate_table')
 MODEL_ROLE = 'REASONING'
 PROJECT_DIRECTORY = '/lus/flare/projects/BioReason-Aurora-Test'
-MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                         'result_available')
 # The return fields each commission selects: the old receivers' typed forms (``hpc_report_form``,
 # ``hpc_launch_report_form`` with ``execution_handoff_refs``, the monitor's progress observations). Only selectable
 # fields of the child's form can be named: the prediction child returns ``hpc_model_ref``, ``hpc_result_refs`` and
@@ -215,17 +211,10 @@ CHILD_CATALOG = {
                'reference. Launched once per plan.', obj({'plan_ref': _TEXT})),
     'monitor': ('Commission the monitor child to report the state of one execution target (a handoff handle). This '
                 'parent requests information; it never polls here.',
-                obj({'target_handle': _TEXT,
-                     'requested_fields': {'type': 'array', 'uniqueItems': True,
-                                          'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
-                     'known_progress_refs': {'type': 'array', 'items': _TEXT},
-                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
-                                                          'items': {'type': 'string',
-                                                                    'enum': sorted(RECORD_SCHEMAS)}}})),
+                obj({'target_handle': _TEXT})),
     'results': ('Commission the result-acquisition child for actual investigation of result files of a received '
                 'handoff; known parsing is done directly with hpc_results.',
-                obj({'handoff_ref': _TEXT, 'selector': {'type': 'object'}},
-                    required=['handoff_ref', 'selector'])),
+                obj({'handoff_ref': _TEXT})),
 }
 
 

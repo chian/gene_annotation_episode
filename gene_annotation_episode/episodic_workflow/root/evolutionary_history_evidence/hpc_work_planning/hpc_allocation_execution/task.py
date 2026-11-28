@@ -64,7 +64,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ev
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
     fix_request, form_problems, missing)
 from gene_annotation_episode.episodic_workflow.episode_support.records.evolutionary_history_evidence.domain import (
-    RECORD_SCHEMAS, obj, validate_schema)
+    obj, validate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
@@ -77,9 +77,6 @@ SERVICES = ('hpc_ledger', 'job_access', 'estimate_table')
 TEXT = {'type': 'string', 'minLength': 1}
 STRINGS = {'type': 'array', 'uniqueItems': True, 'items': TEXT}
 PROJECT_DIRECTORY = '/lus/flare/projects/BioReason-Aurora-Test'
-# The exposed fields of one monitor commission (the monitor child's own ``FIELD_OPTIONS``).
-MONITOR_FIELDS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                  'result_available')
 
 # The old tool names, which the ledger keeps in its own records (a monitor schedule's ``wake_action``).
 LEDGER_NAMES = {'hpc_read': 'hpc.read', 'hpc_compare': 'hpc.compare', 'hpc_history_refresh': 'hpc.history.refresh',
@@ -981,23 +978,11 @@ TOOLS = {'hpc_state': hpc_state, 'hpc_read': hpc_read, 'hpc_compare': hpc_compar
 # -- the decision ---------------------------------------------------------------------------------------------------
 
 _TOOL_NAMES = {dotted: name for name, dotted in LEDGER_NAMES.items()}
-_SELECTOR = {'type': 'object', 'additionalProperties': False,
-             'properties': {'paths': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': TEXT},
-                            'path': TEXT, 'offset': {'type': 'integer', 'minimum': 0},
-                            'limit': {'type': 'integer', 'minimum': 1}}}
 CHILD_ARGUMENTS = {
     'launch': {'type': 'object', 'additionalProperties': False, 'required': ['plan_ref'],
                'properties': {'plan_ref': TEXT, 'launch_instructions': {'type': 'object'}}},
-    'monitor': obj({'target_handle': TEXT,
-                    'requested_fields': {'type': 'array', 'uniqueItems': True, 'items': {'enum': list(MONITOR_FIELDS)}},
-                    'known_progress_refs': {'type': 'array', 'uniqueItems': True, 'items': TEXT},
-                    'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
-                                                         'items': {'enum': sorted(RECORD_SCHEMAS)}}}),
-    'results': {'type': 'object', 'additionalProperties': False, 'required': ['plan_ref', 'selector'],
-                'properties': {'plan_ref': TEXT, 'selector': _SELECTOR,
-                               'initial_result_refs': {'type': 'array', 'uniqueItems': True, 'items': TEXT},
-                               'initial_result_artifact_refs': {'type': 'array', 'uniqueItems': True,
-                                                                'items': TEXT}}}}
+    'monitor': obj({'target_handle': TEXT}),
+    'results': obj({'plan_ref': TEXT})}
 CHILD_DESCRIPTIONS = {
     'launch': 'Commission the launch of one frozen plan (plan_ref): the child submits the original job and returns '
               'its original handoff, which you then attach with hpc_handoff. One launch per plan.',

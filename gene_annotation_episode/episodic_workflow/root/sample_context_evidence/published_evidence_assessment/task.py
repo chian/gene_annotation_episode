@@ -47,7 +47,6 @@ SERVICES = ('public_clients',)
 
 INTEGER = {'type': 'integer', 'minimum': 0}
 POSITIVE = {'type': 'integer', 'minimum': 1}
-TEXT = {'type': 'string', 'minLength': 1}
 
 STATE_QUERY = 'state_query'
 STATE_QUERY_DESCRIPTION = (
@@ -65,15 +64,14 @@ STATE_QUERY_SCHEMA = obj({
                                   "provenance anchors. This does not match a record's own ID; to read known "
                                   "records themselves, supply refs alone instead."}}, required=[])
 
-# What the one child takes as the model's selection: the objective only. The question context, the task and the
-# proposed annotation are this episode's own assignment, passed on by ``msg_to_child``.
-CHILD_ARGUMENTS = obj({'objective': TEXT})
+# The decision names the child only; what to tell it (its objective) is filled in ``msg_to_child``. The question
+# context, the task and the proposed annotation are this episode's own assignment, passed on there.
+CHILD_ARGUMENTS = obj({})
 CHILD_DESCRIPTIONS = {
     'evidence_search_strategy_improvement': 'Commission the search strategy investigation for the assigned question: '
                                             'it writes the searches, hands each to the search level, which runs it '
                                             'and picks a paper whose page examines it; what is found is graded '
-                                            'there. You search, fetch and read nothing yourself. The objective says '
-                                            'what the strategy should look for next.',
+                                            'there. You search, fetch and read nothing yourself.',
 }
 
 HISTORY_GUIDANCE = ('\nYour own earlier reads are shown to you as own_literature_outcomes; that page creates no new '

@@ -26,7 +26,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_va
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.perturbation_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import (
     RECORD_SCHEMAS, REF, REFS, identity, obj, source_location_inputs, validate_schema)
@@ -62,19 +62,11 @@ STATE_QUERY_SCHEMA = obj({
                                   "provenance anchors. This does not match a record's own ID; to read known "
                                   "records themselves, supply refs alone instead."}}, required=[])
 
-# What the model chooses for the child: the records that give the question its context and the one task (the old
-# ``strategy_assignment`` without its version, which ``msg_to_child`` supplies; the task without ``credit_unit``,
-# which ``msg_to_child`` supplies from this episode's own commission).
-UNIQUE_REFERENCES = {'type': 'array', 'items': REF, 'uniqueItems': True}
-TASK_VERSION = 'literature_local_task'
-STRATEGY_TASK = obj({'version': {'const': TASK_VERSION}, 'evidence_axis': {'const': 'A106'},
-                     'kind': {'const': 'verified_source_leads'}})
 COMMISSION = {
     'literature_strategy': 'Commission the search strategy investigation: it writes the literature searches the '
                            'question needs, hands each to the search level, and returns its credit, the controlled '
                            'features of the A106 sheets graded below it and the sources it verified as leads. You '
-                           'name the records that give the question context (question_context_refs) and the one task '
-                           '(literature_task, verified_source_leads); you hand it no paper and no search.'}
+                           'hand it no paper and no search.'}
 
 HISTORY_GUIDANCE = ('Your own earlier reads are shown to you as own_literature_outcomes; that page creates no new '
                     'action and does not execute or credit the historical work again.')
@@ -108,9 +100,9 @@ def catalog():
 
 
 def commission_arguments():
-    """The arguments of a commission: the records that give the question its context and the one task (no text
-    passes to the child: its objective is fixed by its slot in ``msg_to_child``)."""
-    return obj({'question_context_refs': UNIQUE_REFERENCES, 'literature_task': STRATEGY_TASK})
+    """The arguments of a commission: none (the slot is the step; the message to the child is built in
+    ``msg_to_child``)."""
+    return obj({})
 
 
 def commissions():
@@ -188,18 +180,13 @@ def offered_actions(summary, ctx):
 
 def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call or one commission. An answer that cannot be made into a command
-    (it does not parse or fit the schema, or names a context record this episode does not hold) gets a validity fix."""
+    (it does not parse or fit the schema) gets a validity fix."""
     schema = selection_schema()
     try:
         decoded = decode_response(response, schema)
         invalid = form_problems(decoded, schema)
     except ModelOutputError:
         invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
-    if not invalid and decoded['selection']['kind'] == 'child':
-        held = records.refs()
-        invalid = [missing(['selection', 'arguments', 'question_context_refs', str(index)], reference, held)
-                   for index, reference in enumerate(decoded['selection']['arguments']['question_context_refs'])
-                   if not records.holds(reference)]
     if invalid:
         return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = decoded['selection']

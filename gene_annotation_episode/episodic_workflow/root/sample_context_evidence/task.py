@@ -61,15 +61,13 @@ from gene_annotation_episode.episodic_workflow.episode_support.literature.prompt
 from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_sequence_discovery import (
     references_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.literature.storage.literature_grading_storage import (
-    COMPONENTS as GRADING_COMPONENTS, LiteratureA108GradingRepository)
-from gene_annotation_episode.episodic_workflow.episode_support.literature.readers.sample_context_evidence.literature_aggregation import (
-    COMPONENTS as AGGREGATION_COMPONENTS)
+    LiteratureA108GradingRepository)
 from gene_annotation_episode.episodic_workflow.episode_support.forms.sample_context_evidence.boundary_validation import (
     ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sample_context_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sample_context_evidence.source_locations import (
     locate_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.readers.sequence_operations.sample_context_evidence.source_sequences import (
@@ -132,8 +130,8 @@ EVIDENCE_AXIS_INSTRUCTIONS = (
     "common reasoning to commit scientific interpretations. Keep the originally assigned scientific support, thought "
     "pattern and selected tool set throughout this episode. Explicit process_revise prepares a selection for a new "
     "child; a separately selected child commission starts that child with its own job, scope and return fields. "
-    "Preparation changes no current process and starts no child. Copy both result.selection and revision_origin into "
-    "that child's commission to identify it as an alternative approach. Only retrieved actual tools are available; "
+    "Preparation changes no current process and starts no child. "
+    "Only retrieved actual tools are available; "
     "their descriptions do not grant execution. The configured controller owns continuation.")
 HISTORY_START = 'On a fresh provider conversation,'
 HISTORY_END = 'Do not execute native provider tools.'
@@ -192,18 +190,6 @@ ACCESS = {name: name.replace('.', '_') for name in INPUT_SCHEMAS}
 SOURCE_READ = obj({'source_ref': REF, 'offset': INTEGER, 'limit': POSITIVE,
                    'representation': {'enum': ['text', 'original', 'stdout', 'stderr']}}, ['source_ref'])
 
-# A Store scope within this scope, in the closed form ``Store.validate_scope`` admits (BINDING_CONTRACT.md, C1).
-SCOPE_SCHEMA = {**obj({
-    'subject_refs': {'type': 'array', 'minItems': 1, 'items': REF,
-                     'description': 'Subject references of this scope the child investigates.'},
-    'segments': {'type': 'array', 'minItems': 1,
-                 'description': 'Optional original-coordinate intervals; one or more per subject.',
-                 'items': obj({'target_ref': REF, 'start': INTEGER, 'end': POSITIVE, 'unit': REF, 'member_ref': REF},
-                              required=['target_ref', 'start', 'end', 'unit'])},
-    'read_selection_refs': {'type': 'array', 'minItems': 1, 'items': REF,
-                            'description': 'Optional read selections of library subjects in this scope.'},
-}, required=['subject_refs']), 'description': 'A Store scope within this scope.'}
-
 
 def option_schema(slot, prefix):
     """The old ``_ref_schema``: a pinned option reference."""
@@ -212,51 +198,13 @@ def option_schema(slot, prefix):
                 'entry_sha256': SHA256})
 
 
-AXIS_REF = option_schema('evidence_axis', 'A')
-AXIS_REF['properties']['option_id'] = {'const': 'A108'}
 THOUGHT_REF = option_schema('thought_pattern', 'P')
 TOOL_SELECTOR = obj({'name': TEXT, 'resources': {'enum': RESOURCES}})
-TOOL_INFO = obj({**TOOL_SELECTOR['properties'], 'description': TEXT, 'instructions': TEXT})
 REVISION_ARGUMENTS = obj({'thought_pattern': THOUGHT_REF,
                           'child_tool_info': {'type': 'array', 'items': TOOL_SELECTOR, 'uniqueItems': True}})
-CHILD_SELECTION = obj({'version': {'const': SELECTION_VERSION}, 'evidence_axis': AXIS_REF,
-                       'thought_pattern': THOUGHT_REF,
-                       'child_tool_info': {'type': 'array', 'items': TOOL_INFO, 'uniqueItems': True}})
-REVISION_ORIGIN = obj({'version': {'const': REVISION_ORIGIN_VERSION},
-                       'parent_invocation_ref': {'type': 'string', 'pattern': '^scientific_invocation_[a-f0-9]{24}$'},
-                       'preparation_operation_ref': {'type': 'string', 'pattern': '^operation_[a-f0-9]{24}$'}})
-HELD_REFS = {'type': 'array', 'items': REF, 'uniqueItems': True}
-COMMITTED = 'committed_record_refs'
-LITERATURE_FIELDS = ['literature_source_lead_dispositions',
-                     'literature_a108_grading_cells', 'literature_a108_aggregation_cells']
-LITERATURE_VERSION = 'literature_local_task'
-
-
-def literature_task_schema():
-    """The commissioned A108 literature task (private copy of the old ``goal.task_schema`` of ``literature``)."""
-    return obj({'version': {'const': LITERATURE_VERSION}, 'evidence_axis': {'const': 'A108'},
-                'credit_unit': {'type': 'number', 'exclusiveMinimum': 0}, 'kind': {'const': 'verified_source_leads'}})
-
-
-SELF_ARGUMENTS = obj({
-    'objective': TEXT, 'purpose': TEXT, 'scope': SCOPE_SCHEMA,
-    'selection': CHILD_SELECTION, 'evidence_refs': HELD_REFS,
-    'revision_origin': {'anyOf': [REVISION_ORIGIN, {'type': 'null'}]},
-    'return_fields': {'type': 'array', 'uniqueItems': True, 'items': {'enum': [COMMITTED]}}})
-LITERATURE_ARGUMENTS = obj({
-    'objective': TEXT, 'purpose': TEXT, 'scope': SCOPE_SCHEMA,
-    'assignment': obj({
-        'question_context_refs': HELD_REFS, 'literature_task': literature_task_schema(),
-        'requested_a108_grading_components': {'type': 'array', 'uniqueItems': True,
-                                              'items': {'enum': list(GRADING_COMPONENTS)}},
-        'requested_a108_aggregation_components': {'type': 'array', 'uniqueItems': True,
-                                                  'items': {'enum': list(AGGREGATION_COMPONENTS)}}}),
-    'return_fields': {'type': 'array', 'uniqueItems': True, 'items': {'enum': LITERATURE_FIELDS}}})
-CHILD_ARGUMENTS = {'sample_context_evidence': SELF_ARGUMENTS, 'published_evidence_assessment': LITERATURE_ARGUMENTS}
 CHILD_DESCRIPTIONS = {
     'sample_context_evidence': 'Commission a narrower A108 sample-context investigation over a sub-scope of this '
-                               'scope; it returns its credit and the findings it retained. For an alternative '
-                               'approach copy selection and revision_origin from process_revise.',
+                               'scope; it returns its credit and the findings it retained.',
     'published_evidence_assessment': 'Commission the A108 literature chain for the proposed annotation: its strategy '
                                      'writes the searches, its search runs each one and picks a paper, its page '
                                      'examines the paper and the findings are graded there. You search for, fetch '
@@ -272,7 +220,7 @@ REASON_DESCRIPTION = ('Commit a typed scientific reasoning over the selected tab
 REVISE_DESCRIPTION = (
     "Prepare a different thought pattern and/or selected actual tools for a new child investigating the same "
     "evidence axis. Return its selection for a separately selected child commission with the child's job, scope and "
-    "return fields. Copy result.selection and revision_origin into that commission. Changes no current process, "
+    "return fields. Changes no current process, "
     "starts no child and records no biological observation. Select the actual tool/resource choices returned by "
     "process_tools for the desired investigation.")
 
@@ -332,7 +280,7 @@ def catalog(summary, names):
     for name in names:
         if name in CHILD_SLOTS:
             entries.append({'name': name, 'description': CHILD_DESCRIPTIONS[name],
-                            'input_schema': CHILD_ARGUMENTS[name]})
+                            'input_schema': obj({})})
         elif name == 'reason':
             entries.append({'name': 'reason', 'description': REASON_DESCRIPTION,
                             'input_schema': reason_schema(summary['reasoning_schema'])})
@@ -632,15 +580,6 @@ def action(response, summary, records, ctx):
         invalid = [{'at': [], 'rule': 'answer_does_not_parse'}]
     else:
         invalid = form_problems(value, schema)
-        if not invalid:
-            arguments = value['selection']['arguments']
-            at, refs = {'sample_context_evidence': (['selection', 'arguments', 'evidence_refs'],
-                                                    arguments.get('evidence_refs', [])),
-                        'published_evidence_assessment': (['selection', 'arguments', 'assignment', 'question_context_refs'],
-                                                          arguments.get('assignment', {}).get('question_context_refs', []))
-                        }.get(value['selection']['tool'], ([], []))
-            invalid = [missing(at + [str(index)], ref, summary['held_record_refs'])
-                       for index, ref in enumerate(refs) if not records.holds(ref)]
     if invalid:
         return fix_request('REASONING', generation_schema(schema), response, invalid)
     name, arguments = value['selection']['tool'], value['selection']['arguments']

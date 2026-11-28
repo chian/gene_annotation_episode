@@ -3,10 +3,10 @@ query handed out is done. It cannot search, fetch or read, and it commits no rea
 
 The model WRITES a query (the tool ``write_search``: the arguments of ``public.literature.search``), which this episode
 keeps as a record of its own (a ``source`` record whose ``request_ref`` artifact holds the query, written through the
-scoped store, as the acquisition tools record a provider request), and selects the child with the child's objective and
-the reference of ONE query it has written and not yet handed out (``search_query_ref``); ``messages/msg_to_child.py``
-builds the commission, which passes only the reference (no query text travels between episodes). The web search child
-reads the record through custody and runs the provider search. A child is a unit like any other: what it earns in this
+scoped store, as the acquisition tools record a provider request), and selects the child with the reference of ONE
+query it has written and not yet handed out (``search_query_ref``); ``messages/msg_to_child.py`` builds the commission
+and has the model fill the child's objective; it passes only the reference (no query text travels between episodes).
+The web search child reads the record through custody and runs the provider search. A child is a unit like any other: what it earns in this
 episode is this episode's own credit. The task always offers a unit and never ends the Episode: only the yield
 controller does. Its list is the queries it has handed out (``consumed_inputs``)."""
 from episode_runtime import ChildCall, ModelRequest, ToolCall
@@ -29,8 +29,6 @@ CHILD_SLOTS = {
 }
 SERVICES = ()
 
-OBJECTIVE = {'type': 'string', 'minLength': 1,
-             'description': 'What the child should look for in the results of the query and why'}
 CHILD_DESCRIPTION = (
     'Hand the search child ONE query you have written (input_list: the queries you wrote with write_search and have '
     'not yet handed out; you hand over only the reference of the query, never text or papers). The child runs the '
@@ -55,7 +53,7 @@ def search_schema(input_list):
 
 def child_arguments(slot, input_list):
     """The description and arguments schema of a child, over the input list now."""
-    return CHILD_DESCRIPTION, obj({'objective': OBJECTIVE, 'search_query_ref': search_schema(input_list)})
+    return CHILD_DESCRIPTION, obj({'search_query_ref': search_schema(input_list)})
 
 
 def valid_slots(input_list):
@@ -76,7 +74,7 @@ INSTRUCTIONS = (
     'and read no paper. Select one unit per decision: write one query (write_search), or hand the search child one '
     'query you wrote. Nothing is assessed by a reasoning commit; grading of what the leaves extract is automatic and '
     'its results come back as child_returns. Only the numerical controller decides when you stop.\n')
-CHILD_GUIDANCE = ('\nWrite a query (write_search), then select the search child with its objective and the reference of '
+CHILD_GUIDANCE = ('\nWrite a query (write_search), then select the search child with the reference of '
                   'the query you wrote; the child runs it. Revise terms in the next query in light of what the '
                   'children returned (child_returns) and of the queries already handed out (consumed_inputs). A child '
                   'earns credit in this episode only through the records it returns.')

@@ -11,7 +11,7 @@ requirement), ``already_handed_off`` (the plan's resource when its handoff is al
 (the plan record, held as produced by ``hpc_plan``, which the file the job reads is made of). Return fields: the
 Launch child always returns its handoff references and completion.
 
-``monitor``: the ``monitor_assignment`` the model wrote, unchanged (the old request "preserves the selected
+``monitor``: the ``monitor_assignment`` the model writes here, unchanged (the old request "preserves the selected
 target, known observations, requested fields and permitted records"), with the monitor's new ``information_unit``
 and the snapshots of the known observations this episode received. The parent selects the progress observations
 and their snapshots (the old received progress).
@@ -20,6 +20,27 @@ and their snapshots (the old received progress).
 selector, and the target's kind and workspace, which the old code let the child read from the handoff target and
 which this parent knows from the frozen plan."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import obj
+
+TEXT = {'type': 'string', 'minLength': 1}
+STRINGS = {'type': 'array', 'uniqueItems': True, 'items': TEXT}
+MONITOR_FIELDS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
+                  'result_available')
+MONITOR_SCHEMA = obj({
+    'target_handle': TEXT,
+    'requested_fields': {'type': 'array', 'uniqueItems': True,
+                         'items': {'type': 'string', 'enum': list(MONITOR_FIELDS)}},
+    'known_progress_refs': STRINGS, 'permitted_committed_record_types': STRINGS})
+MONITOR_INSTRUCTIONS = (
+    'Commission the progress monitor for one execution target. This requests information; it never polls here.')
+RESULTS_SCHEMA = obj({'selector': {'type': 'object'}})
+RESULTS_INSTRUCTIONS = (
+    'Commission result acquisition for the attached handoff of one plan. selector is the generic native selector: '
+    'paths, or one path with offset and limit.')
 
 INSTRUCTION_TEXT = (
     'The supplied local input file contains the frozen scientific manifest and reference source files. Use general '
@@ -28,6 +49,16 @@ INSTRUCTION_TEXT = (
     'are available inputs, not a required execution procedure. Preserve original unit identities, scientific '
     'inputs, output/progress formats and acceptance predicates. Run computation in the actual allocation and '
     'retain its original identity. An uncertain submission must be investigated rather than duplicated.')
+
+
+def filled(instructions, context, schema):
+    answer = episode_model().ask('message_to_child', instructions, context, schema)
+    invalid = form_problems(answer, schema)
+    while invalid:
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
+                                     {'your_answer': answer, 'invalid': invalid}, schema)
+        invalid = form_problems(answer, schema)
+    return answer
 
 
 def launch_message(arguments, summary):
@@ -55,7 +86,11 @@ def launch_message(arguments, summary):
 
 
 def monitor_message(arguments, summary):
-    assignment = {'version': 'monitor_assignment', **arguments['assignment'],
+    context = {'received_progress': {'refs': summary['received_progress_refs'],
+                                     'snapshots': summary['received_progress_snapshots']},
+               'hpc_launch_deliveries': summary['launches'], 'hpc_latest_monitor': summary['hpc']['latest_monitor'],
+               'hpc_handoffs': summary['hpc']['handoffs']}
+    assignment = {'version': 'monitor_assignment', **filled(MONITOR_INSTRUCTIONS, context, MONITOR_SCHEMA),
                   'information_unit': arguments['information_unit']}
     known = {ref: summary['received_progress_snapshots'][ref] for ref in assignment['known_progress_refs']
              if ref in summary['received_progress_snapshots']}
@@ -71,13 +106,16 @@ def monitor_message(arguments, summary):
 def results_message(arguments, summary):
     hpc = summary['hpc']
     plan = hpc['plans'][arguments['plan_ref']]
+    context = {'plan': plan, 'hpc_latest_monitor': hpc['latest_monitor'],
+               'handoff': hpc['handoffs'][plan['plan_id']]}
+    selector = filled(RESULTS_INSTRUCTIONS, context, RESULTS_SCHEMA)['selector']
     return ChildMessage(
         objective='Acquire the original results of the allocation of plan ' + plan['plan_id']
                   + ' through its original handoff',
         message={'plan_ref': arguments['plan_ref']},
         assignment={'version': 'execution_results_assignment',
                     'handoff_ref': [hpc['handoffs'][plan['plan_id']]['handoff_ref']],
-                    'selector': arguments['selector'], 'resource_kind': 'hpc',
+                    'selector': selector, 'resource_kind': 'hpc',
                     'workspace': plan['manifest']['workspace'],
                     'acquired_record_unit': arguments['acquired_record_unit']},
         selection=())

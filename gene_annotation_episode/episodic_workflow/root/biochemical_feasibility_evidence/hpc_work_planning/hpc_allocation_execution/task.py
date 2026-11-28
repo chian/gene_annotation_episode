@@ -70,8 +70,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.jobs.hpc.biochemi
     forecast_metric, measured_value, pbs_resource_metrics, physical_attempt_key)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
-from gene_annotation_episode.episodic_workflow.episode_support.records.biochemical_feasibility_evidence.domain import (
-    RECORD_SCHEMAS)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
     INSTRUCTIONS as KNOWLEDGE_INSTRUCTIONS, ToolKnowledge)
 
@@ -82,8 +80,6 @@ CHILD_SLOTS = {'launch': _PREFIX + 'execution_job_submission',
 SERVICES = ('job_access', 'estimate_table')
 MODEL_ROLE = 'REASONING'
 PROJECT_DIRECTORY = '/lus/flare/projects/BioReason-Aurora-Test'
-MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                         'result_available')
 MONITOR_SELECTION = ('monitoring_progress_refs', 'monitoring_execution_state', 'monitoring_result_available',
                      'monitoring_observed_at_unix_seconds', 'monitoring_committed_record_refs',
                      'monitoring_progress_snapshots')
@@ -182,24 +178,16 @@ TOOL_CATALOG = {
     'hpc_allocation_order': ('Reorder original pending units at the next unit boundary, retaining all unstarted '
                              'work.', obj({'plan_ref': _TEXT, 'unit_ids': _STRINGS})),
 }
-# The children the model may commission (the old ``launch``, ``monitor`` and ``results`` roles). The commission is
-# built in ``messages/msg_to_child.py`` from these arguments and the summary.
+# The children the model may commission (the old ``launch``, ``monitor`` and ``results`` roles). The decision names the
+# step; the fields of a monitor or results commission are filled in ``messages/msg_to_child.py``.
 CHILD_CATALOG = {
     'launch': ('Commission the launch of one frozen plan on its explicit resource; returns the received handoff '
                'reference. Launched once per plan.', obj({'plan_ref': _TEXT})),
     'monitor': ('Commission the monitor child to report the state of one execution target (a handoff handle). This '
                 'parent requests information; it never polls here.',
-                obj({'target_handle': _TEXT,
-                     'requested_fields': {'type': 'array', 'uniqueItems': True,
-                                          'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
-                     'known_progress_refs': {'type': 'array', 'items': _TEXT},
-                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
-                                                          'items': {'type': 'string',
-                                                                    'enum': sorted(RECORD_SCHEMAS)}}})),
+                obj({})),
     'results': ('Commission the result-acquisition child for actual investigation of result files of a received '
-                'handoff; known parsing is done directly with hpc_results.',
-                obj({'handoff_ref': _TEXT, 'selector': {'type': 'object'}},
-                    required=['handoff_ref', 'selector'])),
+                'handoff; known parsing is done directly with hpc_results.', obj({})),
 }
 
 

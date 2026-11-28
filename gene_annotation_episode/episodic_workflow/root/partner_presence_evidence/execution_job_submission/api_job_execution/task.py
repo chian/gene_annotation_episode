@@ -6,8 +6,7 @@ Each decision the model selects one of: ``service_operation`` (one operation of 
 ``capabilities`` (the caller-bound resource configuration), ``wait`` (only for a service job that continues
 remotely: assignment version ``api_service_assignment``), and, when the settings name the libraries,
 ``launch_instructions`` and ``tool_knowledge`` lookups. This episode has no ``reason`` action (the old launch loop
-without the reasoning path). The model's ``report_update`` (its current interpretation for the parent) rides in the
-arguments of the unit it selects. The task offers a
+without the reasoning path). The task offers a
 unit at every decision and never ends the Episode: the yield controller does. The old goal text replaced the default
 instructions (``replaces_default_instructions``); it is the instruction text here.
 
@@ -56,8 +55,7 @@ ACTION_TEXT = (
     ' Each answer selects one action: action=service_operation with operation (a name of the catalog) and '
     'arguments_json (the operation arguments as JSON text); action=capabilities to read the caller-bound resource '
     'configuration and recorded inventory (no discovery, no selection); action=wait with arguments_json naming the '
-    'service job and condition, only when a wait is offered. Give report_update, your current interpretation for '
-    'the parent, with every answer.')
+    'service job and condition, only when a wait is offered.')
 WAIT_TEXT = (' A wait is offered because this assignment is a service job that continues remotely: use it to let '
              'the job run; it does not establish the job state.')
 LOOKUP_ACTIONS = {'launch_instructions': ('launch_instructions_directory', LAUNCH_INSTRUCTIONS, LaunchInstructions),
@@ -100,9 +98,9 @@ def selected_execution_task(summary, settings):
 
 def output_schema(actions):
     return {'type': 'object', 'additionalProperties': False,
-            'required': ['action', 'operation', 'arguments_json', 'report_update'],
+            'required': ['action', 'operation', 'arguments_json'],
             'properties': {'action': {'enum': list(actions)}, 'operation': {'type': 'string'},
-                           'arguments_json': {'type': 'string'}, 'report_update': {'type': 'string'}}}
+                           'arguments_json': {'type': 'string'}}}
 
 
 def instructions(summary, settings):
@@ -139,8 +137,7 @@ def decide(summary, ctx):
                                       'result_refs': summary['result_refs'], 'completed': summary['completed'],
                                       'facts': summary['facts']},
                'current_credit': summary['credit'], 'controller': summary['controller'],
-               'time_accounting': time_accounting(ctx.clock.progress_time),
-               'current_report_update': summary['report_update']}
+               'time_accounting': time_accounting(ctx.clock.progress_time)}
     context.update(ctx.services['job_access'].read('api_decision_context', summary['resource_id'],
                                                    summary['service']))
     task = selected_execution_task(summary, ctx.settings)
@@ -177,20 +174,18 @@ def action(response, summary, records, ctx):
     if invalid:
         return fix_request('REASONING', schema, response, invalid)
     selected = response['action']
-    report = {'report_update': response['report_update']}
     if selected == 'service_operation':
         return ToolCall('service_operation', {
             'operation': response['operation'], 'arguments': arguments, 'resource_id': summary['resource_id'],
             'service': summary['service'], 'algorithm': summary['algorithm'], 'database': summary['database'],
             'scope': summary['scope'], 'request': summary['request'], 'input_refs': summary['input_refs'],
-            'immutable_input_versions': summary['immutable_input_versions'], **report})
+            'immutable_input_versions': summary['immutable_input_versions']})
     if selected == 'capabilities':
-        return ToolCall('capabilities', {'resource_id': summary['resource_id'], 'service': summary['service'],
-                                         **report})
+        return ToolCall('capabilities', {'resource_id': summary['resource_id'], 'service': summary['service']})
     if selected == 'wait':
         return ToolCall('wait', {'resource_id': summary['resource_id'], 'service': summary['service'],
-                                 'condition': arguments, 'handoff_refs': summary['handoff_refs'], **report})
-    return ToolCall(selected, {'name': response['operation'], 'lookup': arguments, **report})
+                                 'condition': arguments, 'handoff_refs': summary['handoff_refs']})
+    return ToolCall(selected, {'name': response['operation'], 'lookup': arguments})
 
 
 def required_member(service, member):

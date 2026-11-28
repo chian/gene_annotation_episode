@@ -37,11 +37,52 @@ kind and the workspace of the handed-off target are those of the plan whose laun
 read them from the handoff target), with the one handoff record in custody, the result sources and artifacts earlier
 results children of this handoff returned (the old initial known records) and the acquired-record unit."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
 
+from gene_annotation_episode.episodic_workflow.episode_support.forms.partner_presence_evidence.execution_contracts import (
+    obj)
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.records.partner_presence_evidence.domain import (
+    RECORD_SCHEMAS)
 from ..task import (EXECUTION_SELECTION, LAUNCH_JOB_INSTRUCTIONS, LAUNCH_SELECTION, MONITOR_SELECTION,
                     PREDICTION_SELECTION, RESULTS_SELECTION)
 
 INITIAL_REPORT = 'nothing yet'
+MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
+                         'result_available')
+_TEXT = {'type': 'string', 'minLength': 1}
+FORMS = {
+    'launch': obj({'launch_instructions': {'type': 'object'}}, required=[]),
+    'monitor': obj({'requested_fields': {'type': 'array', 'uniqueItems': True,
+                                         'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
+                    'known_progress_refs': {'type': 'array', 'items': _TEXT},
+                    'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
+                                                         'items': {'type': 'string',
+                                                                   'enum': sorted(RECORD_SCHEMAS)}}},
+                   required=['requested_fields', 'permitted_committed_record_types']),
+    'results': obj({'selector': {'type': 'object'}, 'constraints': {'type': 'object'}}, required=['selector']),
+}
+FILL_INSTRUCTIONS = {
+    'launch': ('Fill the commission of the launch child for the frozen plan named in `step`. launch_instructions is '
+               'the selection of launch instruction sections for this launch, when you have one.'),
+    'monitor': ('Fill the commission of the monitor child for the execution target named in `step`: the exposed '
+                'fields it may observe, the progress observations you already have of this target, and the record '
+                'types whose committed records it may return.'),
+    'results': ('Fill the commission of the result-acquisition child for the handoff named in `step`: the selector '
+                'of the requested results and, when you have one, the constraints.')}
+
+
+def _filled(slot, context):
+    """The commission's fields the sender chooses, filled by the model of this episode for the child ``slot``."""
+    schema = FORMS[slot]
+    answer = episode_model().ask('message_to_child', FILL_INSTRUCTIONS[slot], context, schema)
+    invalid = form_problems(answer, schema)
+    while invalid:
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
+                                     {'your_answer': answer, 'invalid': invalid}, schema)
+        invalid = form_problems(answer, schema)
+    return answer
 
 
 def _sister_assignment(summary, view):
@@ -76,6 +117,8 @@ def msg_to_child(slot, arguments, summary):
     if slot == 'launch':
         plan = next(item for item in view['plans'] if item['plan_ref'] == arguments['plan_ref'])
         launch = plan['launch_assignment']
+        chosen = _filled('launch', {'step': {'selection': slot, 'plan_ref': plan['plan_ref']},
+                                    'plan': {'plan_id': plan['plan_id'], 'manifest': plan['manifest']}})
         resource_id = view['commission']['resource_id']
         handed_off = [resource_id] if any(item['handoff_refs'] for item in summary['launches']
                                           if item['plan_ref'] == plan['plan_ref']) else []
@@ -89,21 +132,23 @@ def msg_to_child(slot, arguments, summary):
                       'handoff_unit': arguments['handoff_unit'],
                       'acquired_record_unit': arguments['acquired_record_unit'],
                       'scope': summary['scope'], 'received_handoff_resources': handed_off}
-        if 'launch_instructions' in arguments:
-            assignment['launch_instructions'] = arguments['launch_instructions']
+        if 'launch_instructions' in chosen:
+            assignment['launch_instructions'] = chosen['launch_instructions']
         return ChildMessage(
             objective='Launch the frozen plan ' + plan['plan_id'] + ' on resource ' + resource_id
                       + ' and return its usable handoff',
             message={'initial_report': INITIAL_REPORT, 'plan_ref': plan['plan_ref'], 'hpc_execution_job': job},
             assignment=assignment, selection=LAUNCH_SELECTION)
     if slot == 'monitor':
+        chosen = _filled('monitor', {'step': {'selection': slot, 'target_handle': arguments['target_handle']},
+                                     'monitors': summary['monitors']})
         return ChildMessage(
             objective='Report the state of execution target ' + arguments['target_handle'],
             message={'initial_report': INITIAL_REPORT},
             assignment={'version': 'monitor_assignment', 'target_handle': arguments['target_handle'],
-                        'requested_fields': list(arguments['requested_fields']),
-                        'known_progress_refs': list(arguments.get('known_progress_refs', [])),
-                        'permitted_committed_record_types': list(arguments['permitted_committed_record_types']),
+                        'requested_fields': list(chosen['requested_fields']),
+                        'known_progress_refs': list(chosen.get('known_progress_refs', [])),
+                        'permitted_committed_record_types': list(chosen['permitted_committed_record_types']),
                         'information_unit': arguments['information_unit']},
             selection=MONITOR_SELECTION)
     if slot == 'results':
@@ -112,15 +157,17 @@ def msg_to_child(slot, arguments, summary):
         plan = next(item for item in view['plans'] if item['plan_ref'] == launched['plan_ref'])
         kind = next(iter(plan['launch_assignment']['requests'].values()))['resource_kind']
         earlier = [report for report in summary['acquisitions'] if report['handoff_ref'] == handoff_ref]
+        chosen = _filled('results', {'step': {'selection': slot, 'handoff_ref': handoff_ref},
+                                     'manifest': plan['manifest'], 'acquisitions': earlier})
         assignment = {'version': 'execution_results_assignment', 'handoff_ref': [handoff_ref],
-                      'selector': arguments['selector'], 'resource_kind': kind,
+                      'selector': chosen['selector'], 'resource_kind': kind,
                       'workspace': plan['manifest']['workspace'],
                       'acquired_record_unit': arguments['acquired_record_unit'],
                       'initial_result_refs': [ref for report in earlier for ref in report['result_refs']],
                       'initial_result_artifact_refs': [ref for report in earlier
                                                        for ref in report['result_artifact_refs']]}
-        if 'constraints' in arguments:
-            assignment['constraints'] = arguments['constraints']
+        if 'constraints' in chosen:
+            assignment['constraints'] = chosen['constraints']
         return ChildMessage(objective='Acquire the requested results of the handed-off execution',
                             message={'initial_report': INITIAL_REPORT}, assignment=assignment,
                             selection=RESULTS_SELECTION)

@@ -88,8 +88,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.ge
 from gene_annotation_episode.episodic_workflow.episode_support.forms.boundary_validation import ModelOutputError
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
     fix_request, form_problems, missing)
-from gene_annotation_episode.episodic_workflow.episode_support.records.gene_context_evidence.domain import (
-    RECORD_SCHEMAS)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import (
     time_accounting, yield_table)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_knowledge import (
@@ -104,8 +102,6 @@ CHILD_SLOTS = {'hpc_prediction': _PREFIX + 'hpc_resource_prediction',
 SERVICES = ('job_access', 'estimate_table')
 MODEL_ROLE = 'REASONING'
 PROJECT_DIRECTORY = '/lus/flare/projects/BioReason-Aurora-Test'
-MONITOR_FIELD_OPTIONS = ('execution_status', 'measurements', 'log_windows', 'committed_record_refs', 'dependencies',
-                         'result_available')
 # The return fields each commission selects, among the selectable ones the child's own return form declares: the old
 # receivers' typed forms (``hpc_report_form``, ``hpc_launch_report_form`` with ``execution_handoff_refs``, the
 # monitor's progress observations). The results child returns ``execution_result_refs`` and ``execution_completed``
@@ -217,19 +213,10 @@ CHILD_CATALOG = {
                'reference. Launched once per plan.', obj({'plan_ref': _TEXT})),
     'monitor': ('Commission the monitor child to report the state of one execution target (a handoff handle). This '
                 'parent requests information; it never polls here.',
-                obj({'target_handle': _TEXT,
-                     'requested_fields': {'type': 'array', 'uniqueItems': True,
-                                          'items': {'type': 'string', 'enum': list(MONITOR_FIELD_OPTIONS)}},
-                     'known_progress_refs': {'type': 'array', 'items': _TEXT},
-                     'permitted_committed_record_types': {'type': 'array', 'uniqueItems': True,
-                                                          'items': {'type': 'string',
-                                                                    'enum': sorted(RECORD_SCHEMAS)}}})),
+                obj({'target_handle': _TEXT})),
     'results': ('Commission the result-acquisition child for actual investigation of result files of the attached '
-                'handoff of one plan; known parsing is done directly with hpc_results. selector is the generic '
-                'native selector: paths, or one path with offset and limit.',
-                obj({'plan_ref': _TEXT, 'selector': {'type': 'object'},
-                     'known_result_refs': {'type': 'array', 'items': _TEXT}},
-                    required=['plan_ref', 'selector'])),
+                'handoff of one plan; known parsing is done directly with hpc_results.',
+                obj({'plan_ref': _TEXT})),
 }
 
 
@@ -1305,9 +1292,6 @@ def action(response, summary, records, ctx):
             invalid.append(missing(['selection', 'arguments', 'plan_ref'], arguments['plan_ref'], plans))
         if 'handoff_ref' in arguments and not records.holds(arguments['handoff_ref']):
             invalid.append({'at': ['selection', 'arguments', 'handoff_ref'], 'rule': 'record_not_held'})
-        invalid += [{'at': ['selection', 'arguments', 'known_result_refs', str(index)], 'rule': 'record_not_held'}
-                    for index, reference in enumerate(arguments.get('known_result_refs') or [])
-                    if not records.holds(reference)]
     if invalid:
         return fix_request(MODEL_ROLE, generation_schema(schema), response, invalid)
     selection = decoded['selection']

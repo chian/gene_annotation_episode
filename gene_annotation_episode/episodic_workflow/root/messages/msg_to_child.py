@@ -6,7 +6,9 @@ per slot, written against that head's own
 axis folder, and nothing here checks a commission: one the head does not admit, or that names a record the root
 does not hold, fails where the head is built.
 
-A commission carries controlled data only. Nothing in it was written by a model:
+A commission carries controlled data only. The step is the task's decision; what else a head is told is made here: by
+code where it is a fact (records, settings, scores) and by this episode's model where it is a choice of what to tell
+(``sequence_homology_evidence``: which candidate organisms). The facts:
 
 - the objective, a fixed sentence of this file for each axis;
 - the head's selection (its evidence-axis option, thought pattern and tools), which the root's settings give for
@@ -34,7 +36,9 @@ annotations: the root makes none). Credit and finding are always returned.
 ``messages/read_from_child.py`` reads exactly these fields."""
 from episode_runtime import ChildMessage
 
-from ..credit import AXIS_CREDIT_UNITS, OPERATIONAL_CREDIT_UNITS
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import filled_form
+
+from ..credit import AXIS_CREDIT_UNITS, OPERATIONAL_CREDIT_UNITS, feature_records
 
 TASK_VERSION = 'evidence_axis_task'
 TASK_KIND = 'whole_axis_findings'
@@ -70,12 +74,23 @@ def returned(slot, summary):
     return summary['axes'][slot]['record_refs']
 
 
+# What the root's model is told when it fills what the annotation finder is told of the organism.
+ORGANISM_TEXT = ('The root has decided to commission the annotation finder on one feature call (feature_call). Fill what '
+                 'that head is told of the organism: which of the candidate taxa the root holds (organism_candidates: the '
+                 'leading candidate, the vaguer candidates on its lineage and its leading rival, each with its score and '
+                 'role) are passed with the commission. The head reads them by degree, to judge the organisms of its '
+                 'database hits, and names the leading one to its claim step. Answer with the taxon ids to pass, each '
+                 'from the list.')
+
+
 def sequence_homology_evidence(arguments, summary):
     """A101. The scope records in ``scope_refs``; no proposed annotation (the root has none: this head finds the
     candidate annotations, joins the names that are one function itself and makes the claims of its leading ones); the
     one feature record it is commissioned on with what that names (its protein: what this head works on) and the
     records this head returned from its earlier commissions on that feature record; and the credit units of its
-    operational children."""
+    operational children. Which of the candidate organisms the root holds are passed is the one choice of what to tell:
+    the root's model names their taxon ids (``filled_form``; the message is that filled form) and code copies their
+    rows as the root holds them."""
     slot = 'sequence_homology_evidence'
     feature_ref = arguments['feature_ref']
     earlier = summary['axes'][slot]['on_feature'].get(feature_ref, {'record_refs': []})    # none: its first commission
@@ -87,10 +102,22 @@ def sequence_homology_evidence(arguments, summary):
         'context': {'evidence_task': evidence_task(slot, 'A101')},
         'scope': summary['scope'], 'scope_refs': summary['scope_refs'],
         'child_credit_units': dict(OPERATIONAL_CREDIT_UNITS)}
-    if arguments.get('organism_candidates'):
-        assignment['organism_candidates'] = arguments['organism_candidates']
+    held, told = summary['organism']['passed_down'], {}
+    if held:
+        call = feature_records(summary)[feature_ref]
+        told = filled_form(
+            'message_to_child', ORGANISM_TEXT,
+            {'feature_call': {name: call[name] for name in ('kind', 'strand', 'start', 'end', 'score', 'strongest_hit')
+                              if name in call}, 'organism_candidates': held},
+            {'type': 'object', 'additionalProperties': False, 'required': ['organism_taxon_ids'],
+             'properties': {'organism_taxon_ids': {'type': 'array', 'uniqueItems': True, 'items': {
+                 'type': 'integer', 'enum': [row['taxon_id'] for row in held]}}}},
+            lambda form: [])
+        passed = [row for row in held if row['taxon_id'] in told['organism_taxon_ids']]
+        if passed:
+            assignment['organism_candidates'] = passed
     return ChildMessage(objective='Find what the sequence-homology evidence shows the assigned subject to be',
-                        message={}, assignment=assignment, selection=SELECTION[slot])
+                        message=told, assignment=assignment, selection=SELECTION[slot])
 
 
 def structural_homology_evidence(arguments, summary):

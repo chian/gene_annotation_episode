@@ -35,7 +35,7 @@ def internal_summary(view):
             summary['handoff_refs'] = list(dict.fromkeys([*summary['handoff_refs'], *report['handoff_refs']]))
             summary['adapter_facts'] = {**summary['adapter_facts'], **report['adapter_facts']}
             status, shown_result, feedback = 'completed', {'finding': result['finding']}, None
-            name, shown = unit['slot'], unit['arguments']
+            name, shown = unit['slot'], {}
         else:
             name, outcome = unit['tool'], unit['outcome']
             status, shown_result, feedback = outcome['status'], outcome.get('result'), outcome.get('feedback')

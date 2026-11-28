@@ -13,10 +13,10 @@ reference sequence is a candidate; ``CREDIT_TEXT`` says how the credit counts).
 
 Children. The head's child episodes in the A101 tree are ``bvbrc_blast``, ``bvbrc_msa``, ``bvbrc_metacats`` and ``all_vs_all``
 (HMMER later). A child is declared in ``CHILD_SLOTS`` when its episode is built (the runner
-refuses a declared slot with no episode behind it), together with its commission in ``COMMISSIONS``. The model is the
-router: for a child it answers with the slot and the controlled fields of that slot's commission
-(``commission_fields``); it writes no assignment, objective or message. ``msg_to_child`` builds the child's
-assignment, in the child's own form, from those choices and the summary. A slot is offered while its commission can
+refuses a declared slot with no episode behind it), together with its commission's form in ``messages/msg_to_child.py``. The model is the
+router: for a child it answers with the slot. What the child is told is not a decision of the task: the commission's form
+(``commission_fields``) is filled where the message is made, and ``msg_to_child`` builds the child's
+assignment, in the child's own form, from the filled form and the summary. A slot is offered while its commission can
 be stated from what this episode holds. A BV-BRC job a child launched and returned parked is always finished
 (``resume_action``: the episode does not stop while one is parked, and once it is due, or when nothing else is worth its
 cost, its resume is the unit; the rule is the system's, ``method_loop.episode_type``). The service ``job_access`` is read for the bound resources a commission or a
@@ -46,7 +46,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.forms.sequence_ho
     ModelOutputError)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.presentation import extend_context
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
-    fix_request, form_problems, missing)
+    fix_request, form_problems)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.sequence_homology_evidence.action_transport import (
     decode_response, generation_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.records.progress_views import time_accounting
@@ -55,12 +55,6 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.sequence_
 from gene_annotation_episode.episodic_workflow.episode_support.records.sequence_homology_evidence.domain import obj
 from gene_annotation_episode.episodic_workflow.episode_support.tools.sequence_homology_evidence.tools import (
     ToolRegistry)
-from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
-    bvbrc_blast_search as bvbrc)
-from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
-    all_vs_all_run as all_vs_all)
-from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
-    bvbrc_msa_alignment as msa)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_job_child import (
     seconds_between)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.pairwise_blast_comparison import (
@@ -70,26 +64,17 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
 from gene_annotation_episode.episodic_workflow.episode_support.tools.tool_catalog import ScientificToolLibrary
 from gene_annotation_episode.episodic_workflow.episode_support.tools.unit_outcomes import failure_outcome
 
+from .credit import best_arguments
 from .goal import GOAL
+from .messages.msg_to_child import commission_fields
 
 HEAD = 'sequence_homology_evidence'
-# The child episodes that are built, by slot. A child is added here with its entries in ``COMMISSIONS``,
-# ``CHILD_DESCRIPTIONS`` and ``SELECTABLE`` and its builder in ``messages/msg_to_child.py``.
+# The child episodes that are built, by slot. A child is added here with its entries in
+# ``CHILD_DESCRIPTIONS`` and ``SELECTABLE`` and its form and builder in ``messages/msg_to_child.py``.
 CHILD_SLOTS = {'bvbrc_blast': 'sequence_homology_evidence/bvbrc_blast',
                'bvbrc_msa': 'sequence_homology_evidence/bvbrc_msa',
                'bvbrc_metacats': 'sequence_homology_evidence/bvbrc_metacats',
                'all_vs_all': 'sequence_homology_evidence/all_vs_all'}
-# What the model supplies to commission each slot: a function of (summary, resources) that returns
-# ``(properties, required)`` of controlled values, or ``None`` while the commission cannot be stated.
-COMMISSIONS = {'bvbrc_blast': lambda summary, resources: bvbrc_blast_fields(summary, resources),
-               'bvbrc_msa': lambda summary, resources: bvbrc_msa_fields(summary, resources),
-               'bvbrc_metacats': lambda summary, resources: bvbrc_metacats_fields(summary, resources),
-               'all_vs_all': lambda summary, resources: all_vs_all_fields(summary, resources)}
-# The programs the head commissions: those its credit can score. The A101 subscore (``route_native_grading``) scores the
-# sheet of a ``blastp`` search; for any other program it raises (``a101_translated_or_nucleotide_map_not_bound``,
-# ``a101_original_protein_mapping_required``), which would end the run (offline run O3). The child itself takes every
-# program of the service.
-COMMISSION_PROGRAMS = ('blastp',)
 SERVICES = ('job_access',)
 
 # The common tool names a selected tool may not reuse.
@@ -164,7 +149,7 @@ PARKED_TEXT = ('A parked job is always finished: this episode does not end while
                'its continuation (until extracted) as the next unit without asking you; before then you may do other '
                'work worth its cost.')
 # What the model is told of each child it may commission: what the child does, the controlled fields of its
-# commission (the model chooses values; code builds the child's assignment) and what comes back. A child's entry is
+# commission (filled where the message is made; code builds the child's assignment) and what comes back. A child's entry is
 # added with its commission.
 CHILD_DESCRIPTIONS = {
     'bvbrc_blast': (
@@ -172,7 +157,7 @@ CHILD_DESCRIPTIONS = {
         'service (the Homology application, run on the owner\'s account): the identification of the query from the best '
         'hits of the database (when the search is extracted, each distinct product the hits carry is a candidate of vocabulary '
         'product, with the score of its hits\' alignments over your scope, and is counted as soon as the search is extracted; '
-        'product is BV-BRC\'s name of a feature; a hit with no product names no candidate). ' + CREDIT_TEXT + ' Fill the five fields of its commission: query_ref (a sequence of '
+        'product is BV-BRC\'s name of a feature; a hit with no product names no candidate). ' + CREDIT_TEXT + ' Its commission has five fields, filled when the message to the child is made, not in your answer: query_ref (a sequence of '
         'your scope; held_sequences gives the molecule of each), program (only blastp is offered: a protein query against '
         'a protein database), database (bacteria-archaea holds the proteins of the '
         'reference and representative bacterial and archaeal genomes; viral-reference holds the proteins of the '
@@ -208,7 +193,7 @@ CHILD_DESCRIPTIONS = {
         'candidate, the measurement in one more test, msa, counts the regions of the target (windows of consecutive residues) '
         'in which this alignment has a distinguishing site where the target carries the group\'s residue and no earlier '
         'alignment you hold had one. An alignment that shows such sites only in regions already shown earns nothing. '
-        'The top two candidates already on your list that undergo this test earn the difference of their moves. ' + CREDIT_TEXT + ' Fill the six fields of its commission: query_ref (a protein sequence of your scope), '
+        'The top two candidates already on your list that undergo this test earn the difference of their moves. ' + CREDIT_TEXT + ' Its commission has six fields, filled when the message to the child is made, not in your answer: query_ref (a protein sequence of your scope), '
         'search_ref (a held graded BV-BRC search of that query; msa_options shows each with the product candidates you '
         'admitted from it), candidates (two or more of those product names, exactly as shown), per_candidate (2 to 20 '
         'sequences of each), resource_id (a bvbrc resource of bound_resources) and until. While a child runs, you do nothing else: your next decision comes after it returns. What until '
@@ -233,7 +218,7 @@ CHILD_DESCRIPTIONS = {
         'trying clusterings and committing one. The committed clustering is graded: for each candidate with sequences in the set, '
         'the measurement in one more test, cluster, is the share of that candidate\'s sequences that fall in the target\'s cluster '
         '(0 to 1; about 1 when they cluster with the target, 0 when none does). The top two candidates already on your list that undergo '
-        'this test earn the difference of their moves. ' + CREDIT_TEXT + ' Fill the four fields of its commission: query_ref (a protein '
+        'this test earn the difference of their moves. ' + CREDIT_TEXT + ' Its commission has four fields, filled when the message to the child is made, not in your answer: query_ref (a protein '
         'sequence of your scope), search_ref (a held graded BV-BRC search of that query; msa_options shows each with the product '
         'candidates you admitted from it), candidates (two or more of those product names, exactly as shown) and per_candidate (2 '
         'to 20 sequences of each). The child works to its end in this one commission '
@@ -256,7 +241,7 @@ CHILD_DESCRIPTIONS = {
         'measured by the regions of the target (windows of consecutive residues) in which this analysis confirms a site and no '
         'earlier analysis did: an analysis of another alignment that confirms sites in the same regions adds nothing. '
         'A second analysis of the same '
-        'alignment is not made. ' + CREDIT_TEXT +' Fill the four fields of its commission: query_ref (the alignment\'s target), '
+        'alignment is not made. ' + CREDIT_TEXT +' Its commission has four fields, filled when the message to the child is made, not in your answer: query_ref (the alignment\'s target), '
         'alignment_ref (a row_ref of metacats_options), resource_id (a bvbrc resource of '
         'bound_resources) and until. While a child runs, you do nothing '
         'else: your next decision comes after it returns. What until means: with until launched the child estimates the '
@@ -345,75 +330,6 @@ def profile_scan_options(summary, resources, databases):
                                    'resource_id': {'enum': list(resources)}})})]
 
 
-def bvbrc_blast_fields(summary, resources):
-    """The commission of ``bvbrc_blast``: the query among the scope's held sequences, the program, the precomputed BV-BRC
-    database and the BV-BRC resource, each from a fixed set. Not offered while the scope holds no sequence or no BV-BRC
-    resource is bound."""
-    queries = [ref for ref in summary['targets'] if ref in summary['held_sequences']]
-    services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
-    if not queries or not services:
-        return None
-    properties = {'query_ref': {'enum': queries}, 'program': {'enum': list(COMMISSION_PROGRAMS)},
-                  'database': {'enum': list(bvbrc.DATABASES)}, 'resource_id': {'enum': services},
-                  'until': {'enum': list(bvbrc.UNTIL)}}
-    return properties, list(properties)
-
-
-def bvbrc_msa_fields(summary, resources):
-    """The commission of ``bvbrc_msa``: the target and the held graded BV-BRC search (each from the held ones that admit
-    at least two product candidates for it), the candidates (two or more of the admitted names), the number of sequences
-    per candidate and the BV-BRC resource, each from a fixed set. Not offered while no held graded BV-BRC search admits two
-    product candidates or no BV-BRC resource is bound."""
-    options = [item for item in summary['msa_options'] if len(item['candidates']) >= msa.MINIMUM_CANDIDATES
-               and summary['held_sequences'].get(item['query_ref']) == 'protein']
-    services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
-    if not options or not services:
-        return None
-    names = list(dict.fromkeys(name for item in options for name in item['candidates']))
-    properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
-                  'search_ref': {'enum': [item['search_ref'] for item in options]},
-                  'candidates': {'type': 'array', 'uniqueItems': True, 'minItems': msa.MINIMUM_CANDIDATES,
-                                 'items': {'enum': names}},
-                  'per_candidate': {'type': 'integer', 'minimum': msa.PER_CANDIDATE_RANGE[0],
-                                    'maximum': msa.PER_CANDIDATE_RANGE[1]},
-                  'resource_id': {'enum': services}, 'until': {'enum': list(bvbrc.UNTIL)}}
-    return properties, list(properties)
-
-
-def all_vs_all_fields(summary, resources):
-    """The commission of ``all_vs_all``: the target and the held graded BV-BRC search (each from the held ones that admit at least
-    two product candidates for it), the candidates (two or more of the admitted names) and the number of sequences per candidate. Not
-    offered while no held graded BV-BRC search admits two product candidates. (The child runs on a local resource and its model
-    chooses the clustering tuning: neither is a field of the commission.)"""
-    options = [item for item in summary['msa_options'] if len(item['candidates']) >= all_vs_all.MINIMUM_CANDIDATES
-               and summary['held_sequences'].get(item['query_ref']) == 'protein']
-    if not options:
-        return None
-    names = list(dict.fromkeys(name for item in options for name in item['candidates']))
-    properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
-                  'search_ref': {'enum': [item['search_ref'] for item in options]},
-                  'candidates': {'type': 'array', 'uniqueItems': True, 'minItems': all_vs_all.MINIMUM_CANDIDATES,
-                                 'items': {'enum': names}},
-                  'per_candidate': {'type': 'integer', 'minimum': all_vs_all.PER_CANDIDATE_RANGE[0],
-                                    'maximum': all_vs_all.PER_CANDIDATE_RANGE[1]}}
-    return properties, list(properties)
-
-
-def bvbrc_metacats_fields(summary, resources):
-    """The commission of ``bvbrc_metacats``: the alignment (a held data-product row of kind ``multiple_sequence_alignment``
-    with at least two candidate groups of at least two sequences: ``metacats_options``), its target and the
-    BV-BRC resource (the p-value is fixed, not a field), each from a fixed set. Not offered while no such alignment is held or no BV-BRC resource is bound."""
-    options = summary['metacats_options']
-    services = [name for name, kind in resources.items() if kind == bvbrc.ROUTE_KIND]
-    if not options or not services:
-        return None
-    properties = {'query_ref': {'enum': list(dict.fromkeys(item['query_ref'] for item in options))},
-                  'alignment_ref': {'enum': [item['alignment_ref'] for item in options]},
-                  'resource_id': {'enum': services},
-                  'until': {'enum': list(bvbrc.UNTIL)}}
-    return properties, list(properties)
-
-
 def bvbrc_searches_view(searches, now, msa=False):
     """The BV-BRC searches this episode holds as the model sees them at ``now`` (the decision's recorded time): each with its
     state, whether it is outstanding, and for an outstanding one the seconds since its launch and the seconds still
@@ -433,29 +349,20 @@ def bvbrc_searches_view(searches, now, msa=False):
     return shown
 
 
-def commission_fields(slot, summary, resources):
-    """What the model supplies to commission ``slot``, as ``(properties, required)``: controlled values only.
-    ``None`` while this episode holds nothing the commission could be chosen from: the slot is then not offered.
-    ``msg_to_child`` builds the child's assignment from these fields and the summary; the model writes no
-    assignment, objective or message."""
-    return COMMISSIONS[slot](summary, resources)
-
-
 def offered_children(summary, resources):
     """The children this decision offers: those whose commission this episode can state now."""
     return [slot for slot in CHILD_SLOTS if commission_fields(slot, summary, resources) is not None]
 
 
-def child_option(slot, summary, resources):
-    """One child the model may commission: the slot, the controlled fields of its commission
-    (``commission_fields``) and ``selection``, the optional return fields the commission may select from what the
+def child_option(slot):
+    """One child the model may commission: the slot (what the child is told is made in ``messages/msg_to_child.py``)
+    and ``selection``, the optional return fields the commission may select from what the
     child declares; a child that declares none has no ``selection`` (an array schema needs its ``items``, and an
     ``enum`` of no names admits nothing)."""
-    properties, required = commission_fields(slot, summary, resources)
-    properties = {'kind': {'const': 'episode_child'}, 'slot': {'const': slot}, **properties}
+    properties = {'kind': {'const': 'episode_child'}, 'slot': {'const': slot}}
     if SELECTABLE[slot]:
         properties['selection'] = {'type': 'array', 'uniqueItems': True, 'items': {'enum': SELECTABLE[slot]}}
-    return obj(properties, required=['kind', 'slot', *required])
+    return obj(properties, required=['kind', 'slot'])
 
 
 def selection_schema(summary, tools, resources, databases):
@@ -464,7 +371,7 @@ def selection_schema(summary, tools, resources, databases):
                     'arguments': row.get('input_schema', OPEN)}) for row in tools]
     options.extend(pairwise_options(summary, resources))
     options.extend(profile_scan_options(summary, resources, databases))
-    options.extend(child_option(slot, summary, resources) for slot in offered_children(summary, resources))
+    options.extend(child_option(slot) for slot in offered_children(summary, resources))
     return obj({'selection': {'anyOf': options}})
 
 
@@ -617,7 +524,7 @@ def action(response, summary, records, ctx):
     if not invalid:
         chosen, held = answer['selection'], summary['held_sequences']
         given = chosen.get('arguments', {})
-        at = ['selection', 'arguments'] if chosen['kind'] == 'tool' else ['selection']
+        at = ['selection', 'arguments']
         if chosen.get('tool') == PAIRWISE_TOOL:
             queries, references = PROGRAM_MOLECULES[given['program']]
             if held[given['query_ref']] not in queries or held[given['reference_ref']] not in references:
@@ -631,27 +538,17 @@ def action(response, summary, records, ctx):
         if chosen.get('tool') == PROFILE_TOOL and held[given['query_ref']] != 'protein':
             invalid.append({'at': [*at, 'query_ref'], 'rule': 'profile_scan_takes_a_protein_query',
                             'choose_from': [ref for ref, molecule in held.items() if molecule == 'protein']})
-        if chosen.get('slot') == 'bvbrc_blast' and held[chosen['query_ref']] != 'protein':
-            invalid.append({'at': [*at, 'query_ref'], 'rule': 'program_does_not_take_the_query_molecule',
-                            'choose_from': [ref for ref in summary['targets'] if held.get(ref) == 'protein']})
-        if chosen.get('slot') in ('bvbrc_msa', 'all_vs_all'):
-            options = [item for item in summary['msa_options'] if item['query_ref'] == chosen['query_ref']]
-            held_search = [item for item in options if item['search_ref'] == chosen['search_ref']]
-            if not held_search:
-                invalid.append(missing([*at, 'search_ref'], chosen['search_ref'], [item['search_ref'] for item in options]))
-            for index, name in enumerate(chosen['candidates']):
-                if held_search and name not in held_search[0]['candidates']:
-                    invalid.append(missing([*at, 'candidates', index], name, held_search[0]['candidates']))
-        if chosen.get('slot') == 'bvbrc_metacats':
-            (alignment,) = [item for item in summary['metacats_options'] if item['alignment_ref'] == chosen['alignment_ref']]
-            if alignment['query_ref'] != chosen['query_ref']:
-                invalid.append(missing([*at, 'query_ref'], chosen['query_ref'], [alignment['query_ref']]))
     if invalid:
         return fix_request('REASONING', generation_schema(schema), response, invalid)
     selection = answer['selection']
     if selection['kind'] == 'episode_child':
-        arguments = {key: value for key, value in selection.items() if key not in ('kind', 'slot')}
-        return ChildCall(selection['slot'], arguments)
+        slot = selection['slot']
+        arguments = {'resources': resources,
+                     **{key: value for key, value in selection.items() if key not in ('kind', 'slot')}}
+        best = best_arguments(summary, records, slot, ctx)
+        if best is not None:
+            arguments['best'] = best
+        return ChildCall(slot, arguments)
     scope = summary['scope']
     if selection['tool'] in (PAIRWISE_TOOL, PROFILE_TOOL):
         return ToolCall(selection['tool'], {**selection['arguments'], 'scope': scope, 'organism': next(

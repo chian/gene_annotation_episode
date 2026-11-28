@@ -83,13 +83,9 @@ CHILD_SLOTS = {
     'resource_result_acquisition': 'gene_context_evidence/resource_result_acquisition',
 }
 SERVICES = ()
-# The monitor slot. Its commission is controlled values only: the handoff record of one outstanding job this episode
-# holds, what the monitor may observe of it (the monitor's own ``requested_fields`` options) and the measurements to
-# return (the monitor's selectable fields; its credit, finding and check rows are always returned).
+# The monitor slot. Its decision names the handoff record of one outstanding job this episode holds; what the monitor
+# may observe and which measurements return are filled in ``msg_to_child``.
 MONITOR = 'execution_progress_assessment'
-MONITOR_FIELDS = ('execution_status', 'result_available', 'measurements', 'log_windows')
-MONITOR_RETURN_FIELDS = ('job_returncode', 'job_duration_seconds', 'job_elapsed_seconds', 'stdout_bytes',
-                         'stderr_bytes', 'log_window_refs', 'event_receipt_refs')
 
 # The old ``_COMMON_TOOLS`` and ``process.revise``: a selected tool of the tool library may not reuse one of these
 # names (the old ``scientific_primitive_uses_common_tool_name``).
@@ -104,47 +100,6 @@ LOOKUPS = {'process.search': 'process_search', 'process.entry': 'process_entry',
 KNOWLEDGE = ('knowledge.search', 'knowledge.entry', 'knowledge.read')
 THOUGHT_FIELDS = ('id', 'name', 'description', 'use_when', 'live_alternatives', 'decision_guidance',
                   'outcome_contingencies', 'boundary')
-# What the model writes in ``assignment`` for each child (the parent's own text; the child's form admits or refuses it).
-CHILD_ASSIGNMENTS = {
-    'gene_context_evidence': 'a narrower A103 investigation: {"selection": <gene_context_evidence_selection record: '
-                             'the result.selection of process.revise, or the text "own" for your own selection>, "evidence_refs": [<records you '
-                             'hold and hand on, with every record they name that the child reads>], "constraints": '
-                             '{...}, "context": {...optional evidence_task and a103_task...}, "scope": <a scope '
-                             'within yours>, "scope_refs": [<the records the scope names>], "revision_origin": '
-                             '<revision_origin of process.revise, optional>}; your proposed annotation is inherited',
-    'execution_job_submission': 'the launch of execution work: {"version": "execution_launch_assignment", '
-                                '"requests": {<resource_id>: <closed concrete request>}, '
-                                '"immutable_input_versions": [...], "constraints": {allowed_resource_ids, '
-                                'allowed_kinds, resource_id, kind}, "launch_instructions": {...optional...}, '
-                                '"record_refs": [<every record the job inputs name>], "scope": {...optional...}, '
-                                '"scientific_task": {...optional...}, "received_handoff_resources": [...optional...]}',
-    'execution_progress_assessment': 'one check of an outstanding job you hold (one monitor visit). Its operands are '
-                                     'not those of the other children: exactly {"handoff_ref": <the handoff_ref of '
-                                     'one of the outstanding jobs>, "requested_fields": [<what the monitor may '
-                                     'observe: execution_status, result_available, measurements, log_windows>], '
-                                     '"select": [<the measurements you want returned: job_returncode, '
-                                     'job_duration_seconds, job_elapsed_seconds, stdout_bytes, stderr_bytes, '
-                                     'log_window_refs, event_receipt_refs>]}; no objective, purpose or assignment. '
-                                     'It returns its credit, the state of the job and whether its results are '
-                                     'available, with its check records',
-    'execution_result_acquisition': 'the acquisition of results: {"version": <the results assignment version>, '
-                                    '"handoff_ref": [<the one original handoff record>], "selector": {...}, '
-                                    '"resource_kind": "local"|"hpc"|"api", "workspace": <absolute path>, '
-                                    '"initial_result_refs": [...optional...], "initial_result_artifact_refs": '
-                                    '[...optional...]}',
-    'hpc_work_planning': 'the planning and execution of HPC work: {"commission_id": <a configured commission> or '
-                         '"commission_source_ref": [<one held source>] (exactly one of the two), "tool_request": '
-                         '{name, resources, arguments_json, result_reader, objective} (optional), "scope": {...}, '
-                         '"input_refs": [...optional...]}',
-    'resource_work_submission': 'the submission of resource work: {"version": "resource_launch_assignment", '
-                                '"job_request": {...}, "immutable_input_versions": [...], "constraints": {...}, '
-                                '"resource_selection": {...optional...}, "software_knowledge_refs": [...], '
-                                '"resource_knowledge_refs": [...], "launch_instructions": {...optional...}, '
-                                '"scope": {...}, "scope_refs": [...], "input_refs": [...]}',
-    'resource_result_acquisition': 'the acquisition of resource work results: {"version": <the results assignment '
-                                   'version>, "handoff": <the execution_handoff record>, '
-                                   '"requested_data_selector": {...}}',
-}
 TOOL_INSTRUCTION = (
     'Select one operation per answer: give its name in operation and its operands as JSON text in arguments_json. '
     'A lookup or a tool operation takes the operands of its entry in the callable operations. Commit a scientific '
@@ -152,11 +107,9 @@ TOOL_INSTRUCTION = (
     '"evidence_processing": {"kind": "no_applicable_evidence", ...} only where a source-grounded declaration of no '
     'applicable evidence is the finding). process.revise takes {"thought_pattern": <option ref>, "child_tool_info": '
     '[{"name": ..., "resources": ...}]}: it prepares a selection for a new child and changes no current process. A '
-    'child operation takes {"objective": <what the child should do, as text>, "purpose": <what you use its return '
-    'for>, "assignment": <the typed assignment of that child, below>, "select": [<the optional fact sources you want '
-    'returned>]}. Name every record a child will read in its assignment: a passed record does not bring the records '
-    'it names. execution_progress_assessment, offered while you hold an outstanding job, takes its own operands, '
-    'given with it. Only the numerical controller decides when your work ends. The host executes your selected '
+    'child operation takes {} (its commission is filled when it is sent). execution_progress_assessment, offered '
+    'while you hold an outstanding job, takes {"handoff_ref": <the handoff_ref of one of the outstanding jobs>}. '
+    'Only the numerical controller decides when your work ends. The host executes your selected '
     'action.')
 
 # The A103 grader: what the attachment sheet is, how it is filled, and what the credit reads from it (the sheet's
@@ -428,7 +381,6 @@ def present(summary, text, settings):
     section(parts, 'Callable operations', [{'operation': entry['name'], 'meaning': entry.get('description', ''),
                                             'operands': entry['input_schema']}
                                            for entry in [*lookups, *summary['catalog'], GRADE_ENTRY]])
-    section(parts, 'Child investigations', {slot: CHILD_ASSIGNMENTS[slot] for slot in offered_children(summary)})
     section(parts, 'Outstanding jobs (each is named by its handoff_ref)',
             [{name: job[name] for name in ('job', 'kind', 'submitted_at', 'handoff_ref', 'latest_check')}
              for job in summary['outstanding_jobs']])
@@ -476,24 +428,6 @@ def decide(summary, ctx):
     return ModelRequest('REASONING', text, context, output_schema(offered(summary, ctx.settings)))
 
 
-def child_operands(name, arguments, settings):
-    """The model's operands of a child commission: the objective and purpose texts, the typed assignment and the
-    optional fact sources it selects. The child's own values come from the settings."""
-    return {'objective': arguments['objective'], 'purpose': arguments['purpose'],
-            'assignment': arguments['assignment'], 'select': arguments.get('select', []),
-            'child_values': dict(settings.get('child_values', {}).get(name, {}))}
-
-
-def monitor_operands(arguments, settings):
-    """The model's operands of a monitor commission, controlled values only: the handoff record of one outstanding
-    job this episode holds (the only way to name the job), what the monitor may observe of it and the measurements
-    to return. ``msg_to_child`` builds the monitor's assignment from the rows this episode holds of that job; the
-    monitor's own values come from the settings."""
-    return {'handoff_ref': arguments['handoff_ref'], 'requested_fields': arguments['requested_fields'],
-            'select': arguments.get('select', []),
-            'child_values': dict(settings.get('child_values', {}).get(MONITOR, {}))}
-
-
 def action(response, summary, records, ctx):
     """Turn the model's answer into one tool call or one child commission, as given. An answer that cannot be made
     into a command gets a validity fix."""
@@ -511,45 +445,23 @@ def action(response, summary, records, ctx):
                 invalid = form_problems(arguments, {'type': 'object', 'required': ['commit'],
                                                     'properties': {'commit': records.reasoning_schema()}})
             elif name == MONITOR:
-                invalid = form_problems(arguments, {
-                    'type': 'object', 'additionalProperties': False, 'required': ['handoff_ref', 'requested_fields'],
-                    'properties': {'handoff_ref': {'type': 'string'},
-                                   'requested_fields': {'type': 'array', 'uniqueItems': True, 'minItems': 1,
-                                                        'items': {'enum': list(MONITOR_FIELDS)}},
-                                   'select': {'type': 'array', 'uniqueItems': True,
-                                              'items': {'enum': list(MONITOR_RETURN_FIELDS)}}}})
+                invalid = form_problems(arguments, {'type': 'object', 'additionalProperties': False,
+                                                    'required': ['handoff_ref'],
+                                                    'properties': {'handoff_ref': {'type': 'string'}}})
                 handoffs = [job['handoff_ref'] for job in summary['outstanding_jobs']]
                 if not invalid and arguments['handoff_ref'] not in handoffs:
                     invalid = [missing(['handoff_ref'], arguments['handoff_ref'], handoffs)]
             elif name in CHILD_SLOTS:
-                invalid = form_problems(arguments, {
-                    'type': 'object', 'required': ['objective', 'purpose', 'assignment'],
-                    'properties': {'objective': {'type': 'string', 'minLength': 1},
-                                   'purpose': {'type': 'string', 'minLength': 1}, 'assignment': {'type': 'object'},
-                                   'select': {'type': 'array', 'items': {'type': 'string'}}}})
-                for field in {'gene_context_evidence': ('evidence_refs', 'scope_refs'),
-                              'execution_job_submission': ('record_refs',),
-                              'execution_result_acquisition': ('handoff_ref', 'initial_result_refs',
-                                                               'initial_result_artifact_refs'),
-                              'hpc_work_planning': ('commission_source_ref', 'input_refs'),
-                              'resource_work_submission': ('scope_refs', 'input_refs')}.get(name, ()):
-                    if not invalid and field in arguments['assignment']:
-                        value = arguments['assignment'][field]
-                        invalid += [missing(['assignment', field], reference, summary['held_record_refs'])
-                                    for reference in (value if isinstance(value, list) else [value])
-                                    if type(reference) is not str or not records.holds(reference)]
+                invalid = form_problems(arguments, {'type': 'object', 'additionalProperties': False})
             elif not isinstance(arguments, dict):
                 invalid = form_problems(arguments, {'type': 'object'})
     if invalid:
         return fix_request('REASONING', schema, response, invalid)
     if name == 'reason':
         payload = arguments['commit']
-    elif name == MONITOR:
-        arguments = monitor_operands(arguments, ctx.settings)
-    elif name in CHILD_SLOTS:
-        arguments = child_operands(name, arguments, ctx.settings)
     if name in CHILD_SLOTS:
-        return ChildCall(name, arguments)
+        return ChildCall(name, {**({'handoff_ref': arguments['handoff_ref']} if name == MONITOR else {}),
+                                'child_values': dict(ctx.settings.get('child_values', {}).get(name, {}))})
     if name in LOOKUPS:
         operands = {'arguments': arguments}
         if name == 'process.tools':

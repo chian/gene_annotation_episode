@@ -15,16 +15,45 @@ annotation, the scope and every record this episode names for the child: the que
 annotation. No prior search and no source is passed: a strategy writes its searches itself, and a paper reaches the
 chain only through a search. The answer the parent counts is the dispositions of the leads."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems, missing)
+from gene_annotation_episode.episodic_workflow.episode_support.records.perturbation_evidence.domain import REF, obj
 
 LEADS = 'literature_source_lead_dispositions'
 # No text passes: the objective is fixed by the slot and the message is empty (controlled messaging).
 OBJECTIVE = 'improve_search_strategy'
+TASK_VERSION = 'literature_local_task'
+SCHEMA = obj({'question_context_refs': {'type': 'array', 'items': REF, 'uniqueItems': True}})
+INSTRUCTIONS = ('Commission the search strategy investigation: it writes the literature searches the question needs, '
+                'hands each to the search level, and returns its credit, the controlled features of the A106 sheets '
+                'graded below it and the sources it verified as leads. You name the records that give the question '
+                'context (question_context_refs); you hand it no paper and no search.')
+
+
+def filled_form(summary):
+    context = {'literature_assignment': summary['literature_assignment'],
+               'own_literature_outcomes': summary['own_literature_outcomes'],
+               'held_record_refs': summary['held_record_refs']}
+    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, SCHEMA)
+    while True:
+        invalid = form_problems(answer, SCHEMA) or [
+            missing(['question_context_refs', str(index)], reference, summary['held_record_refs'])
+            for index, reference in enumerate(answer['question_context_refs'])
+            if reference not in summary['held_record_refs']]
+        if not invalid:
+            return answer
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS,
+                                     {'your_answer': answer, 'invalid': invalid}, SCHEMA)
 
 
 def strategy(arguments, summary):
-    task = {**arguments['literature_task'], 'credit_unit': summary['task']['credit_unit']}
-    received = [*arguments['question_context_refs'], summary['proposed_annotation_ref']]
-    assignment = {'version': 'strategy_assignment', 'question_context_refs': arguments['question_context_refs'],
+    form = filled_form(summary)
+    task = {'version': TASK_VERSION, 'evidence_axis': 'A106', 'kind': 'verified_source_leads',
+            'credit_unit': summary['task']['credit_unit']}
+    received = [*form['question_context_refs'], summary['proposed_annotation_ref']]
+    assignment = {'version': 'strategy_assignment', 'question_context_refs': form['question_context_refs'],
                   'literature_task': task, 'proposed_annotation_ref': summary['proposed_annotation_ref'],
                   'scope': summary['scope'], 'received_record_refs': list(dict.fromkeys(received))}
     return assignment, (LEADS,)

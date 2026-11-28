@@ -5,7 +5,10 @@ the request or job) and the selectable facts: ``execution_handoff_refs``, ``exec
 library (native HMMER and HMMER preparation, pairwise BLAST and the native and standard BLAST database families), one
 field each. A source the service did not report is empty.
 """
-from method_loop import Field, RecordForm
+from method_loop import Field, RecordForm, episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems)
 
 from gene_annotation_episode.episodic_workflow.episode_support.readers.profile_model_preparation.\
     partner_presence_evidence.hmmer_preparation_result_views import preparation_fact_sources
@@ -72,12 +75,34 @@ def recorded_facts(summary):
             'execution_completed': summary['completed'], 'execution_result_origin': {}}
 
 
+INTERPRETATION_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['interpretation'],
+                         'properties': {'interpretation': {'type': 'string'}}}
+INTERPRETATION_INSTRUCTIONS = 'Give interpretation, your current interpretation of the job for the parent.'
+
+
+def interpretation(summary):
+    context = {'execution_assignment': {name: summary[name] for name in (
+                   'version', 'service', 'algorithm', 'database', 'resource_id', 'request',
+                   'immutable_input_versions')},
+               'execution_progress': {'steps': summary['steps'], 'handoff_refs': summary['handoff_refs'],
+                                      'result_refs': summary['result_refs'], 'completed': summary['completed'],
+                                      'facts': summary['facts']},
+               'current_credit': summary['credit'], 'last_status': summary['last_status']}
+    answer = episode_model().ask('message_to_parent', INTERPRETATION_INSTRUCTIONS, context, INTERPRETATION_SCHEMA)
+    rows = form_problems(answer, INTERPRETATION_SCHEMA)
+    while rows:
+        answer = episode_model().ask('message_to_parent', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
+                                     INTERPRETATION_SCHEMA)
+        rows = form_problems(answer, INTERPRETATION_SCHEMA)
+    return answer['interpretation']
+
+
 def final_to_parent(summary, completion, selection):
     result = {'credit': completion['credit'],
               'finding': {'resource_id': summary['resource_id'], 'service': summary['service'],
                           'handoff_established': bool(summary['handoff_refs']), 'completed': summary['completed'],
                           'last_status': 'none' if summary['last_status'] is None else summary['last_status'],
-                          'interpretation': summary['report_update']}}
+                          'interpretation': interpretation(summary)}}
     recorded = recorded_facts(summary)
     for name in selection:
         result[name] = recorded[name] if name in recorded else fact(summary, name)

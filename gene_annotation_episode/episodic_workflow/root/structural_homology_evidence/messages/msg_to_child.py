@@ -7,6 +7,7 @@ fails.
 
 Every record the child's code reads is named in a ``record_refs`` field of the assignment: the query subject record and, in
 ``input_refs``, every held record it names (a subject and its sequence artifact: ``_custody`` over the summary's ``named_refs``).
+The decision chooses the step and the resource; the other fields of the commission are filled here by the model (``_commission``).
 The child ``partner_cofolding`` is commissioned the same way (``_partner_cofolding``: no model, the ligands named in the assignment).
 WHEN A HELD MODEL IS PASSED the row of the data product ``protein_structure_model`` goes in ``model_refs`` and, in ``input_refs``,
 the artifact it names (the model file the child stages for the job): a data-product row passed alone does not hold the artifact it
@@ -21,8 +22,16 @@ obtained.
 Required return fields: every kind of record the child returns for its job (handoff, status, closure and graded records), so that
 this episode holds the job's rows, reads its state from them and can pass them back on a later visit."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
 
-from ..credit import COFOLDING_SLOT, OBTAIN
+from gene_annotation_episode.episodic_workflow.episode_support.jobs.foldseek_job_route import DATABASES
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import FIX_INSTRUCTIONS, form_problems
+from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence import (
+    partner_cofolding as cofolding)
+from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_search.structural_homology_evidence.structure_search_child import (
+    UNTIL)
+
+from ..credit import COFOLDING_SLOT, OBTAIN, available_ligands, offered_cofolding_queries, queries
 
 OBJECTIVES = {
     'structure_search': 'Search the target sequence against the structure database through a model of the target on the Foldseek '
@@ -101,9 +110,101 @@ def _partner_cofolding(arguments, summary):
     return assignment
 
 
+PARKED_TEXT = ('A parked job is always finished: this episode does not end while one is parked; once its expected remaining '
+               'seconds have passed, or when none of your other actions is worth its cost, code commissions its continuation '
+               '(until extracted) as the next unit without asking you; before then you may do other work worth its cost.')
+INSTRUCTIONS = {
+    'structure_search': (
+        'Fill the four fields of the commission of the child structure_search (its resource_id is given): query_ref (a protein '
+        'sequence of your scope; targets gives the molecule of each), database (the structure database; afdb-swissprot holds '
+        'AlphaFold models of reviewed UniProt entries), model_ref (a model of that target in held_models, passed to the child as '
+        'it is, or obtain_one: the child then obtains a model itself, from a source of its own choosing) and until. What until '
+        'means: with until launched the child estimates the duration, launches the search and returns at once; the search then '
+        'keeps running at the service, you can use your other actions while it runs, and the child is said to be parked. '
+        + PARKED_TEXT + ' With until extracted the child follows the search to its end, waiting between status requests for as '
+        'long as the search takes, and extracts the result into the graded sheet; it is also how a parked search is continued: '
+        'while structure_search_jobs shows a search of the target as outstanding, commissioning the child again with the same '
+        'query, database and resource, the model that search was given and until extracted continues that search and submits '
+        'nothing (code passes back the records the child returned). A search of the same target, database and model that is '
+        'graded, or that failed, is not commissioned again.'),
+    COFOLDING_SLOT: (
+        'Fill the three fields of the commission of the child partner_cofolding (its resource_id is given): query_ref (a protein '
+        'sequence of your scope), ligands (two to four distinct ligand:<chemical component id> candidates from the ligand '
+        'candidates you hold for that query, in cofoldable_ligands) and until. What until means: with until launched the child '
+        'estimates the duration, launches the job and returns at once; the job then keeps running on the cluster, you can use '
+        'your other actions while it runs, and the child is said to be parked. ' + PARKED_TEXT + ' With until extracted the '
+        'child follows the job to its end, waiting between status requests for as long as it takes, and extracts the result into '
+        'the graded sheet; it is also how a parked job is continued: while partner_cofolding_jobs shows a job of the query with '
+        'these ligands as outstanding, commissioning the child again with the same query, ligands and resource and until '
+        'extracted continues that job and submits nothing (code passes back the records the child returned). A ligand already '
+        'co-folded for the query is not commissioned again.'),
+}
+
+
+def _structure_search_form(summary):
+    targets = queries(summary)
+    models = [row['id'] for row in summary['model_rows'] if row['query_ref'] in targets]
+    if any(all(row['query_ref'] != target for row in summary['model_rows']) for target in targets):
+        models.append(OBTAIN)
+    properties = {'query_ref': {'type': 'string', 'enum': targets}, 'database': {'type': 'string', 'enum': list(DATABASES)},
+                  'model_ref': {'type': 'string', 'enum': models}, 'until': {'type': 'string', 'enum': list(UNTIL)}}
+    return properties
+
+
+def _cofolding_form(summary):
+    targets = offered_cofolding_queries(summary)
+    ligands = list(dict.fromkeys(ligand for target in targets for ligand in available_ligands(summary, target)))
+    return {'query_ref': {'type': 'string', 'enum': targets},
+            'ligands': {'type': 'array', 'minItems': cofolding.LIGAND_COUNT[0], 'maxItems': cofolding.LIGAND_COUNT[1],
+                        'items': {'type': 'string', 'enum': ligands}},
+            'until': {'type': 'string', 'enum': list(UNTIL)}}
+
+
+FORMS = {'structure_search': _structure_search_form, COFOLDING_SLOT: _cofolding_form}
+
+
+def _context(slot, summary):
+    """What filling the commission of ``slot`` needs: the targets, the models and searches held, the child's jobs and the ligands
+    held."""
+    if slot == COFOLDING_SLOT:
+        return {'targets': summary['targets'],
+                'cofoldable_ligands': {query: available_ligands(summary, query) for query in offered_cofolding_queries(summary)},
+                'cofolding_tests': summary['cofolding_test_rows'],
+                'partner_cofolding_jobs': [{'query_ref': job['identity']['query_ref'], 'ligands': job['identity']['ligands'],
+                                            'resource_id': job['resource_id'], 'outstanding': job['outstanding']}
+                                           for job in summary['partner_cofolding_jobs']]}
+    return {'targets': summary['targets'],
+            'held_models': [{'row_ref': row['id'], 'query_ref': row['query_ref'], 'origin': row['settings']['origin'],
+                             'residues': row['settings']['residues_covered'], 'mean_plddt': row['settings']['mean_plddt']}
+                            for row in summary['model_rows']],
+            'graded_searches': [{key: row[key] for key in ('source_ref', 'query_ref', 'database', 'hit_count', 'named_count',
+                                                           'candidate_count')} for row in summary['graded_searches']],
+            'structure_search_jobs': [{'query_ref': job['identity']['query_ref'], 'database': job['identity']['database'],
+                                      'resource_id': job['resource_id'], 'outstanding': job['outstanding']}
+                                     for job in summary['structure_search_jobs']]}
+
+
+def _commission(slot, arguments, summary):
+    """The commission of ``slot``: the arguments as they are when they already hold it (the resume of a parked job, code's own),
+    else the arguments' resource and the form the model fills."""
+    if 'query_ref' in arguments:
+        return arguments
+    properties = FORMS[slot](summary)
+    schema = {'type': 'object', 'additionalProperties': False, 'required': list(properties), 'properties': properties}
+    context = {**_context(slot, summary), 'resource_id': arguments['resource_id']}
+    model = episode_model()
+    answer = model.ask('message_to_child', INSTRUCTIONS[slot], context, schema)
+    invalid = form_problems(answer, schema)
+    while invalid:
+        answer = model.ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': invalid}, schema)
+        invalid = form_problems(answer, schema)
+    return {**arguments, **answer}
+
+
 ASSIGNMENTS = {'structure_search': _structure_search, COFOLDING_SLOT: _partner_cofolding}
 
 
 def msg_to_child(slot, arguments, summary):
-    return ChildMessage(objective=OBJECTIVES[slot], message={}, assignment=ASSIGNMENTS[slot](arguments, summary),
+    return ChildMessage(objective=OBJECTIVES[slot], message={},
+                        assignment=ASSIGNMENTS[slot](_commission(slot, arguments, summary), summary),
                         selection=REQUIRED_RETURN[slot])

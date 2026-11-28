@@ -13,15 +13,40 @@ articles its pages examined (the next run does not fetch them again) and ``liter
 Records (decision T5): the commission names every record this episode holds (its passed records and what it produced
 or was returned)."""
 from episode_runtime import ChildMessage
+from method_loop import episode_model
+
+from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.validity_fix import (
+    FIX_INSTRUCTIONS, form_problems)
+from gene_annotation_episode.episodic_workflow.episode_support.records.experimental_activity_evidence.domain import obj
 
 LEADS = 'literature_source_lead_dispositions'
 SHEET_STATE_REFS = 'sheet_state_refs'
 EXAMINED = 'examined_article_refs'
+OBJECTIVE = {'type': 'string', 'minLength': 1,
+             'description': 'What the child should look for in the results of the query and why'}
+INSTRUCTIONS = ('Give the objective for the search child handed the query with reference `search_query_ref`: what the '
+                'child should look for in the results of the query and why.')
+
+
+def objective_of(arguments, summary):
+    schema = obj({'objective': OBJECTIVE})
+    context = {'search_query_ref': arguments['search_query_ref'],
+               'literature_assignment': summary['literature_assignment'],
+               'own_literature_outcomes': summary['own_literature_outcomes'],
+               'child_returns': summary['child_returns']}
+    answer = episode_model().ask('message_to_child', INSTRUCTIONS, context, schema)
+    rows = form_problems(answer, schema)
+    while rows:
+        answer = episode_model().ask('message_to_child', FIX_INSTRUCTIONS, {'your_answer': answer, 'invalid': rows},
+                                     schema)
+        rows = form_problems(answer, schema)
+    return answer['objective']
 
 
 def msg_to_child(slot, arguments, summary):
     if slot != 'web_search':
         raise LookupError('no_such_child_slot:' + slot)
+    objective = objective_of(arguments, summary)
     assignment = {'version': 'search_assignment',
                   'question_context_refs': summary['strategy']['question_context_refs'],
                   'search_query_ref': arguments['search_query_ref'],
@@ -29,6 +54,6 @@ def msg_to_child(slot, arguments, summary):
                   SHEET_STATE_REFS: list(summary['sheet_state_refs']),
                   EXAMINED: list(summary['all_examined_article_refs']), 'scope': summary['scope'],
                   'received_record_refs': list(summary['held_record_refs'])}
-    return ChildMessage(objective=arguments['objective'],
-                        message={'objective': arguments['objective'], 'task_key': summary['task_key']},
+    return ChildMessage(objective=objective,
+                        message={'objective': objective, 'task_key': summary['task_key']},
                         assignment=assignment, selection=(SHEET_STATE_REFS, EXAMINED, LEADS))
