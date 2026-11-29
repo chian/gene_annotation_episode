@@ -51,7 +51,7 @@ UNAVAILABLE_HOURS = (1, 6, 24)
 RUN_ALONE_ACTIONS = ('bvbrc_msa',)
 # How much ledger weight one unit of this run counts as in a forecast; the declaration's ``parameters`` may state
 # ``ledger_strength_rows`` in place of this value.
-LEDGER_STRENGTH_ROWS = 1.0
+LEDGER_STRENGTH_ROWS = 10.0
 
 
 def yield_controller(initial_credit, settings, parent_input):
