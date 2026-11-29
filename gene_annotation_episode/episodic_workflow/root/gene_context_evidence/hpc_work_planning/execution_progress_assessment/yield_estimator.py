@@ -10,7 +10,11 @@ YieldParameters(uncertainty_alpha=...))``; without them asking for the controlle
 without them raises the same error. The cutoff is the controller's ``cost``. Nothing else ends this Episode."""
 import math
 
-from yield_control import AccumulationYieldController, FIXED_CONTROL
+from yield_control import AccumulationControl, AccumulationYieldController, FIXED_CONTROL
+
+CONTROL = AccumulationControl(FIXED_CONTROL.threshold, FIXED_CONTROL.gamma, FIXED_CONTROL.rho,
+                              streak_length=FIXED_CONTROL.streak_length, window_size=2, subsample_size=2,
+                              alpha=FIXED_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -22,4 +26,4 @@ def yield_controller(initial_credit, settings, parent_input):
     alpha = parameters.get('uncertainty_alpha') if isinstance(parameters, dict) else None
     if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0 < alpha < 1:
         raise ValueError('monitor_information_yield_values_invalid')
-    return AccumulationYieldController('monitor', initial_credit, FIXED_CONTROL, items=None)
+    return AccumulationYieldController('monitor', initial_credit, CONTROL, items=None)

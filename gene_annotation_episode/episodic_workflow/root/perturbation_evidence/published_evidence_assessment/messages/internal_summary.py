@@ -8,8 +8,9 @@ of ``view``, and the old ``completed_action_reports`` are the child reports ``re
 This episode holds no source of its own and shows no input list: it reads no paper, a paper reaches the chain only
 through a search, and the strategy child is offered at every decision (nano-graphrag's run level proposes the next
 strategy; no list limits it). Continuation is the yield controller's alone: its accumulation controller
-(``ADAPTIVE_CONTROL``, ``items=None``, no cost) stops after 4 flat units in a row, a unit being flat when, once W = 8
-units are attempted and m = 4 observed, the upper bound of the expected next marginal (hypervolume) credit is at or
+(``ADAPTIVE_CONTROL``, ``items=None``, no cost) stops after the control's ``streak_length`` flat units in a row, a
+unit being flat when, once the control's ``window_size``
+units are attempted and ``subsample_size`` observed, the upper bound of the expected next marginal (hypervolume) credit is at or
 below the adaptive gamma (max(one-result resolution, 0.1 x the median of the recent productive credits)).
 
 The old display contexts of the population route are replaced by the controlled features of the G1 and G2 sheets

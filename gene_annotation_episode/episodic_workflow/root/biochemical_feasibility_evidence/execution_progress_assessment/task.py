@@ -122,7 +122,7 @@ ACTION_BOUNDARY = (
     'it, and only then does your commissioner receive your return. After at least 8 actions attempted and 4 '
     'observed it fits a yield model of your credit; an action is flat when the upper bound of the expected next '
     'marginal (hypervolume) credit is at or below an adaptive threshold (the larger of the gain of one more result '
-    'and 0.1 x the median of the recent productive credits), and the controller ends the episode after 4 flat '
+    'and 0.1 x the median of the recent productive credits), and the controller ends the episode after a set number of flat '
     'actions in a row. When you expect no new fact soon, select an action that takes no time (a check, or reading '
     'a check again): flat actions then end the episode with what you have found. Do not emit a stop action or invent a turn budget, approval review, quality gate, '
     'experiment, term or observation. Do not execute native provider tools or write commands. The host executes '

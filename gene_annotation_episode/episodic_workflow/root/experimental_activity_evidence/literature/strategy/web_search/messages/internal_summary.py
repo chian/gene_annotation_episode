@@ -174,8 +174,9 @@ def internal_summary(view):
     # earlier run, named by ``examined_article_refs`` of the assignment, or a page of this episode). A hit picked is
     # done; the list shrinks by one per hit picked, and once it is empty no hit is offered (``task.offered_actions``).
     # The yield estimator does not pass it as items (``items=None``), so an empty list ends no episode: the
-    # accumulation controller (``ADAPTIVE_CONTROL``, no cost) stops after 4 flat units in a row (expected next credit's
-    # upper bound at or below the adaptive gamma, once W = 8 attempted, m = 4 observed).
+    # accumulation controller (``ADAPTIVE_CONTROL``, no cost) stops after the control's ``streak_length`` flat units in
+    # a row (expected next credit's upper bound at or below the adaptive gamma, once the control's ``window_size``
+    # attempted, ``subsample_size`` observed).
     consumed = consumed_results(view.outcomes)
     # The hit list is the provider search's hits and then the papers the database lists for the target's own records
     # that can be opened, each paper once (a paper that shares a PMCID, PMID or DOI with an earlier hit is that hit).

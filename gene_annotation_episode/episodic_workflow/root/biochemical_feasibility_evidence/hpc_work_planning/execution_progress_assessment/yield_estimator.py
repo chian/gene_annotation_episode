@@ -8,14 +8,20 @@ YieldParameters(uncertainty_alpha=...))``; without them asking for the controlle
 ``monitor_private_yield_binding_not_enabled``. Now: ``settings`` is this episode's entry of the run's
 ``continuation`` collaborator, ``{'cost': <number, >= 0>, 'parameters': {'uncertainty_alpha': ...}}``; an entry
 without them raises the same error, but neither value reaches the controller. The controller is the accumulation
-controller, a port of nano-graphrag's EstimatorController, configured by this Episode with the fixed control
-(``FIXED_CONTROL``); it takes no cost. After at least W=8 units attempted and m=4 observed it fits nano-graphrag's
+controller, a port of nano-graphrag's EstimatorController, configured by this Episode with its own ``CONTROL`` (the
+shared fixed control ``FIXED_CONTROL`` with this episode's own window and minimum observed units); it takes no cost.
+After at least the control's ``window_size`` units attempted and
+``subsample_size`` observed it fits nano-graphrag's
 yield model; a unit is flat when the upper bound of the expected next marginal (hypervolume) credit is at or below
-gamma, fixed at 0.06; it stops after 4 flat units in a row. ``items`` is ``None``, so no item count ends it. Nothing
+gamma, fixed at 0.06; it stops after the control's ``streak_length`` flat units in a row. ``items`` is ``None``, so no item count ends it. Nothing
 else ends this Episode."""
 import math
 
-from yield_control import AccumulationYieldController, FIXED_CONTROL
+from yield_control import AccumulationControl, AccumulationYieldController, FIXED_CONTROL
+
+CONTROL = AccumulationControl(FIXED_CONTROL.threshold, FIXED_CONTROL.gamma, FIXED_CONTROL.rho,
+                              streak_length=FIXED_CONTROL.streak_length,
+                              window_size=2, subsample_size=2, alpha=FIXED_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -27,4 +33,4 @@ def yield_controller(initial_credit, settings, parent_input):
     alpha = parameters.get('uncertainty_alpha') if isinstance(parameters, dict) else None
     if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0 < alpha < 1:
         raise ValueError('monitor_information_yield_values_invalid')
-    return AccumulationYieldController('monitor', initial_credit, FIXED_CONTROL, items=None)
+    return AccumulationYieldController('monitor', initial_credit, CONTROL, items=None)

@@ -6,9 +6,9 @@ below the adaptive gamma, max(one-result resolution, 0.1 x the median of the rec
 a streak of flat forecasts in a row.
 
 The round's own tuning of the adaptive control (owner, 2026-11-22: the window and the streak are tuned parameters; tune
-them to the cost:benefit seen in real runs): first forecast after 5 units (W = 5, m = 4), stop after 3 flat forecasts in
-a row, so 7 units at the least. Same estimator and threshold as ``ADAPTIVE_CONTROL`` (W = 8, streak 4, 11 units at the
-least). Why, from the four finished rounds of the real runs a105_head_popz_chpt_10, _14, _17 and _18: a unit is one search
+them to the cost:benefit seen in real runs): its own window, minimum observed units and streak
+(``LITERATURE_CONTROL`` below), so 7 units at the least. Same estimator and threshold as ``ADAPTIVE_CONTROL`` (11 units
+at the least). Why, from the four finished rounds of the real runs a105_head_popz_chpt_10, _14, _17 and _18: a unit is one search
 strategy (about 9 minutes, about 27 model calls); the three rounds that earned made their last gain at their 1st, 4th and
 5th strategy and then ran 6 to 10 more that earned nothing. Replayed on those recorded histories these settings keep
 all the credit the rounds earned and end them after 7 strategies instead of 11. The strategy, the search and the page

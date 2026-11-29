@@ -6,7 +6,8 @@ assessment (``literature``), the launch of a planned execution (``launch``), a p
 (``monitor``), the acquisition of its results (``results``) and a child of this same process
 (``perturbation_evidence``). One unit is one model-selected tool call or one commissioned child. The task always
 offers a unit and never ends the Episode: only the yield controller does (``AccumulationYieldController`` with
-``ADAPTIVE_CONTROL``, ``items=None``, no cost: after at least W=8 units attempted and m=4 observed, it stops after 4
+``ADAPTIVE_CONTROL``, ``items=None``, no cost: after at least the control's ``window_size`` units attempted and
+``subsample_size`` observed, it stops after the control's ``streak_length``
 units in a row whose expected next marginal hypervolume credit has an upper bound at or below the adaptive gamma,
 max(one-result resolution, 0.1 x median of recent productive credits)).
 

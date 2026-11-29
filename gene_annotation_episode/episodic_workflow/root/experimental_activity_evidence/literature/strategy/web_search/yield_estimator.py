@@ -1,9 +1,10 @@
 """Continuation: the one task, ``verified_source_leads``, accumulates (old ``YieldController``): one credit unit per
 verified source, controlled by ``AccumulationYieldController`` with ``ADAPTIVE_CONTROL``
-(nano-graphrag's EstimatorController), which has no cost and reads no settings. After W = 8 units attempted and m = 4
+(nano-graphrag's EstimatorController), which has no cost and reads no settings. After the control's ``window_size`` units
+attempted and ``subsample_size``
 observed it fits nano-graphrag's yield model; a unit is flat when the upper bound of the expected next marginal
 (hypervolume) credit is at or below the adaptive gamma (the larger of the one-result resolution and 0.1 x the median of
-the recent productive credits); it stops after 4 flat units in a row. Its list is the search's hits that have not been
+the recent productive credits); it stops after the control's ``streak_length`` flat units in a row. Its list is the search's hits that have not been
 picked yet: the estimator also stops when none is left (nano-graphrag: a search whose results are used up ends). The list
 is not known when the episode starts, so the episode counts it after each unit (``items_remaining``)."""
 from yield_control import ADAPTIVE_CONTROL, AccumulationYieldController

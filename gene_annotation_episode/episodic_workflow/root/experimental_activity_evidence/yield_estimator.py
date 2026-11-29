@@ -16,11 +16,11 @@ from yield_control import ADAPTIVE_CONTROL, AccumulationControl, AccumulationYie
 
 # The head's own tuning of the adaptive control (owner, 2026-11-22: the window and the streak are tuned parameters; tune
 # them to the cost:benefit seen in real runs). Same estimator, same adaptive threshold; only the first fit and the streak
-# differ: first forecast after 3 units (W = 3, m = 3), stop after 2 flat forecasts in a row.
+# differ (``HEAD_CONTROL`` below).
 # Why, from the real runs a105_head_popz_chpt_17 and _18: a unit of the head is a whole literature round (about 1.7 hours,
 # about 300 model calls; the round already looks until its own estimator stops it) or a cheap record query that earns
-# nothing. Run 18's head earned 0.249 in its first round and nothing in the 1.7 hours of its second; with W = 8 and a
-# streak of 4 it could not stop before about 11 units. Replayed on run 18's recorded head history these settings stop it
+# nothing. Run 18's head earned 0.249 in its first round and nothing in the 1.7 hours of its second; with the shared
+# declaration's window and streak it could not stop before about 11 units. Replayed on run 18's recorded head history these settings stop it
 # at its 4th unit, straight after the round that earned nothing; when every unit is a round, that is 3 rounds after the
 # last gain at the most.
 HEAD_CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,

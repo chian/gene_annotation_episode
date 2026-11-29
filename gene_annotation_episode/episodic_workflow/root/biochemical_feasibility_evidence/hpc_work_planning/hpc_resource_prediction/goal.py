@@ -17,8 +17,9 @@ GOAL = ('Iterate on a generalized time/resource model using measured historical 
         'The fixed reference and validation set cannot change. Model credit is modest measured improvement; '
         'the HPC parent later scores frozen predictions against real outcomes. Unknown inputs stay unknown. '
         'The episode\'s accumulation controller (adaptive control, no item list) decides when it ends and has no '
-        'cost: after 8 units attempted and 4 observed it fits a yield model; a unit is flat when the upper bound '
+        'cost: once enough units have been attempted and observed (a tunable setting) it fits a yield model; a '
+        'unit is flat when the upper bound '
         'of the expected next marginal credit is at or below gamma = max(one-result resolution, 0.1 x median of '
-        'recent productive credits); 4 flat units in a row end the episode.')
+        'recent productive credits); a set number of flat units in a row end the episode.')
 UNIT = 'One resource-prediction action'
 RESULT = 'The resource prediction'

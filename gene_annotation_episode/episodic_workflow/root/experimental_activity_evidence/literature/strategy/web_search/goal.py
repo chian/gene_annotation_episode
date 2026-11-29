@@ -10,8 +10,10 @@ GOAL = ('Investigate which returned papers merit examination for the assigned qu
         'extract nothing yourself.\n'
         'This is an iterative scientific investigation in the shared Episode loop. Earlier outcomes and admitted '
         'child forms inform later choices. Nothing here is assessed by a reasoning commit: what the leaves below '
-        'extract is graded automatically. A numerical controller with no cost decides continuation: after 8 units it '
-        'fits the yield of the units and stops after 4 units in a row whose expected next credit is at most its '
+        'extract is graded automatically. A numerical controller with no cost decides continuation: once enough units '
+        'have been taken (a tunable setting) it '
+        'fits the yield of the units and stops after a set number of units in a row whose expected next credit is at '
+        'most its '
         'adaptive threshold, not when the search results run out.')
 UNIT = ('one unit for the assigned search results: the provider search of the query, the measurement of the hits, the '
         'pick of one hit, or the examination of its paper as a page')

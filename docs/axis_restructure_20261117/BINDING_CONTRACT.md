@@ -556,10 +556,11 @@ Episode that wrote these bytes); two episodes that declare the same service shar
      forecast is then exactly zero), a bounded-quality controller at the latest at its maximum, and either
      earlier, when its units stop earning;
    - an accumulation controller (`AccumulationYieldController`, nano-graphrag's estimator controller) has no
-     cost. From 8 units attempted and 4 observed, a unit is flat when the upper bound of the expected next
+     cost. From its control's `window_size` units attempted and `subsample_size` observed, a unit is flat when
+     the upper bound of the expected next
      marginal hypervolume credit is at or below gamma (`ADAPTIVE_CONTROL`: after each unit max(the one-result
-     resolution, 0.1 x the median of the productive credits of the last 8 units); `FIXED_CONTROL`: 0.06); it
-     stops after 4 flat units in a row, or when none of its `items` (the episode's input list) remains;
+     resolution, 0.1 x the median of the productive credits of the last `window_size` units); `FIXED_CONTROL`: 0.06); it
+     stops after its control's `streak_length` flat units in a row, or when none of its `items` (the episode's input list) remains;
    - an episode with nothing left to gain still offers units (a wait, a check, a lookup). What they earn is its
      own `credit.py` and settings; when they earn nothing the forecast falls to the cost (an accumulation
      controller's units turn flat) and the controller stops it. A head with only an outstanding job ends this

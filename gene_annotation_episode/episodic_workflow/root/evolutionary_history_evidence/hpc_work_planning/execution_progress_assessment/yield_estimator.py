@@ -9,15 +9,22 @@ YieldParameters(uncertainty_alpha=...))``; without them asking for the controlle
 ``continuation`` collaborator, ``{'cost': <old cutoff, >= 0>, 'parameters': {'uncertainty_alpha': ...}}``; an entry
 without them raises the same error and invalid values raise ``monitor_information_yield_values_invalid``. They are
 only checked: neither reaches the controller, which takes no cost. The controller is the accumulation controller, a
-port of nano-graphrag's EstimatorController, configured with nano-graphrag's adaptive control (``ADAPTIVE_CONTROL``).
-After at least W=8 units attempted and m=4 observed it fits nano-graphrag's yield model; a unit is flat when the
+port of nano-graphrag's EstimatorController, configured with this episode's own ``CONTROL`` (nano-graphrag's
+adaptive control, ``ADAPTIVE_CONTROL``, with this episode's own window and minimum observed units).
+After at least the control's ``window_size`` units attempted and ``subsample_size`` observed it fits nano-graphrag's
+yield model; a unit is flat when the
 upper bound of the expected next marginal (hypervolume) credit is at or below gamma, the adaptive gamma = max(one-
-result resolution, 0.1 x median of recent productive credits); it stops after 4 flat units in a row. The monitor's
+result resolution, 0.1 x median of recent productive credits); it stops after the control's ``streak_length`` flat
+units in a row. The monitor's
 input list size is not known at its start, so ``items`` is ``None`` and no item count ends it. Nothing else ends
 this Episode."""
 import math
 
-from yield_control import AccumulationYieldController, ADAPTIVE_CONTROL
+from yield_control import AccumulationControl, AccumulationYieldController, ADAPTIVE_CONTROL
+
+CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
+                              streak_length=ADAPTIVE_CONTROL.streak_length, window_size=2, subsample_size=2,
+                              alpha=ADAPTIVE_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -29,4 +36,4 @@ def yield_controller(initial_credit, settings, parent_input):
     alpha = parameters.get('uncertainty_alpha') if isinstance(parameters, dict) else None
     if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0 < alpha < 1:
         raise ValueError('monitor_information_yield_values_invalid')
-    return AccumulationYieldController('monitor', initial_credit, ADAPTIVE_CONTROL, items=None)
+    return AccumulationYieldController('monitor', initial_credit, CONTROL, items=None)

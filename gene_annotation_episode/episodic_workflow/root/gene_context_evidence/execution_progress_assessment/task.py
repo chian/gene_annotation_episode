@@ -33,9 +33,10 @@ Settings this episode reads (``ctx.settings``): ``cost`` (the cost of a check in
 ``cost_of_one_action`` shown in the request; the yield controller takes no cost) and ``parameters`` (checked by
 ``yield_estimator.py``, not passed to the controller). The controller (``yield_estimator.py``:
 ``AccumulationYieldController`` with ``ADAPTIVE_CONTROL`` and ``items=None``) fits nano-graphrag's yield model once at
-least W = 8 units were attempted and m = 4 observed; a unit is flat when the upper bound of the expected next marginal
+least the control's ``window_size`` units were attempted and ``subsample_size`` observed; a unit is flat when the upper
+bound of the expected next marginal
 (hypervolume) credit is at or below gamma = max(one-result resolution, 0.1 x median of recent productive credits);
-it stops after 4 flat units in a row. ``items`` is None, so no item count stops it."""
+it stops after the control's ``streak_length`` flat units in a row. ``items`` is None, so no item count stops it."""
 from datetime import datetime, timedelta, timezone
 
 from episode_runtime import ChildCall, ModelRequest, ToolCall
@@ -120,7 +121,8 @@ CREDIT_GUIDANCE = (
     'information. Credit measures monitoring information, not scientific progress.\n')
 ACTION_BOUNDARY = (
     'You cannot end this episode: its yield controller ends it, and only then does your commissioner receive your '
-    'return. After at least 8 actions attempted and 4 observed, it ends the episode after 4 actions in a row whose '
+    'return. Once enough actions have been attempted and observed (a tunable setting), it ends the episode after a '
+    'set number of actions in a row whose '
     'expected next credit is, at its upper bound, at or below a small threshold (the larger of the credit of one '
     'result and a tenth of the median credit of your recent productive actions). When you expect no new fact soon, '
     'select an action that takes no time (a check, or reading a check again): the controller then ends the episode '
