@@ -1763,12 +1763,16 @@ class ForecastParameters:
     it, keeps the rule of equal halves whatever the ledger holds. ``situation_discount``: what one level of a
     forecast's situation that a unit's situation does not share costs that unit's weight (above 0, at most 1; it
     matters only to an episode that supplies situations). ``uncertainty_alpha``: the alpha of the band of the run's
-    own estimate (read only when ``ledger_strength_rows`` is above 0); its default is the other controllers'."""
+    own estimate (read only when ``ledger_strength_rows`` is above 0); its default is the other controllers'.
+    ``run_alone_actions``: the action types whose forecast is from this run alone: the ledger's shares of them are not
+    read, as if the ledger held no row of them (their seconds still are); empty, the value when an episode does not
+    name it, reads the ledger for every action."""
     definition: str | Mapping
     ledger_prior_rows: float = 0.0
     ledger_strength_rows: float = 0.0
     situation_discount: float = DEFAULT_SITUATION_DISCOUNT
     uncertainty_alpha: float = DEFAULT_ALPHA
+    run_alone_actions: tuple = ()
 
     def __post_init__(self):
         if isinstance(self.definition, Mapping):
@@ -1786,6 +1790,10 @@ class ForecastParameters:
             raise ValueError("situation_discount_must_be_above_zero_and_at_most_one")
         if not 0 < _finite_number("uncertainty_alpha", self.uncertainty_alpha) < 1:
             raise ValueError("uncertainty_alpha must be between zero and one")
+        if isinstance(self.run_alone_actions, str) or any(type(name) is not str or not name
+                                                          for name in self.run_alone_actions):
+            raise ValueError("run_alone_actions_must_be_action_types")
+        object.__setattr__(self, "run_alone_actions", tuple(self.run_alone_actions))
 
     def definition_of(self, action_type):
         """The name of the definition of credit and ceiling the shares of ``action_type`` are on."""
@@ -1807,6 +1815,8 @@ class ForecastParameters:
             record["situation_discount"] = self.situation_discount
         if self.uncertainty_alpha != DEFAULT_ALPHA:
             record["uncertainty_alpha"] = self.uncertainty_alpha
+        if self.run_alone_actions:
+            record["run_alone_actions"] = list(self.run_alone_actions)
         return record
 
 
@@ -2051,14 +2061,15 @@ class ForecastYieldEstimate:
             else:
                 if not asked:
                     raise ValueError(f"forecast_offered_action_has_no_situation:{action_type}")
+                rows = () if action_type in parameters.run_alone_actions else shares[action_type]
                 if bounded:
                     ledger = [(row, _fraction(row["gain"], row["ceiling"], action_type))
-                              for row in shares[action_type]
+                              for row in rows
                               if _is_ceiling_number(row["ceiling"]) and row["ceiling"] > 0]
                     mine = [(item, _fraction(item["gain"], item["ceiling"], action_type))
                             for item in own if _is_ceiling_number(item["ceiling"]) and item["ceiling"] > 0]
                 else:
-                    ledger = [(row, row["gain"]) for row in shares[action_type]]
+                    ledger = [(row, row["gain"]) for row in rows]
                     mine = [(item, item["gain"]) for item in own]
                 run = _run_estimate(parameters, bounded, mine) if parameters.ledger_strength_rows else None
                 values = [_situation_value(parameters, bounded, ledger, mine, run, _names(situation))

@@ -45,6 +45,10 @@ from .credit import CEILINGS, A101DifferentialCredit
 # The declaration's ``cost`` (the continuation's ``sequence_homology_evidence.yield_bindings.<task>.cost``) may state
 # ``unavailable_hours`` in place of this list.
 UNAVAILABLE_HOURS = (1, 6, 24)
+# The owner (2026-11-29), on alignments: "won't it learn soon enough on it's own?"; "you should be able to set it for
+# one action". An alignment's forecast is from this run alone (``ForecastParameters.run_alone_actions``): a ledger of
+# other alignments' shares forecast every further alignment of this run at a first alignment's share.
+RUN_ALONE_ACTIONS = ('bvbrc_msa',)
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -53,7 +57,7 @@ def yield_controller(initial_credit, settings, parent_input):
                                             credit_definition=projector.as_record(),
                                             yield_method=projector.yield_method, code_prefix='scientific')
     return open_yield_controller(declaration['kind'], epoch='sequence_homology_evidence', initial_credit=initial_credit,
-                                 parameters=declaration['parameters'],
+                                 parameters={**declaration['parameters'], 'run_alone_actions': RUN_ALONE_ACTIONS},
                                  cost={'unavailable_hours': UNAVAILABLE_HOURS, **declaration['cost']},
                                  cost_estimator=expected_seconds,
                                  forget_old_rows=declaration['forget_old_rows'],
