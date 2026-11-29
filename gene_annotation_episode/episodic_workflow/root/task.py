@@ -189,9 +189,7 @@ def choices(summary):
 
 
 def open_choices(summary):
-    """The choices the model may take: all but the annotation finder on a feature record it was already commissioned
-    on, which stays in the list as what that head did there (the owner, 2026-11-29: "you just don't need them as
-    choices anymore for actions"; "past is still a basis for future action")."""
+    """The choices the model may take: all but the annotation finder on a feature record it was commissioned on."""
     done = summary['axes'][ANNOTATION_FINDER]['on_feature']
     return [step for step in choices(summary) if step.get('feature_ref') not in done]
 
