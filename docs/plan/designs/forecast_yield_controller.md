@@ -245,20 +245,19 @@ parameter computes and records what it did before):
 
 - Situations. An episode may supply `credit.py` `situations(summary, records, action_type, arguments, ctx)`: a situation
   is a list of names from general to specific. Each unit's facts and its ledger row record the unit's situation. A unit or
-  ledger row counts for a forecast in the situation s by `situation_discount ** k`, k the number of levels of s that its
-  own situation does not share as a leading prefix. An offered action is forecast in each situation it can still be
+  ledger row counts for a forecast in the situation s only when its own situation is s (the owner, 2026-11-29: "the
+  point of separating the estimates is to SEPERATE them. Not glue them back together"). An offered action is forecast in each situation it can still be
   taken in: its forecast is the highest, unknown if any is unknown. The gate and the ledger row are of the chosen
   arguments' one situation. A ledger row written before situations existed has the empty situation.
 - `ledger_strength_rows` (0 unless named). Above 0, the ledger's mean gets the share W / (W + ledger_strength_rows) of a
-  forecast, W the summed weight (age times likeness) of the ledger's rows of the action, and the rest goes to the estimate
+  forecast, W the summed weight (age) of the ledger's rows of the action in that situation, and the rest goes to the estimate
   of this run alone: the estimator of the bounded-quality and completion controllers (`estimate_score_yield`, every
-  mark fitted against its progress receipt time) over this run's units of the action, read as those controllers read it
-  against the cost: the upper bound of the next marginal credit. With no unit of the action in this run, or a fit with no
+  mark fitted against its progress receipt time) over this run's units of the action in that situation, read as those controllers read it
+  against the cost: the upper bound of the next marginal credit. With no such unit in this run, or a fit with no
   normal band, the run's estimate is unknown; the forecast is then the ledger's mean when the ledger's share is at least
   one half, else unknown, and an unknown forecast never stops or refuses.
-- That estimator takes no weight per mark, so within the run every unit of the action counts in full whatever its
-  situation: likeness reaches a forecast through the ledger's rows only.
+- That estimator takes no weight per mark: every unit of the action in that situation counts in full.
 - First use: the feature calling head (`situations`: letters of the searched sequence, database, program;
-  `ledger_strength_rows` 2, `situation_discount` 0.5).
+  `ledger_strength_rows` 2).
 
 Not exercised when written: no run had used it.

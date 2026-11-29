@@ -256,8 +256,7 @@ def outcome_pending(summary, records, position):
 def situations(summary, records, action_type, arguments, ctx):
     """In which situation a search is made, for the forecast controller's use of the estimate ledger: the letters of the
     searched sequence, then the database, then the program (general to specific). A past search counts for the forecast
-    of another by how much of this they share: the same search in full, another program on the same database half,
-    another database a quarter, a sequence of other letters an eighth (``situation_discount``, ``yield_estimator.py``).
+    of another only when it is the same search: the same letters, database and program.
     With arguments: the one situation of that commission. With no arguments: the situation of every search that can
     still be sent (``open_searches``) and of every search left running."""
     def of(ref, program, database):

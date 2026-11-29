@@ -15,13 +15,13 @@ the forecast of every other search 0 and ended the episode with seven databases 
 be better really"; "Yes, that is much better if you can cluster by situation"; "history is thin means you don't know a
 lot. it means you don't rely on the ledger ... you learn as you go along ... like this is how things used to work before
 the ledger. that's what they need to asymptote back to if there is no information"). Each search states its situation
-(``credit.situations``: letters of the searched sequence, database, program). ``situation_discount`` 0.5: a past search
-counts for the forecast of another in full when it is the same search, half for another program on the same database, a
-quarter for another database, an eighth for a sequence of other letters. ``ledger_strength_rows`` 2: the ledger's mean
-gets the share W / (W + 2) of a forecast, W the summed weight of its like rows, and the rest goes to the estimate of this
-run alone, which is the earlier controllers' own estimator over this run's searches; so the ledger and the run weigh the
-same once the ledger holds two searches' worth of like history, and with little like history the episode learns as it
-goes. Both are starting values with no run behind them.
+(``credit.situations``: letters of the searched sequence, database, program). A past search
+counts for the forecast of another only when it is the same search (the same letters, database and program).
+``ledger_strength_rows`` 2: the ledger's mean
+gets the share W / (W + 2) of a forecast, W the summed weight of its rows of that search, and the rest goes to the estimate of this
+run alone, which is the earlier controllers' own estimator over this run's searches of it; so the ledger and the run weigh the
+same once the ledger holds two searches' worth of that history, and with little of it the episode learns as it
+goes. A starting value with no run behind it.
 
 The definition each action's learned gains are on (``forecast_definitions``: per action type, the digest of the credit
 definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller. The assignment is
@@ -32,7 +32,7 @@ from yield_control import expected_seconds_from_history
 
 from .credit import CEILINGS, FeatureDifferentialCredit
 
-FORECAST = {'parameters': {'ledger_strength_rows': 2.0, 'situation_discount': 0.5},
+FORECAST = {'parameters': {'ledger_strength_rows': 2.0},
             'cost': {'exchange_rate': 0.0005, 'job_kinds': {}}, 'forget_old_rows': True}
 
 

@@ -226,7 +226,12 @@ def situations(summary, records, action_type, arguments, ctx):
     """In which situation a step is taken, for the forecast controller's use of the estimate ledger. A commission of
     the annotation finder: the type of the feature call, whether a database hit lies behind it, and whether this head
     was commissioned on that feature record before (general to specific). With no arguments: the situations of the
-    feature records that name a protein. Every other step: the empty situation."""
+    feature records that name a protein. A commission of feature calling or of the organism identification head:
+    whether it was commissioned before. Every other step: the empty situation."""
+    if action_type == FEATURE_FINDER:
+        return [['further_commission' if summary['features']['credit_after_each_return'] else 'first_commission']]
+    if action_type == ORGANISM_FINDER:
+        return [['further_commission' if summary['organism']['commissions'] else 'first_commission']]
     if action_type != ANNOTATION_FINDER:
         return [[]]
     calls, done = feature_records(summary), summary['axes'][action_type]['on_feature']

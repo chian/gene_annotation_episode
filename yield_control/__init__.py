@@ -18,9 +18,9 @@
   if that action is the next unit, or ``UNBOUNDED``); its forecast is a formula of the ceiling and of what such
   actions realized before, in this episode and in the estimate ledger, and it stops when no offered action's forecast
   exceeds its expected cost at the declared exchange rate (see the section ``ForecastYieldController`` below). An
-  episode may say in which situation each unit is made; a forecast then counts earlier units by how like its own
-  situation theirs was, and, where the episode sets ``ledger_strength_rows``, leans on the ledger only as far as the
-  ledger holds like rows and otherwise on the estimate of the run itself, made by the estimator of the bounded-quality
+  episode may say in which situation each unit is made; a forecast then counts only the earlier units made in its own
+  situation, and, where the episode sets ``ledger_strength_rows``, leans on the ledger only as far as the
+  ledger holds rows of that situation and otherwise on the estimate of the run itself, made by the estimator of the bounded-quality
   and completion controllers below.
 
 The bounded-quality and completion controllers receive one cumulative credit per
@@ -1675,13 +1675,13 @@ class CompletionYieldController:
 #   episode may say the situation of each unit (the optional member ``situations``, ``method_loop.episode_type``):
 #   the unit's facts then carry ``situation`` and, per action the next decision offers, ``next_situations`` (the
 #   situations that action could still be taken in), and the unit's ledger row records its situation. A unit or a
-#   ledger row counts for a forecast in the situation s with its weight (age in the ledger, recency in this episode)
-#   times its likeness to s: ``situation_discount ** k``, k the number of levels of s that the unit's own situation
-#   does not share as a leading prefix (the same situation: 1; a row that records no situation has the empty one, so
-#   k is the number of levels of s). An offered action with several possible situations is forecast in each: its
+#   ledger row counts for a forecast in the situation s only when its own situation is s (the owner, 2026-11-29: "the
+#   point of separating the estimates is to SEPERATE them. Not glue them back together"; a row that records no
+#   situation has the empty one), with its weight (age in the ledger, recency among this episode's units of s). An
+#   offered action with several possible situations is forecast in each: its
 #   forecast is the highest of them, and unknown if any of them is unknown; its row lists them all (``situations``).
 #   The ledger row of a chosen action is of the one situation of its arguments. An episode that
-#   supplies no situations has the empty situation everywhere: every likeness is 1 and nothing above changes. The
+#   supplies no situations has the empty situation everywhere, and nothing above changes. The
 #   units of one episode carry situations all or none: a mix (a journal recorded before its episode supplied them,
 #   continued after) raises.
 # * ``ledger_strength_rows`` (0 unless the episode names another value; at 0 everything above holds as written). The
@@ -1690,16 +1690,15 @@ class CompletionYieldController:
 #   anything and you learn as you go along. you don't have any prior so you don't have any cutoff but some initial
 #   setting. yes? like this is how things used to work before the ledger. that's what they need to asymptote back to
 #   if there is no information"; "so basically option A but the starting assumption is what we used to do anyway".
-#   Above 0 the forecast of k in the situation s is a blend. W is the summed weight (age times likeness to s) of the
-#   ledger's rows of k; the ledger's mean (the weighted mean share, or gain when UNBOUNDED, as above) gets the share
+#   Above 0 the forecast of k in the situation s is a blend. W is the summed weight (age) of the
+#   ledger's rows of k in the situation s; the ledger's mean (the weighted mean share, or gain when UNBOUNDED, as above) gets the share
 #   W / (W + ledger_strength_rows) and the rest goes to the estimate of this run alone. That estimate is what the
 #   bounded-quality and completion controllers did before there was a ledger, used as it is: their estimator
 #   (``estimate_score_yield``: every mark fitted against its progress receipt time) over this episode's units of k
-#   that are not pending, read as those controllers read it against the cost: the upper bound of the next marginal
+#   in the situation s that are not pending, read as those controllers read it against the cost: the upper bound of the next marginal
 #   credit at ``uncertainty_alpha``. For a bounded action the marks are the shares of the ceiling and the bound is
 #   limited to 1 (a ceiling limits the forecast, as the declared maximum does in the bounded-quality estimator). That
-#   estimator takes no weight per mark, so within the run every unit of k counts in full whatever its situation:
-#   likeness reaches the forecast through the ledger's rows only. With no unit of k in this run, or a fit without a
+#   estimator takes no weight per mark: every unit of k in the situation s counts in full. With no such unit in this run, or a fit without a
 #   normal band, the run's estimate is unknown: the forecast is then the ledger's mean if the ledger's share is at
 #   least one half, else unknown (never a stop). With no ledger row W is 0 and the forecast is the run's
 #   estimate alone. ``ledger_prior_rows`` keeps its place inside the ledger's mean share and adds nothing to W.
@@ -1720,9 +1719,6 @@ class CompletionYieldController:
 FORECAST_VERSION = "forecast_yield"
 UNBOUNDED_TEXT = "unbounded"
 FRACTION_TOLERANCE = 1e-9
-# What one unshared level of a situation costs a unit's weight, for an episode that supplies situations and names no
-# other value.
-DEFAULT_SITUATION_DISCOUNT = 0.5
 
 
 def _is_ceiling_number(value):
@@ -1758,11 +1754,9 @@ class ForecastParameters:
     scale). Required: there is no default. ``ledger_prior_rows``: how many ledger rows the fraction of no history
     (one half) counts as in the ledger's mean fraction of a bounded action (see the rule above); 0, the value when an
     episode does not name it, leaves the ledger's rows as its whole fraction. ``ledger_strength_rows``: the summed
-    weight of like ledger rows at which the ledger's mean and the estimate of this run alone each get one half of a
-    forecast (the ledger's share is W / (W + ``ledger_strength_rows``)); 0, the value when an episode does not name
-    it, keeps the rule of equal halves whatever the ledger holds. ``situation_discount``: what one level of a
-    forecast's situation that a unit's situation does not share costs that unit's weight (above 0, at most 1; it
-    matters only to an episode that supplies situations). ``uncertainty_alpha``: the alpha of the band of the run's
+    weight of the ledger's rows of the situation at which the ledger's mean and the estimate of this run alone each get
+    one half of a forecast (the ledger's share is W / (W + ``ledger_strength_rows``)); 0, the value when an episode
+    does not name it, keeps the rule of equal halves whatever the ledger holds. ``uncertainty_alpha``: the alpha of the band of the run's
     own estimate (read only when ``ledger_strength_rows`` is above 0); its default is the other controllers'.
     ``run_alone_actions``: the action types whose forecast is from this run alone: the ledger's shares of them are not
     read, as if the ledger held no row of them (their seconds still are); empty, the value when an episode does not
@@ -1770,7 +1764,6 @@ class ForecastParameters:
     definition: str | Mapping
     ledger_prior_rows: float = 0.0
     ledger_strength_rows: float = 0.0
-    situation_discount: float = DEFAULT_SITUATION_DISCOUNT
     uncertainty_alpha: float = DEFAULT_ALPHA
     run_alone_actions: tuple = ()
 
@@ -1786,8 +1779,6 @@ class ForecastParameters:
             raise ValueError("ledger_prior_rows_must_not_be_negative")
         if _finite_number("ledger_strength_rows", self.ledger_strength_rows) < 0:
             raise ValueError("ledger_strength_rows_must_not_be_negative")
-        if not 0 < _finite_number("situation_discount", self.situation_discount) <= 1:
-            raise ValueError("situation_discount_must_be_above_zero_and_at_most_one")
         if not 0 < _finite_number("uncertainty_alpha", self.uncertainty_alpha) < 1:
             raise ValueError("uncertainty_alpha must be between zero and one")
         if isinstance(self.run_alone_actions, str) or any(type(name) is not str or not name
@@ -1811,8 +1802,6 @@ class ForecastParameters:
         # record of an episode that names none of them is what it was before they existed.
         if self.ledger_strength_rows:
             record["ledger_strength_rows"] = self.ledger_strength_rows
-        if self.situation_discount != DEFAULT_SITUATION_DISCOUNT:
-            record["situation_discount"] = self.situation_discount
         if self.uncertainty_alpha != DEFAULT_ALPHA:
             record["uncertainty_alpha"] = self.uncertainty_alpha
         if self.run_alone_actions:
@@ -1880,8 +1869,8 @@ def _situation(value, what):
 
 
 # A situation may also state the size of its step: levels written ``size:<name>=<number>`` (``size_levels``). The two
-# parts are read apart: the gain side matches on the names only (``_names``), so stating a size changes no share's
-# likeness, and a cost estimator reads the size only (``situation_size``).
+# parts are read apart: the gain side matches on the names only (``_names``), so stating a size does not change
+# which situation a share is of, and a cost estimator reads the size only (``situation_size``).
 SIZE_LEVEL = "size:"
 
 
@@ -1972,18 +1961,6 @@ def _recent(values):
     return [(0.5 ** (len(values) - 1 - index), value) for index, (_, value) in enumerate(values)]
 
 
-def _likeness(discount, asked, recorded):
-    """How much a unit made in the situation ``recorded`` counts for a forecast in the situation ``asked``:
-    ``discount ** k``, k the number of levels of ``asked`` that ``recorded`` does not share as a leading prefix (the
-    same situation, or an empty ``asked``: 1)."""
-    shared = 0
-    for wanted, held in zip(asked, recorded):
-        if wanted != held:
-            break
-        shared += 1
-    return discount ** (len(asked) - shared)
-
-
 def _run_estimate(parameters, bounded, mine):
     """The estimate of one action from this run alone, as the bounded-quality and completion controllers make it:
     their estimator (``estimate_score_yield``) over ``mine`` (this episode's ``(unit, mark)`` pairs of the action,
@@ -1999,15 +1976,14 @@ def _run_estimate(parameters, bounded, mine):
     return min(1.0, band.upper) if bounded else band.upper
 
 
-def _situation_value(parameters, bounded, ledger, mine, run, situation):
+def _situation_value(parameters, bounded, ledger, mine, situation):
     """The forecast of one action in one situation, before its ceiling: the share of the ceiling (bounded) or the gain
     (UNBOUNDED); ``None``: unknown. ``ledger`` and ``mine`` are the ledger's ``(row, value)`` and this episode's
-    ``(unit, value)`` pairs of the action (a row or unit that records no situation has the empty one), ``run`` the
-    estimate of this run alone (``_run_estimate``; read only when ``ledger_strength_rows`` is above 0). The formulas
-    are described above."""
-    discount, strength = parameters.situation_discount, parameters.ledger_strength_rows
-    ledger = [(row["weight"] * _likeness(discount, situation, _names(row.get("situation", ()))), value)
-              for row, value in ledger]
+    ``(unit, value)`` pairs of the action (a row or unit that records no situation has the empty one); only those of
+    ``situation`` are read. The formulas are described above."""
+    strength = parameters.ledger_strength_rows
+    mine = [(item, value) for item, value in mine if _names(item.get("situation", ())) == situation]
+    ledger = [(row["weight"], value) for row, value in ledger if _names(row.get("situation", ())) == situation]
     rows_weight = math.fsum(w for w, _ in ledger)
     if bounded:
         prior = parameters.ledger_prior_rows
@@ -2016,11 +1992,11 @@ def _situation_value(parameters, bounded, ledger, mine, run, situation):
     else:
         ledger_mean = math.fsum(w * g for w, g in ledger) / rows_weight if rows_weight else None
     if not strength:
-        own = [(recency * _likeness(discount, situation, _names(item.get("situation", ()))), value)
-               for (recency, value), (item, _) in zip(_recent(mine), mine)]
+        own = _recent(mine)
         means = ([] if ledger_mean is None else [ledger_mean]) + (
             [math.fsum(w * v for w, v in own) / math.fsum(w for w, _ in own)] if own else [])
         return math.fsum(means) / len(means) if means else (0.5 if bounded else None)
+    run = _run_estimate(parameters, bounded, mine)
     share = rows_weight / (rows_weight + strength)
     if run is None:
         return ledger_mean if share >= 0.5 else None
@@ -2071,8 +2047,7 @@ class ForecastYieldEstimate:
                 else:
                     ledger = [(row, row["gain"]) for row in rows]
                     mine = [(item, item["gain"]) for item in own]
-                run = _run_estimate(parameters, bounded, mine) if parameters.ledger_strength_rows else None
-                values = [_situation_value(parameters, bounded, ledger, mine, run, _names(situation))
+                values = [_situation_value(parameters, bounded, ledger, mine, _names(situation))
                           for situation in asked]
                 tried = [[item for item in self.observations if item["action_type"] == action_type
                           and list(item.get("situation", ())) == list(situation)] for situation in asked]
@@ -2225,8 +2200,8 @@ def forecast_provenance():
     return {"controller": FORECAST_VERSION, "forecast": "realized_fraction_times_ceiling_or_typical_gain_if_unbounded",
             "fraction": "mean_of_ledger_mean_and_own_recency_weighted_mean_each_one_half_own_half_life_one_unit",
             "ledger_prior": "one_half_counts_as_ledger_prior_rows_rows_of_weight_one_in_the_ledgers_mean_zero_unless_named",
-            "situations": "a_unit_counts_by_situation_discount_to_the_number_of_levels_of_the_forecasts_situation_"
-                          "it_does_not_share_as_a_leading_prefix_an_action_is_forecast_at_the_best_of_its_situations",
+            "situations": "a_unit_counts_only_for_a_forecast_in_its_own_situation_"
+                          "an_action_is_forecast_at_the_best_of_its_situations",
             "ledger_strength": "above_zero_the_ledgers_mean_gets_its_like_weight_over_that_plus_ledger_strength_rows_"
                                "and_the_rest_goes_to_the_upper_bound_of_the_runs_own_real_time_estimate_zero_unless_named",
             "pending": "a_pending_unit_gives_its_kind_no_share_gain_or_unit_seconds_own_or_ledger",
