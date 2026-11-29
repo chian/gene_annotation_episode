@@ -1961,48 +1961,92 @@ def _recent(values):
     return [(0.5 ** (len(values) - 1 - index), value) for index, (_, value) in enumerate(values)]
 
 
-def _run_estimate(parameters, bounded, mine):
-    """The estimate of one action from this run alone, as the bounded-quality and completion controllers make it:
-    their estimator (``estimate_score_yield``) over ``mine`` (this episode's ``(unit, mark)`` pairs of the action,
-    oldest first; each unit's ``context`` is its estimation context, with its progress receipt), read as they read it
-    against the cost: the upper bound of the next marginal credit. For a bounded action the marks are shares of the
-    ceiling and the bound is limited to 1. ``None`` (unknown) with no unit, or when the fit gives no normal band."""
+# The math and the ledger, as parts a yield estimator takes (the owner, 2026-11-29: "an unknown is an accumulation
+# yield estimator + some weighting of ledger according to what is available. in other words, when nothing is available,
+# you go to the pure accumulation yield estimator"; "it's a weighting from the math and the history"; on a new yield
+# estimator or "some composite of functions that gets bound in each episode": "I like the composite").
+# * A math estimate is a function ``(marks, contexts) -> band``: the rises of one stream of this run's units, oldest
+#   first, with their estimation contexts; it gives the band of the next rise (a status other than normal while the
+#   stream is too short for it). ``accumulation_math`` and ``score_yield_math`` make one from an estimator of this
+#   library; an episode binds the one it wants, with its own settings, in its ``yield_estimator.py``.
+# * ``ledger_estimate``: the mean rise of the ledger's rows of the same stream, and how much history they are.
+# * ``weighted_estimate``: the two together, the ledger counting by how much history it holds.
+
+def accumulation_math(control):
+    """The math estimate of the accumulation yield estimator: its incidence fit over the marks by rank, with the
+    episode's ``control`` (``AccumulationControl``: its window, minimum observed units and alpha); the band of the
+    next unit's discoveries. A falling credit is not an observation of that model and raises."""
+    def math_estimate(marks, contexts):
+        estimator = _AccumulationIncidenceEstimator(control)
+        for mark in marks:
+            if mark < 0:
+                raise ValueError(f"accumulation_math_cannot_read_a_falling_credit:{mark!r}")
+            estimator.observe(mark)
+        return estimator.snapshot().expected_next_discoveries
+    return math_estimate
+
+
+def score_yield_math(alpha=DEFAULT_ALPHA):
+    """The math estimate of the bounded-quality and completion yield estimators: every mark fitted against its
+    progress receipt time (``estimate_score_yield``); the band of the next marginal credit at ``alpha``."""
+    def math_estimate(marks, contexts):
+        return estimate_score_yield(marks, YieldParameters(alpha), contexts=contexts).expected_next_gain
+    return math_estimate
+
+
+def ledger_estimate(rows):
+    """``(mean, weight)`` of the ledger's ``(weight, value)`` pairs of one stream: their weighted mean (``None`` with
+    no weight) and their summed weight, which is how much history they are."""
+    weight = math.fsum(w for w, _ in rows)
+    return (math.fsum(w * value for w, value in rows) / weight if weight else None), weight
+
+
+def weighted_estimate(math_value, ledger_mean, ledger_weight, strength):
+    """The math and the ledger together. The ledger's mean gets the share ``ledger_weight / (ledger_weight +
+    strength)`` and the math's value the rest; with no ledger weight it is the math alone; while the math has no value
+    (``None``) it is the ledger's mean when the ledger's share is at least one half, else ``None``."""
+    if not ledger_weight:
+        return math_value
+    share = ledger_weight / (ledger_weight + strength)
+    if math_value is None:
+        return ledger_mean if share >= 0.5 else None
+    return share * ledger_mean + (1.0 - share) * math_value
+
+
+def _run_estimate(math_estimate, bounded, mine):
+    """The estimate of one action from this run alone: the episode's math estimate over ``mine`` (this episode's
+    ``(unit, mark)`` pairs of the action, oldest first; each unit's ``context`` is its estimation context, with its
+    progress receipt), read against the cost: the upper bound of the next rise. For a bounded action the marks are
+    shares of the ceiling and the bound is limited to 1. ``None`` with no unit, or when the math gives no normal
+    band."""
     if not mine:
         return None
-    band = estimate_score_yield([mark for _, mark in mine], YieldParameters(parameters.uncertainty_alpha),
-                                contexts=[item["context"] for item, _ in mine]).expected_next_gain
+    band = math_estimate([mark for _, mark in mine], [item["context"] for item, _ in mine])
     if band.status_code != STATUS_NORMAL:
         return None
     return min(1.0, band.upper) if bounded else band.upper
 
 
-def _situation_value(parameters, bounded, ledger, mine, situation):
+def _situation_value(parameters, math_estimate, bounded, ledger, mine, situation):
     """The forecast of one action in one situation, before its ceiling: the share of the ceiling (bounded) or the gain
     (UNBOUNDED); ``None``: unknown. ``ledger`` and ``mine`` are the ledger's ``(row, value)`` and this episode's
     ``(unit, value)`` pairs of the action (a row or unit that records no situation has the empty one); only those of
-    ``situation`` are read. The formulas are described above."""
+    ``situation`` are read. ``math_estimate`` is the episode's (read only when ``ledger_strength_rows`` is above 0).
+    The formulas are described above."""
     strength = parameters.ledger_strength_rows
     mine = [(item, value) for item, value in mine if _names(item.get("situation", ())) == situation]
     ledger = [(row["weight"], value) for row, value in ledger if _names(row.get("situation", ())) == situation]
-    rows_weight = math.fsum(w for w, _ in ledger)
+    ledger_mean, rows_weight = ledger_estimate(ledger)
     if bounded:
         prior = parameters.ledger_prior_rows
         weight = prior + rows_weight
         ledger_mean = (prior * 0.5 + math.fsum(w * f for w, f in ledger)) / weight if weight else None
-    else:
-        ledger_mean = math.fsum(w * g for w, g in ledger) / rows_weight if rows_weight else None
     if not strength:
         own = _recent(mine)
         means = ([] if ledger_mean is None else [ledger_mean]) + (
             [math.fsum(w * v for w, v in own) / math.fsum(w for w, _ in own)] if own else [])
         return math.fsum(means) / len(means) if means else (0.5 if bounded else None)
-    run = _run_estimate(parameters, bounded, mine)
-    share = rows_weight / (rows_weight + strength)
-    if run is None:
-        return ledger_mean if share >= 0.5 else None
-    if not rows_weight:
-        return run
-    return share * ledger_mean + (1.0 - share) * run
+    return weighted_estimate(_run_estimate(math_estimate, bounded, mine), ledger_mean, rows_weight, strength)
 
 
 @dataclass(frozen=True)
@@ -2011,9 +2055,10 @@ class ForecastYieldEstimate:
     'refused', 'context'}``, ``context`` the unit's estimation context, and ``'situation'`` for an episode that supplies
     situations; a pending unit gives its kind no share or gain). The other estimators' estimate is one band of the
     next gain; this one is asked per offered action (``expected_gains``), since the gain is of that action's ceiling
-    and kind."""
+    and kind. ``math_estimate`` is the episode's math estimate (the contract is above ``accumulation_math``)."""
     parameters: ForecastParameters
     observations: tuple
+    math_estimate: object
 
     def expected_gains(self, offered, shares, situations):
         """Per offered action (``{action type: ceiling number or 'unbounded'}``) ``(forecast, [(situation, forecast),
@@ -2047,7 +2092,7 @@ class ForecastYieldEstimate:
                 else:
                     ledger = [(row, row["gain"]) for row in rows]
                     mine = [(item, item["gain"]) for item in own]
-                values = [_situation_value(parameters, bounded, ledger, mine, _names(situation))
+                values = [_situation_value(parameters, self.math_estimate, bounded, ledger, mine, _names(situation))
                           for situation in asked]
                 tried = [[item for item in self.observations if item["action_type"] == action_type
                           and list(item.get("situation", ())) == list(situation)] for situation in asked]
@@ -2061,10 +2106,16 @@ class ForecastYieldEstimate:
 
 class ForecastYieldEstimator:
     """The expected gain of each offered action, from what actions of its kind realized before (see the section
-    comment): this episode's own units, observed here, and the ledger's shares, given when a forecast is asked."""
+    comment): this episode's own units, observed here, and the ledger's shares, given when a forecast is asked.
+    ``math_estimate`` is the math estimate the episode binds (the contract is above ``accumulation_math``); an episode
+    that binds none has ``score_yield_math`` at its ``uncertainty_alpha``."""
 
-    def __init__(self, parameters):
+    def __init__(self, parameters, math_estimate=None):
         self.parameters = _forecast_parameters(parameters)
+        if math_estimate is not None and not callable(math_estimate):
+            raise ValueError("forecast_math_estimate_must_be_a_function")
+        self.math_estimate = (score_yield_math(self.parameters.uncertainty_alpha) if math_estimate is None
+                              else math_estimate)
         self._scores, self._observations = (), ()
 
     @property
@@ -2082,7 +2133,7 @@ class ForecastYieldEstimator:
         return self.state()
 
     def state(self):
-        return ForecastYieldEstimate(self.parameters, self._observations)
+        return ForecastYieldEstimate(self.parameters, self._observations, self.math_estimate)
 
 
 # The cost side. A cost estimator is the episode's: the episode gives it to its controller when it builds it. For one
@@ -2231,7 +2282,7 @@ class ForecastYieldController:
     ``history_seconds`` are dropped, the rest halve every ``history_half_life_seconds``); the controller makes that
     load and holds it."""
 
-    def __init__(self, epoch, initial_credit, cost, cost_estimator, forget_old_rows, settings):
+    def __init__(self, epoch, initial_credit, cost, cost_estimator, forget_old_rows, settings, math_estimate=None):
         self.epoch = _epoch(epoch)
         self.initial_credit = _signed(initial_credit, "initial_credit")
         self.cost = _forecast_cost(cost)
@@ -2243,7 +2294,7 @@ class ForecastYieldController:
         self.forget_old_rows = forget_old_rows
         self.settings = _forecast_parameters(settings)
         self.exchange_rate = self.cost.exchange_rate
-        self.estimator = ForecastYieldEstimator(self.settings)
+        self.estimator = ForecastYieldEstimator(self.settings, math_estimate)
         self._ledger, self._timings, self._outages = None, (), {}
         self._current_credit = self.initial_credit
         self._decision = ForecastDecision(False, (), False)

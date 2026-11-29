@@ -19,8 +19,9 @@ declaration; everything that differs between episodes is a parameter.
   (each action's own ceiling version), so changing one action's ceiling changes only that action's definition and the
   ledger keeps every other action's history.
 * ``open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=None, maximum_credit=None, target=None,
-  definition=None, cost=None, cost_estimator=None, forget_old_rows=None)`` opens the matching ``yield_control``
-  controller:
+  definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None)`` opens the matching
+  ``yield_control`` controller (``math_estimate``: the math estimate the episode binds for the forecast kind, such as
+  ``yield_control.accumulation_math(control)``; none keeps that kind's own):
   ``'accumulation'`` (credit without a declared limit),
   ``'bounded_quality'`` (a quality credit whose definition declares ``maximum_credit``), ``'completion'``
   (credit toward the commission's finite ``target``) or ``'forecast'`` (credit whose every offered action declares a
@@ -102,7 +103,7 @@ def _parameters(parameters):
 
 
 def open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=None, maximum_credit=None, target=None,
-                          definition=None, cost=None, cost_estimator=None, forget_old_rows=None):
+                          definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None):
     """The ``yield_control`` controller of ``kind`` (see the module docstring)."""
     if kind == 'forecast':
         if cutoff is not None or maximum_credit is not None or target is not None:
@@ -114,9 +115,11 @@ def open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=Non
         if cost is None or cost_estimator is None or forget_old_rows is None:
             raise ValueError('forecast_yield_requires_its_cost_settings_cost_estimator_and_forget_old_rows')
         return ForecastYieldController(epoch, initial_credit, ForecastCost(**cost), cost_estimator, forget_old_rows,
-                                       ForecastParameters(**parameters, definition=definition))
+                                       ForecastParameters(**parameters, definition=definition), math_estimate)
     if definition is not None:
         raise ValueError('only_the_forecast_yield_takes_a_definition')
+    if math_estimate is not None:
+        raise ValueError('only_the_forecast_yield_takes_a_math_estimate')
     if cost is not None or cost_estimator is not None or forget_old_rows is not None:
         raise ValueError('only_the_forecast_yield_takes_cost_settings_a_cost_estimator_and_forget_old_rows')
     if cutoff is None:
