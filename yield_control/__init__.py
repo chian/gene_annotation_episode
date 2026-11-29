@@ -840,7 +840,7 @@ def _completed(value):
 # softplus term), with the same priors and box as nano-graphrag, fitted by MAP/BFGS over the full history, warm
 # started from the previous fit (beta = log 0.25, log delta = log 0.05 and the identity curvature at the start of an
 # epoch). The coupling is identifiable only with failed units, so it stays 0 here, as nano-graphrag keeps it without
-# them. No fit before W = 8 attempted and m = 4 observed units (``insufficient``). From the fit: the next unit's
+# them. No fit before the control's ``window_size`` (W) attempted and ``subsample_size`` (m) observed units (``insufficient``). From the fit: the next unit's
 # discoveries (rank T + 1), the remaining discoveries  m1 / (1 - m2 / m1)  (m1, m2 the discoveries at ranks T + 1,
 # T + 2) and the expected total (observed + remaining), each a Laplace band at alpha 0.05.
 #
@@ -849,7 +849,7 @@ def _completed(value):
 # with the conservative outer interval band. One channel ("overall"), so the volume is the progress itself.
 #
 # The stop rule (``_NumericalController.observe``): a unit is flat when that band is normal and its upper bound is
-# at or below gamma; a non-flat or unavailable unit resets the streak; ``streak_length`` = 4 consecutive flat units
+# at or below gamma; a non-flat or unavailable unit resets the streak; the control's ``streak_length`` consecutive flat units
 # stop the episode. rho = 0 labels the stop (convergence when the remaining discoveries' upper bound is at or below
 # rho, otherwise saturation); it does not gate it. gamma is fixed (``FIXED_CONTROL``, 0.06, nano-graphrag's
 # lexical-probe/chunk grain) or adaptive (``ADAPTIVE_CONTROL``, nano-graphrag's page, report and source-table grains:
