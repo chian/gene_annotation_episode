@@ -32,7 +32,8 @@ the line of the annotation it was made from, by code. A claim is then handed to 
 heads score the same annotation, on one line of the root's scoring sheet. One claim may go to several heads.
 
 The steps (``choices``). Every step is offered at every decision: feature calling, the organism identification head,
-the annotation finder on each feature record of the sheet, each claim check; the model decides which and how often. A
+the annotation finder on each feature record of the sheet it was not commissioned on yet, each claim check; the model
+decides which and how often. What was done is shown apart (``history``). A
 feature record on which a head left a job outstanding is owed that head's return (``resume_action``, not due).
 
 The root's controller is the forecast yield controller (``yield_estimator.py``): the system adds to what the model is
@@ -102,7 +103,7 @@ INSTRUCTIONS = """You direct the annotation of one sequence. Nothing about it is
 Each step you take one of the `choices`, by its number. They are options, not a sequence of stages: take the one you expect to raise the credit most for its cost.
 - `feature_calling`: its episode finds the features of the sequence. It searches sequence databases and runs gene and RNA finders, and gives the candidate feature calls of the sequence (type, positions, strand), each with its score and the calls that compete with it for the same letters, the claims that wait for a call, and the genetic code its gene calls are read under. Its searches also keep taxon claims: the organisms of their hits, which add to the candidate taxa of `organism` by themselves.
 - `organism_identification`: its episode classifies the sequence with the tools that can take it and gives the candidate taxa it is from. What it and the taxon claims together say is passed to the sequence homology episode when that is commissioned.
-- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`), `strongest_hit`, and how often that episode was commissioned on it (`commissions`) with its `credit` there. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein. A feature call it was already commissioned on stays in the list as what it did there and cannot be taken again.
+- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`) and `strongest_hit`. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein and that it was not commissioned on yet.
 - `experimental_activity_evidence` on one claim: its episode searches the literature for experiments that test that claim. It takes hours. What it finds is its score of the annotation the claim was made from.
 
 Claims are not yours to make: the sequence homology episode makes them for the two leading annotations it finds for a product, turning what each says the product does into claims an experiment could check ("binds", "catalyzes" or "transports" a named molecule), and returns them. An annotation that states no function gives no claims.
@@ -115,7 +116,9 @@ The scoring sheet has two levels. `feature_calls` is the level above: for each s
 
 `organism` shows the organism identification episode's `credit`, `commissions` and `gain_of_one_credit`, and which organism the sequence is from: the `candidates` taxa, the leading one first, each with its taxon id, name, rank code, lineage and score (the support on its own lineage, so a vaguer call such as a family supports every finer candidate inside it), the `placement` (the leading candidate, its leading rival and the deepest taxon the two share), `test_count` (the classifications and claim sheets held) and `waiting_claim_count` (how many taxon claims of the searches no candidate is or lies inside). The candidates are scored from the classifications of the organism identification episode and the taxon claims of feature calling's searches together: a claim adds to the candidates it lies inside and never opens one.
 
-Each choice on a claim shows the claim: the annotation it was made from, what it says, and for each episode that can check it how often it was commissioned on it.
+Each choice on a claim shows the claim: the annotation it was made from and what it says.
+
+`history` is what was done, apart from the `choices`: each feature call the sequence homology episode was commissioned on, with how often (`commissions`) and its `credit` there, and each claim an episode was commissioned on, with how often. It is the basis for what to take next, not a list to take from.
 
 The `credit` is v_o * (1 + s * v_f * prod_i (1 + k * v_i) ** w_i): v_o is the credit of the organism identification episode, v_f feature calling's credit with its scale s (`feature_credit_scale`), and v_i the axis credits; `k` and the `weight` w_i of each axis are given. The organism multiplies everything: until the organism identification episode has credit the credit is 0 and no other step can raise it, so no other step is worth its cost then. With an organism and nothing else the credit is v_o. Feature calling then multiplies it, and until feature calling has credit no annotation episode can raise it: an annotation sits on a feature. Progress on one axis alone raises the credit linearly; the same progress spread over several axes raises it more. `gain_of_one_credit` is what one more unit of credit of that episode would add now. The scores say which feature and which annotation the evidence favours; the credit says how productive the work was. They are separate.
 
@@ -159,39 +162,44 @@ def feature_calls_view(summary):
             for target in summary['feature_calls']]
 
 
-def claim_view(claim, summary):
-    """What the model is shown of one claim: the annotation it was made from, what it says, and how often each head that
-    can check it was commissioned on it."""
+def claim_view(claim):
+    """What the model is shown of one claim: the annotation it was made from and what it says."""
     return {'annotation': claim['annotation'], 'predicate': claim['predicate'], 'partner': claim['partner'],
-            'partner_kind': claim['partner_kind'],
-            'commissions': {slot: summary['axes'][slot]['claim_commissions'].get(claim['claim_ref'], 0)
-                            for slot, predicates in CLAIM_CHECKERS.items() if claim['predicate'] in predicates}}
+            'partner_kind': claim['partner_kind']}
+
+
+def history(summary):
+    """What was done, as the model is shown it: each feature record the annotation finder was commissioned on (how
+    often, and its credit there) and each claim a claim-checking head was commissioned on (how often)."""
+    done = summary['axes'][ANNOTATION_FINDER]['on_feature']
+    rows = [{'action': ANNOTATION_FINDER,
+             **{name: row[name] for name in ('kind', 'strand', 'start', 'end') if name in row},
+             'commissions': done[ref]['commissions'], 'credit': done[ref]['credit']}
+            for ref, row in feature_records(summary).items() if ref in done]
+    rows.extend({'action': slot, **claim_view(claim),
+                 'commissions': summary['axes'][slot]['claim_commissions'][claim['claim_ref']]}
+                for claim in summary['claims'] for slot in CLAIM_CHECKERS
+                if claim['claim_ref'] in summary['axes'][slot]['claim_commissions'])
+    return rows
 
 
 def choices(summary):
     """The steps the model is offered, at every decision: a commission of feature calling and of the organism
-    identification head, of the annotation finder on each feature record of the sheet that names a protein (the feature call's type,
-    positions, score and strongest database hit, and what that head has done on it), and of each claim-checking head on
-    each claim it can check. Listed in a fixed order so that a number names the same step for the model and for
-    ``action``; the list is not an order of work. What to take and how often is the model's decision."""
+    identification head, of the annotation finder on each feature record of the sheet that names a protein and that it
+    was not commissioned on yet (the feature call's type, positions, score and strongest database hit), and of each
+    claim-checking head on each claim it can check. Listed in a fixed order so that a number names the same step for the
+    model and for ``action``; the list is not an order of work. What to take and how often is the model's decision."""
     offered = [{'action': FEATURE_FINDER}, {'action': ORGANISM_FINDER}]
     done = summary['axes'][ANNOTATION_FINDER]['on_feature']
     offered.extend({'action': ANNOTATION_FINDER, 'feature_ref': ref,
                     **{name: row[name] for name in ('kind', 'strand', 'start', 'end', 'score', 'strongest_hit')
-                       if name in row},
-                    'commissions': done[ref]['commissions'] if ref in done else 0,
-                    'credit': done[ref]['credit'] if ref in done else 0.0}
-                   for ref, row in feature_records(summary).items() if ref in summary['features']['protein_refs'])
-    offered.extend({'action': slot, 'claim_ref': claim['claim_ref'], **claim_view(claim, summary)}
+                       if name in row}}
+                   for ref, row in feature_records(summary).items()
+                   if ref in summary['features']['protein_refs'] and ref not in done)
+    offered.extend({'action': slot, 'claim_ref': claim['claim_ref'], **claim_view(claim)}
                    for claim in summary['claims'] for slot, predicates in CLAIM_CHECKERS.items()
                    if claim['predicate'] in predicates)
     return [{'choice': number, **step} for number, step in enumerate(offered)]
-
-
-def open_choices(summary):
-    """The choices the model may take: all but the annotation finder on a feature record it was commissioned on."""
-    done = summary['axes'][ANNOTATION_FINDER]['on_feature']
-    return [step for step in choices(summary) if step.get('feature_ref') not in done]
 
 
 def resume_action(summary, records, ctx):
@@ -223,17 +231,17 @@ def decide(summary, ctx):
                                for name in ('credit', 'commissions', 'candidates', 'placement', 'test_count')},
                             'waiting_claim_count': len(summary['organism']['waiting_claims']),
                             'gain_of_one_credit': root_credit(feature_credit, credits, organism_credit + 1.0) - current},
+               'history': history(summary),
                'choices': [{name: value for name, value in step.items() if name not in ('claim_ref', 'feature_ref')}
                            for step in offered]}
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
-              'properties': {'choice': {'type': 'integer',
-                                        'enum': [step['choice'] for step in open_choices(summary)]}}}
+              'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
     return ModelRequest('REASONING', INSTRUCTIONS, context, schema)
 
 
 def offered_actions(summary, ctx):
-    """The action types this decision offers: the actions of ``open_choices(summary)``, each once."""
-    return list(dict.fromkeys(step['action'] for step in open_choices(summary)))
+    """The action types this decision offers: the actions of ``choices(summary)``, each once."""
+    return list(dict.fromkeys(step['action'] for step in choices(summary)))
 
 
 def action(response, summary, records, ctx):
@@ -243,8 +251,7 @@ def action(response, summary, records, ctx):
     command gets a validity fix."""
     offered = choices(summary)
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
-              'properties': {'choice': {'type': 'integer',
-                                        'enum': [step['choice'] for step in open_choices(summary)]}}}
+              'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
     response = valid_answer('decide', response, schema, lambda answer: [])
     step = offered[response['choice']]
     if step['action'] in (FEATURE_FINDER, ORGANISM_FINDER):
