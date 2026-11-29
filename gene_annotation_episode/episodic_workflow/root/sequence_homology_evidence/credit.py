@@ -418,10 +418,14 @@ def situations(summary, records, action_type, arguments, ctx):
     it holds one. No other action names a situation. An alignment (``bvbrc_msa``) and a MetaCATS report
     (``bvbrc_metacats``) state the size of the commission's job (``yield_control.size_levels`` of the tool's
     ``commission_size``: the fields its job rows record), which only the head's cost estimator reads. With
-    ``arguments`` ``None``: of the commission the action's ceiling is for (``best_arguments``; none: no name and no size)."""
+    ``arguments`` ``None``: of the commission the action's ceiling is for (``best_arguments``; none: no name and no size,
+    except a new candidate set of a search whose full set is held or commissioned (``msa_best``: a positive ceiling
+    with no arguments), which is ``further_alignment`` with no size)."""
     sizes = {'bvbrc_msa': msa_commission_size, 'bvbrc_metacats': metacats.commission_size}
     if action_type in sizes and arguments is None:
         arguments = best_arguments(summary, records, action_type, ctx)
+        if action_type == 'bvbrc_msa' and arguments is None and msa_best(summary, records)[0] > 0:
+            return [['further_alignment']]
     if action_type not in sizes or arguments is None:
         return [[]]
     levels = size_levels(sizes[action_type](records, arguments))
