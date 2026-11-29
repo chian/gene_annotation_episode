@@ -19,12 +19,26 @@ A102's own resolved forecast rows after the first real runs (``docs/plan/designs
 (``settings['yield_bindings']``).
 
 The definition each action's learned shares are on (``forecast_definitions``: per action type, the digest of the credit
-definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller."""
+definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller.
+
+The forecast of a step is a weighting of the math and the ledger: this episode's math estimate
+(``accumulation_math(CONTROL)``: the accumulation yield estimator's fit over this run's units of the step, with this
+episode's own ``CONTROL``) and the ledger's history of the step, the ledger counting by how much of it there is
+(``ledger_strength_rows``); with no such history it is the math alone."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     checked_yield_declaration, forecast_definitions, open_yield_controller)
-from yield_control import expected_seconds_from_history
+from yield_control import ADAPTIVE_CONTROL, AccumulationControl, accumulation_math, expected_seconds_from_history
 
 from .credit import CEILINGS, A102DifferentialCredit
+
+
+# How much of the ledger's history of a step gives the ledger half of that step's forecast; the declaration's
+# ``parameters`` may state ``ledger_strength_rows`` in place of this value.
+LEDGER_STRENGTH_ROWS = 2.0
+# This episode's own settings of the accumulation yield estimator, whose fit is its math estimate.
+CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
+                              streak_length=ADAPTIVE_CONTROL.streak_length, window_size=2, subsample_size=2,
+                              alpha=ADAPTIVE_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -33,7 +47,9 @@ def yield_controller(initial_credit, settings, parent_input):
                                             credit_definition=projector.as_record(),
                                             yield_method=projector.yield_method, code_prefix='scientific')
     return open_yield_controller(declaration['kind'], epoch='structural_homology_evidence', initial_credit=initial_credit,
-                                 parameters=declaration['parameters'], cost=declaration['cost'],
+                                 parameters={'ledger_strength_rows': LEDGER_STRENGTH_ROWS, **declaration['parameters']},
+                                 cost=declaration['cost'],
                                  cost_estimator=expected_seconds_from_history,
+                                 math_estimate=accumulation_math(CONTROL),
                                  forget_old_rows=declaration['forget_old_rows'],
                                  definition=forecast_definitions(projector.as_record(), CEILINGS))

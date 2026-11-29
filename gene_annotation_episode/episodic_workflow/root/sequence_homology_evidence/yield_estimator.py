@@ -28,12 +28,18 @@ duration curve) are this head's own cost estimator (``expected_seconds``, given 
 expected to run for at the size the step's situation states (``credit.situations``), from the past jobs the ledger's
 load gives for the action. The load holds those jobs
 when the declaration's ``cost`` names their ledger kinds in ``job_kinds``: ``bvbrc_msa`` -> ``bvbrc_msa:`` and
-``bvbrc_metacats`` -> ``bvbrc_metacats:``."""
+``bvbrc_metacats`` -> ``bvbrc_metacats:``.
+
+The forecast of a step is a weighting of the math and the ledger: this episode's math estimate
+(``accumulation_math(CONTROL)``: the accumulation yield estimator's fit over this run's units of the step's situation,
+with this episode's own ``CONTROL``) and the ledger's history of that situation, the ledger counting by how much of it
+there is (``ledger_strength_rows``); with no such history it is the math alone."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     checked_yield_declaration, forecast_definitions, open_yield_controller)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
     bvbrc_metacats_search)
-from yield_control import deciding_seconds, expected_seconds_from_history, situation_size
+from yield_control import (ADAPTIVE_CONTROL, AccumulationControl, accumulation_math, deciding_seconds,
+                           expected_seconds_from_history, situation_size)
 
 from .credit import CEILINGS, A101DifferentialCredit
 
@@ -50,6 +56,14 @@ UNAVAILABLE_HOURS = (1, 6, 24)
 # other alignments' shares forecast every further alignment of this run at a first alignment's share.
 RUN_ALONE_ACTIONS = ('bvbrc_msa',)
 
+# How much of the ledger's history of a step's situation gives the ledger half of that step's forecast; the declaration's
+# ``parameters`` may state ``ledger_strength_rows`` in place of this value.
+LEDGER_STRENGTH_ROWS = 2.0
+# This episode's own settings of the accumulation yield estimator, whose fit is its math estimate.
+CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
+                              streak_length=ADAPTIVE_CONTROL.streak_length, window_size=2, subsample_size=2,
+                              alpha=ADAPTIVE_CONTROL.alpha)
+
 
 def yield_controller(initial_credit, settings, parent_input):
     projector = A101DifferentialCredit()
@@ -57,9 +71,11 @@ def yield_controller(initial_credit, settings, parent_input):
                                             credit_definition=projector.as_record(),
                                             yield_method=projector.yield_method, code_prefix='scientific')
     return open_yield_controller(declaration['kind'], epoch='sequence_homology_evidence', initial_credit=initial_credit,
-                                 parameters={**declaration['parameters'], 'run_alone_actions': RUN_ALONE_ACTIONS},
+                                 parameters={'ledger_strength_rows': LEDGER_STRENGTH_ROWS, **declaration['parameters'],
+                                             'run_alone_actions': RUN_ALONE_ACTIONS},
                                  cost={'unavailable_hours': UNAVAILABLE_HOURS, **declaration['cost']},
                                  cost_estimator=expected_seconds,
+                                 math_estimate=accumulation_math(CONTROL),
                                  forget_old_rows=declaration['forget_old_rows'],
                                  definition=forecast_definitions(projector.as_record(), CEILINGS))
 

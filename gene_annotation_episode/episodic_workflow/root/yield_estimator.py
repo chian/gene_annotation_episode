@@ -37,19 +37,30 @@ definition. The credit definition changed on 2026-11-25 (feature calling's credi
 rows of every action recorded before are on another definition and the learned shares start afresh.
 
 The annotation task sets no target and no maximum, so the controller takes nothing from ``parent_input`` (what
-``messages/read_from_parent.py`` produced). The assignment is not read here."""
+``messages/read_from_parent.py`` produced). The assignment is not read here.
+
+The forecast of a step is a weighting of the math and the ledger: this episode's math estimate
+(``accumulation_math(CONTROL)``: the accumulation yield estimator's fit over this run's units of the step's situation,
+with this episode's own ``CONTROL``) and the ledger's history of that situation, the ledger counting by how much of it
+there is (``ledger_strength_rows``); with no such history it is the math alone."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     forecast_definitions, open_yield_controller)
-from yield_control import expected_seconds_from_history
+from yield_control import ADAPTIVE_CONTROL, AccumulationControl, accumulation_math, expected_seconds_from_history
 
 from .credit import CEILINGS, CREDIT_DEFINITION
 
-ROOT_FORECAST = {'parameters': {}, 'cost': {'exchange_rate': 0.001, 'job_kinds': {}}, 'forget_old_rows': True}
+ROOT_FORECAST = {'parameters': {'ledger_strength_rows': 2.0},
+                 'cost': {'exchange_rate': 0.001, 'job_kinds': {}}, 'forget_old_rows': True}
+
+CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
+                              streak_length=ADAPTIVE_CONTROL.streak_length, window_size=2, subsample_size=2,
+                              alpha=ADAPTIVE_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
     return open_yield_controller('forecast', epoch='root', initial_credit=initial_credit,
                                  parameters=ROOT_FORECAST['parameters'], cost=ROOT_FORECAST['cost'],
                                  cost_estimator=expected_seconds_from_history,
+                                 math_estimate=accumulation_math(CONTROL),
                                  forget_old_rows=ROOT_FORECAST['forget_old_rows'],
                                  definition=forecast_definitions(CREDIT_DEFINITION, CEILINGS))
