@@ -44,7 +44,7 @@ from yield_control import expected_seconds_from_history
 
 from .credit import CEILINGS, CREDIT_DEFINITION
 
-ROOT_FORECAST = {'parameters': {}, 'cost': {'exchange_rate': 0.004, 'job_kinds': {}}, 'forget_old_rows': True}
+ROOT_FORECAST = {'parameters': {}, 'cost': {'exchange_rate': 0.001, 'job_kinds': {}}, 'forget_old_rows': True}
 
 
 def yield_controller(initial_credit, settings, parent_input):
