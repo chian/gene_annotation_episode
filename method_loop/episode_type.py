@@ -140,7 +140,7 @@ from . import (ChildEpisodeUnit, ChildProjection, Commission, EpisodeBindingDecl
 from .jsonvalue import closed_copy
 from yield_control import (ADAPTIVE_THRESHOLD_VERSION, DEFAULT_EFFICIENCY_FRACTION, AccumulationYieldController,
                            BoundedQualityYieldController, CompletionYieldController, ForecastYieldController,
-                           ForecastYieldState, UNBOUNDED_TEXT)
+                           ForecastYieldState, LEDGER_STREAM, UNBOUNDED_TEXT)
 
 _NAME = re.compile(r'^[a-z][a-z0-9_]*$')
 _SEGMENT = r'[a-z][a-z0-9]*(?:_[a-z0-9]+)*'
@@ -847,6 +847,11 @@ class _SystemSource:
         rows = self._forecast_rows(view, {action_type: ceiling}, situations, summary, context)
         if rows is not None:
             self._bound.forecast_ledger.expect(position, action_type, rows[0], context.clock.now)
+        elif self._bound.forecast_ledger.in_use:
+            # An Episode whose controller is not the forecast one and reads the ledger: its units are one stream.
+            self._bound.forecast_ledger.expect(position, LEDGER_STREAM, {
+                'forecast_gain': None, 'ceiling': UNBOUNDED_TEXT, 'expected_seconds': None,
+                'seconds_basis': 'not_estimated'}, context.clock.now)
         return chosen
 
     def _unit_input(self, view, position, outcome, chosen):
@@ -861,6 +866,9 @@ class _SystemSource:
         if facts is not None:
             self._bound.forecast_ledger.resolve(position, rise, facts['unit_seconds'], facts['decision_seconds'],
                                                 facts['pending'], self._bound.progress.receipt(position)['captured_at'])
+        elif self._bound.forecast_ledger.in_use:
+            self._bound.forecast_ledger.resolve(position, rise, self._unit_seconds(), chosen['decision_seconds'],
+                                                False, self._bound.progress.receipt(position)['captured_at'])
         return record
 
     def _choosing(self, view):

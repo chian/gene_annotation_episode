@@ -283,7 +283,8 @@ def _tree(bindings, top, collaborators, bound_by_path, journal, run_id):
                 raise LinkError('yield_controller_must_be_a_yield_control_controller:' + binding.binding_path)
             if not isinstance(value, Controller):
                 raise LinkError('build_controller returned another type:' + binding.binding_path)
-            if isinstance(value, ForecastYieldController):
+            # The forecast controller, and any other whose episode names a ledger strength, reads the estimate ledger.
+            if isinstance(value, ForecastYieldController) or getattr(value, 'ledger_side', None) is not None:
                 value.attach(bound.forecast_ledger)
             if not isinstance(getattr(value.state(), 'stop', None), bool):
                 raise LinkError('controller_state_must_expose_a_boolean_stop:' + binding.binding_path)

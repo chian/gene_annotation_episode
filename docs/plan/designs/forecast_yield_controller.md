@@ -249,13 +249,13 @@ parameter computes and records what it did before):
   point of separating the estimates is to SEPERATE them. Not glue them back together"). An offered action is forecast in each situation it can still be
   taken in: its forecast is the highest, unknown if any is unknown. The gate and the ledger row are of the chosen
   arguments' one situation. A ledger row written before situations existed has the empty situation.
-- `ledger_strength_rows` (0 unless named). Above 0, the ledger's mean gets the share W / (W + ledger_strength_rows) of a
-  forecast, W the summed weight (age) of the ledger's rows of the action in that situation, and the rest goes to the estimate
-  of this run alone: the estimator of the bounded-quality and completion controllers (`estimate_score_yield`, every
-  mark fitted against its progress receipt time) over this run's units of the action in that situation, read as those controllers read it
-  against the cost: the upper bound of the next marginal credit. With no such unit in this run, or a fit with no
-  normal band, the run's estimate is unknown; the forecast is then the ledger's mean when the ledger's share is at least
-  one half, else unknown, and an unknown forecast never stops or refuses.
+- `ledger_strength_rows` (0 unless named). The ledger's mean gets the share W / (W + ledger_strength_rows x n) of a
+  forecast (`yield_control.weighted_estimate`), W the summed weight (age) of the ledger's rows of the action in that
+  situation and n the number of this run's units of it, and the rest goes to the estimate
+  of this run alone: the math estimate the episode binds (`score_yield_math`, `accumulation_math` or
+  `recent_mean_math`) over this run's units of the action in that situation, read
+  against the cost: the upper bound of the next rise. With no such unit in this run the forecast is the ledger's mean,
+  with no ledger row the run's estimate, and with neither unknown; an unknown forecast never stops or refuses.
 - That estimator takes no weight per mark: every unit of the action in that situation counts in full.
 - First use: the feature calling head (`situations`: letters of the searched sequence, database, program;
   `ledger_strength_rows` 2).

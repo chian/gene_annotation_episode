@@ -77,6 +77,11 @@ class ForecastLedger:
             raise ValueError('forecast_ledger_definition_required:' + action_type)
         return definition
 
+    @property
+    def in_use(self):
+        """Whether the Episode's yield controller took this ledger (it gave its definition)."""
+        return self._definition_of is not None
+
     def _table(self):
         return self._services.service('estimate_table', self._user)
 

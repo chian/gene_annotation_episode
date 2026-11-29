@@ -1443,10 +1443,14 @@ class AccumulationYieldController:
     stay as they are for the others); ``items`` is None or the number of items of
     the episode's input list at its start (a positive integer: the loop runs at least one unit). A unit whose
     ``estimation_context`` carries ``items_remaining`` sets the number remaining to it (see the section comment). No
-    cost."""
+    cost. With ``ledger_strength_rows`` (and the ledger's side, ``definition`` and ``forget_old_rows``) the next
+    unit's discoveries are weighted with the ledger's history of the episode's units before the statistic is made
+    (``weighted_estimate``)."""
 
-    def __init__(self, epoch, initial_credit, control, *, items=None):
+    def __init__(self, epoch, initial_credit, control, *, items=None, ledger_strength_rows=None, definition=None,
+                 forget_old_rows=None):
         self.epoch = _epoch(epoch)
+        self.ledger_side = _ledger_side(ledger_strength_rows, definition, forget_old_rows)
         self.initial_credit = _signed(initial_credit, "initial_credit")
         if not isinstance(control, AccumulationControl):
             raise ValueError("accumulation_control_must_be_an_AccumulationControl")
@@ -1466,6 +1470,19 @@ class AccumulationYieldController:
         self._volume_credit = None
         self._decision = self._record({}, NumericBand.coded(STATUS_INSUFFICIENT), False,
                                       "awaiting_eligible_observation")
+
+    def attach(self, ledger):
+        """The runner's read access to the estimate ledger, for a controller whose episode names a ledger strength."""
+        self.ledger_side.attach(ledger)
+
+    def _weighted(self, incidence):
+        if self.ledger_side is None:
+            return incidence
+        expected = incidence.expected_next_discoveries
+        value = self.ledger_side.weighted(expected.upper if expected.status_code == STATUS_NORMAL else None,
+                                          incidence.units)
+        return incidence if value is None else replace(incidence,
+                                                       expected_next_discoveries=NumericBand.exact(max(0.0, value)))
 
     def _record(self, channel, expected_next, stop, outcome):
         exhausted = self._items_remaining == 0
@@ -1510,7 +1527,7 @@ class AccumulationYieldController:
             raise ValueError(f"accumulation_items_are_counted_from_the_start_or_reported_not_both:{unit_label}")
         before = self._estimator.snapshot()
         self._estimator.observe(discovery)
-        after = self._estimator.snapshot()
+        after = self._weighted(self._estimator.snapshot())
         volume_credit = assign_volume_credit(before, after)
         if volume_credit.score.status_code == STATUS_NORMAL:
             self._recent_realized_credits = [*self._recent_realized_credits,
@@ -1544,7 +1561,7 @@ class AccumulationYieldController:
                          self._decision.outcome == "root_incomplete")
 
     def state(self):
-        incidence = self._estimator.snapshot()
+        incidence = self._weighted(self._estimator.snapshot())
         expected_next, _channel = expected_next_volume_credit(incidence)
         return YieldState(self.epoch, self.initial_credit, self._current_credit, tuple(self._history),
                           AccumulationEstimate(incidence, self._volume_credit, expected_next, self.control),
@@ -1557,41 +1574,57 @@ class AccumulationYieldController:
 # ============================================================================
 
 class BoundedQualityYieldController:
-    """Continue while more quality credit, within the declared maximum, is forecast above the cost."""
+    """Continue while more quality credit, within the declared maximum, is forecast above the cost. With
+    ``ledger_strength_rows`` (and the ledger's side, ``definition`` and ``forget_old_rows``) the forecast is weighted
+    with the ledger's history of the episode's units (``weighted_estimate``), within the declared maximum."""
 
-    def __init__(self, epoch, initial_credit, cost, maximum_credit, settings=None):
+    def __init__(self, epoch, initial_credit, cost, maximum_credit, settings=None, *, ledger_strength_rows=None,
+                 definition=None, forget_old_rows=None):
         self.epoch = _epoch(epoch)
         self.initial_credit = _signed(initial_credit, "initial_credit")
         self.cost = _score(cost, "continuation cost")
         self.maximum_credit = _score(maximum_credit, "maximum bounded credit")
         self.settings = _parameters(settings)
         self.estimator = BoundedQualityYieldEstimator(self.initial_credit, self.maximum_credit, self.settings)
+        self.ledger_side = _ledger_side(ledger_strength_rows, definition, forget_old_rows)
         self._current_credit = self.initial_credit
+
+    def attach(self, ledger):
+        """The runner's read access to the estimate ledger, for a controller whose episode names a ledger strength."""
+        self.ledger_side.attach(ledger)
+
+    def _decision(self, estimate):
+        return _weighted_decision(self.ledger_side, estimate, self.cost, self.maximum_credit - self._current_credit)
 
     def observe(self, unit_label, value, is_root=False):
         cumulative, context = _completed(value)
         delta = cumulative - self._current_credit
         estimate = self.estimator.observe(delta, context=context)
         self._current_credit = cumulative
-        return YieldStep(str(unit_label), cumulative, delta, estimate,
-                         predicted_gain_upper_bound(estimate.expected_next_gain, self.cost), bool(is_root))
+        return YieldStep(str(unit_label), cumulative, delta, estimate, self._decision(estimate), bool(is_root))
 
     def state(self):
         estimate = self.estimator.state()
         return YieldState(self.epoch, self.initial_credit, self._current_credit, self.estimator.scores,
-                          estimate, predicted_gain_upper_bound(estimate.expected_next_gain, self.cost))
+                          estimate, self._decision(estimate))
 
     def transitioned(self, epoch):
         if epoch == self.epoch:
             raise ValueError("An explicit new epoch must have a distinct id")
-        return BoundedQualityYieldController(epoch, self._current_credit, self.cost, self.maximum_credit,
-                                             self.settings)
+        following = BoundedQualityYieldController(epoch, self._current_credit, self.cost, self.maximum_credit,
+                                                  self.settings)
+        following.ledger_side = self.ledger_side
+        return following
 
 
 class CompletionYieldController:
-    """Continue until credit reaches the commission's finite target or is revised below it."""
+    """Continue until credit reaches the commission's finite target or is revised below it. With
+    ``ledger_strength_rows`` (and the ledger's side, ``definition`` and ``forget_old_rows``) the forecast is weighted
+    with the ledger's history of the episode's units (``weighted_estimate``), within the distance left to the
+    target."""
 
-    def __init__(self, epoch, initial_credit, cost, target, settings=None):
+    def __init__(self, epoch, initial_credit, cost, target, settings=None, *, ledger_strength_rows=None,
+                 definition=None, forget_old_rows=None):
         self.epoch = _epoch(epoch)
         self.initial_credit = _signed(initial_credit, "initial_credit")
         self.cost = _score(cost, "continuation cost")
@@ -1600,25 +1633,34 @@ class CompletionYieldController:
         self.target = self.estimator.target
         if self.cost >= self.target:
             raise ValueError('completion_cutoff_must_be_below_target')
+        self.ledger_side = _ledger_side(ledger_strength_rows, definition, forget_old_rows)
         self._current_credit = self.initial_credit
+
+    def attach(self, ledger):
+        """The runner's read access to the estimate ledger, for a controller whose episode names a ledger strength."""
+        self.ledger_side.attach(ledger)
+
+    def _decision(self, estimate):
+        return _weighted_decision(self.ledger_side, estimate, self.cost, self.target - self._current_credit)
 
     def observe(self, unit_label, value, is_root=False):
         cumulative, context = _completed(value)
         delta = cumulative - self._current_credit
         estimate = self.estimator.observe(delta, context=context)
         self._current_credit = cumulative
-        return YieldStep(str(unit_label), cumulative, delta, estimate,
-                         predicted_gain_upper_bound(estimate.expected_next_gain, self.cost), bool(is_root))
+        return YieldStep(str(unit_label), cumulative, delta, estimate, self._decision(estimate), bool(is_root))
 
     def state(self):
         estimate = self.estimator.state()
         return YieldState(self.epoch, self.initial_credit, self._current_credit, self.estimator.scores,
-                          estimate, predicted_gain_upper_bound(estimate.expected_next_gain, self.cost))
+                          estimate, self._decision(estimate))
 
     def transitioned(self, epoch):
         if epoch == self.epoch:
             raise ValueError("An explicit new epoch must have a distinct id")
-        return CompletionYieldController(epoch, self._current_credit, self.cost, self.target, self.settings)
+        following = CompletionYieldController(epoch, self._current_credit, self.cost, self.target, self.settings)
+        following.ledger_side = self.ledger_side
+        return following
 
 
 
@@ -1632,25 +1674,20 @@ class CompletionYieldController:
 # For an offered action ``a`` of the action kind ``k`` (the episode's binding path and the action type):
 #
 # * a bounded action (a finite ceiling c): forecast = (realized fraction of k) x c, a ceiling of 0 forecasts 0. The
-#   realized fraction is the share of its ceiling that units of k earned (obtained/ceiling). The owner: "count this
-#   current history always more. the ledger should count for equal weight with current history": the ledger's
-#   history of k as a whole (each earlier run's unit weighted by its age when old rows are forgotten) and this
-#   episode's own units of k as a whole each weigh one half: the fraction is the mean of the ledger's mean fraction
-#   and this episode's mean fraction. With only one of the two, that one alone; with neither, one half. Within this
-#   episode's own units of k the recent ones count more (the owner: "the yield estimator must learn just like the
+#   realized fraction is the share of its ceiling that units of k earned (obtained/ceiling): the weighting
+#   (``weighted_estimate``) of the ledger's mean fraction (each earlier run's unit weighted by its age when old rows
+#   are forgotten) and the episode's math estimate over this episode's own units of k (``math_estimate``, which the
+#   episode binds: ``recent_mean_math`` is the mean in which the recent units count more, the latest with weight 1 and
+#   each earlier one half the weight of the one after it; the owner: "the yield estimator must learn just like the
 #   accumulation estimator from past experience after the first round. So after nothing new is added a second
-#   time, the yield estimator should be very low for that"; "why you can't just threshold better or have the yield
-#   estimator update faster"): the latest own unit of k has weight 1 and each earlier one half the weight of the one
-#   after it (half-life: one unit), so this episode's own fraction (own mean gain when UNBOUNDED) is that
-#   recency-weighted mean, not the plain mean. The ledger's half and the equal weighting of ledger and own history
-#   are unchanged. The ledger's shares of k are only its rows recorded under k's own definition of credit and
+#   time, the yield estimator should be very low for that"). The ledger's shares of k are only its rows recorded under k's own definition of credit and
 #   ceiling (``ForecastParameters.definition_of(k)``: the credit's definition and k's own ceiling version, so changing
 #   one action's ceiling discards only that action's shares): a share learned under another definition is on another
-#   scale and is not used; with no such row the ledger has no half.
+#   scale and is not used; with no such row the ledger has no part.
 #   ``ledger_prior_rows`` (a setting of the episode, 0 unless it names another value): the fraction of no history, one
 #   half, counts in the ledger's mean as that many rows of weight 1, so the ledger's fraction is
-#   (prior x 1/2 + sum of weight x fraction) / (prior + sum of weights). With a prior above 0 the ledger always has its
-#   half: one half with no row, and a few rows move it only part of the way. The owner, 2026-11-25, after one run in which
+#   (prior x 1/2 + sum of weight x fraction) / (prior + sum of weights). With a prior above 0 the ledger always has a
+#   mean: one half with no row, and a few rows move it only part of the way. The owner, 2026-11-25, after one run in which
 #   a quick classifier rightly found nothing left that kind with a single row of 0, a forecast of 0, and the classifier
 #   never offered again: "change the yield estimator to not skip Kraken2. that's a behavior tuning"; and 2026-11-23: "how
 #   will it make the first forecast after one run? how will it make it's forecast at zero runs. those are the key real
@@ -1662,8 +1699,8 @@ class CompletionYieldController:
 #   ledger (its row is resolved with the outcome ``pending``, which the ledger's history skips). The later unit that
 #   continues the work is the observation, as usual. There is no default: every unit's facts say whether it is pending.
 # * an UNBOUNDED action: there is no ceiling to scale, so the forecast is the typical gain of k, by the same rule: the
-#   mean of the ledger's mean gain and this episode's recency-weighted mean gain, or the one that exists. With no unit of k anywhere
-#   the forecast is unknown, and an unknown forecast never lets the episode stop (as in the three controllers,
+#   weighting of the ledger's mean gain and the math estimate over this episode's gains of k. With no number from
+#   either the forecast is unknown, and an unknown forecast never lets the episode stop (as in the three controllers,
 #   unknown stays unknown).
 # * situations (the owner, 2026-11-25, after a new head's one search that found nothing left its kind with a single
 #   row of 0 and a forecast of 0 for every other search, whatever was searched: "It sounds like the problem is the
@@ -1684,24 +1721,21 @@ class CompletionYieldController:
 #   supplies no situations has the empty situation everywhere, and nothing above changes. The
 #   units of one episode carry situations all or none: a mix (a journal recorded before its episode supplied them,
 #   continued after) raises.
-# * ``ledger_strength_rows`` (0 unless the episode names another value; at 0 everything above holds as written). The
+# * ``ledger_strength_rows`` (0 unless the episode names another value). The
 #   owner, 2026-11-25, on what a forecast is when the like history is thin: "history is thin means you don't know a
 #   lot. it means you don't rely on the ledger and for example, in almost all schemes this means you don't know
 #   anything and you learn as you go along. you don't have any prior so you don't have any cutoff but some initial
 #   setting. yes? like this is how things used to work before the ledger. that's what they need to asymptote back to
 #   if there is no information"; "so basically option A but the starting assumption is what we used to do anyway".
-#   Above 0 the forecast of k in the situation s is a blend. W is the summed weight (age) of the
+#   The forecast of k in the situation s is a weighting (``weighted_estimate``). W is the summed weight (age) of the
 #   ledger's rows of k in the situation s; the ledger's mean (the weighted mean share, or gain when UNBOUNDED, as above) gets the share
-#   W / (W + ledger_strength_rows) and the rest goes to the estimate of this run alone. That estimate is what the
-#   bounded-quality and completion controllers did before there was a ledger, used as it is: their estimator
-#   (``estimate_score_yield``: every mark fitted against its progress receipt time) over this episode's units of k
-#   in the situation s that are not pending, read as those controllers read it against the cost: the upper bound of the next marginal
-#   credit at ``uncertainty_alpha``. For a bounded action the marks are the shares of the ceiling and the bound is
-#   limited to 1 (a ceiling limits the forecast, as the declared maximum does in the bounded-quality estimator). That
-#   estimator takes no weight per mark: every unit of k in the situation s counts in full. With no such unit in this run, or a fit without a
-#   normal band, the run's estimate is unknown: the forecast is then the ledger's mean if the ledger's share is at
-#   least one half, else unknown (never a stop). With no ledger row W is 0 and the forecast is the run's
-#   estimate alone. ``ledger_prior_rows`` keeps its place inside the ledger's mean share and adds nothing to W.
+#   W / (W + ledger_strength_rows x n), n the number of those units of this run, and the rest goes to the estimate of this run alone: the episode's math estimate
+#   over this episode's units of k in the situation s that are not pending, read against the cost: the upper bound of
+#   the next rise. ``score_yield_math`` is what the bounded-quality and completion controllers did before there was a
+#   ledger (``estimate_score_yield``: every mark fitted against its progress receipt time). For a bounded action the marks are the shares of the ceiling and the bound is
+#   limited to 1 (a ceiling limits the forecast, as the declared maximum does in the bounded-quality estimator). With no such unit in this run, or a math estimate without a
+#   number, the forecast is the ledger's mean; with no ledger row it is the run's
+#   estimate alone. ``ledger_prior_rows`` keeps its place inside the ledger's mean share and counts in W.
 # * the cost of ``a`` is its expected seconds, which the episode's cost estimator gives (the contract is above
 #   ``expected_seconds_from_history``). That one, the plain cost estimator, gives: for an action type of ``job_kinds``
 #   whose ledger kind has measured
@@ -1753,11 +1787,11 @@ class ForecastParameters:
     shares only the rows written under the same name (a share learned under another credit or ceiling is on another
     scale). Required: there is no default. ``ledger_prior_rows``: how many ledger rows the fraction of no history
     (one half) counts as in the ledger's mean fraction of a bounded action (see the rule above); 0, the value when an
-    episode does not name it, leaves the ledger's rows as its whole fraction. ``ledger_strength_rows``: the summed
-    weight of the ledger's rows of the situation at which the ledger's mean and the estimate of this run alone each get
-    one half of a forecast (the ledger's share is W / (W + ``ledger_strength_rows``)); 0, the value when an episode
-    does not name it, keeps the rule of equal halves whatever the ledger holds. ``uncertainty_alpha``: the alpha of the band of the run's
-    own estimate (read only when ``ledger_strength_rows`` is above 0); its default is the other controllers'.
+    episode does not name it, leaves the ledger's rows as its whole fraction. ``ledger_strength_rows``: how much
+    ledger weight one unit of this run counts as in a forecast (``weighted_estimate``: the ledger's share is
+    W / (W + ``ledger_strength_rows`` x n), n the units of this run the math's value is from); at 0, the value when an
+    episode does not name it, this run's units count for nothing. ``uncertainty_alpha``:
+    an alpha an episode may hand its math estimate; its default is the other controllers'.
     ``run_alone_actions``: the action types whose forecast is from this run alone: the ledger's shares of them are not
     read, as if the ledger held no row of them (their seconds still are); empty, the value when an episode does not
     name it, reads the ledger for every action."""
@@ -1955,22 +1989,26 @@ def _forecast_context(context):
     return facts
 
 
-def _recent(values):
-    """This episode's own ``(_, value)`` pairs of one action kind, oldest first, with the weights of recency: the
-    latest has weight 1 and each earlier one half the weight of the one after it (half-life: one unit)."""
-    return [(0.5 ** (len(values) - 1 - index), value) for index, (_, value) in enumerate(values)]
-
-
 # The math and the ledger, as parts a yield estimator takes (the owner, 2026-11-29: "an unknown is an accumulation
 # yield estimator + some weighting of ledger according to what is available. in other words, when nothing is available,
 # you go to the pure accumulation yield estimator"; "it's a weighting from the math and the history"; on a new yield
 # estimator or "some composite of functions that gets bound in each episode": "I like the composite").
 # * A math estimate is a function ``(marks, contexts) -> band``: the rises of one stream of this run's units, oldest
 #   first, with their estimation contexts; it gives the band of the next rise (a status other than normal while the
-#   stream is too short for it). ``accumulation_math`` and ``score_yield_math`` make one from an estimator of this
-#   library; an episode binds the one it wants, with its own settings, in its ``yield_estimator.py``.
+#   stream is too short for it). ``accumulation_math``, ``score_yield_math`` and ``recent_mean_math`` make one; an
+#   episode binds the one it wants, with its own settings, in its ``yield_estimator.py``.
 # * ``ledger_estimate``: the mean rise of the ledger's rows of the same stream, and how much history they are.
-# * ``weighted_estimate``: the two together, the ledger counting by how much history it holds.
+# * ``weighted_estimate``: the two together, each counting by how much history it has; its one setting is the
+#   strength (``ledger_strength_rows``).
+# * Every yield estimator takes them. The forecast one takes ``math_estimate`` and has the strength in its settings;
+#   the accumulation, bounded-quality and completion ones have their own math and take ``ledger_strength_rows`` with
+#   the ledger's side (``definition``, ``forget_old_rows``): their band of the next rise is then weighted with the
+#   ledger's history of the episode's units. One that names none computes from this run alone.
+
+# The one stream of an episode whose yield estimator is not the forecast one: its units.
+LEDGER_STREAM = "unit"
+
+
 
 def accumulation_math(control):
     """The math estimate of the accumulation yield estimator: its incidence fit over the marks by rank, with the
@@ -1994,23 +2032,91 @@ def score_yield_math(alpha=DEFAULT_ALPHA):
     return math_estimate
 
 
-def ledger_estimate(rows):
+def recent_mean_math():
+    """The math estimate that is the mean of the marks with the weights of recency (the latest has weight 1 and each
+    earlier one half the weight of the one after it), as an exact band; with no mark there is none yet."""
+    def math_estimate(marks, contexts):
+        if not marks:
+            return NumericBand.coded(STATUS_INSUFFICIENT)
+        weights = [0.5 ** (len(marks) - 1 - index) for index in range(len(marks))]
+        value = math.fsum(w * mark for w, mark in zip(weights, marks)) / math.fsum(weights)
+        return (NumericBand.exact(value) if value >= 0
+                else SignedNumericBand(value, value, value, uncertainty_code=UNCERTAINTY_EXACT, alpha=0))
+    return math_estimate
+
+
+def ledger_estimate(rows, prior_rows=0.0):
     """``(mean, weight)`` of the ledger's ``(weight, value)`` pairs of one stream: their weighted mean (``None`` with
-    no weight) and their summed weight, which is how much history they are."""
-    weight = math.fsum(w for w, _ in rows)
-    return (math.fsum(w * value for w, value in rows) / weight if weight else None), weight
+    nothing to average) and their summed weight, which is how much history they are. ``prior_rows``: how many rows of
+    weight 1 the value of no history, one half, counts as, in the mean and in the weight."""
+    weight = prior_rows + math.fsum(w for w, _ in rows)
+    return ((prior_rows * 0.5 + math.fsum(w * value for w, value in rows)) / weight if weight else None), weight
 
 
-def weighted_estimate(math_value, ledger_mean, ledger_weight, strength):
-    """The math and the ledger together. The ledger's mean gets the share ``ledger_weight / (ledger_weight +
-    strength)`` and the math's value the rest; with no ledger weight it is the math alone; while the math has no value
-    (``None``) it is the ledger's mean when the ledger's share is at least one half, else ``None``."""
-    if not ledger_weight:
-        return math_value
-    share = ledger_weight / (ledger_weight + strength)
-    if math_value is None:
-        return ledger_mean if share >= 0.5 else None
-    return share * ledger_mean + (1.0 - share) * math_value
+def weighted_estimate(math_value, run_units, ledger_mean, ledger_weight, strength):
+    """The math and the ledger together, the one weighting: each counts by how much history it has.
+    ``(ledger_weight * ledger_mean + strength * run_units * math_value) / (ledger_weight + strength * run_units)``:
+    ``ledger_weight`` is how much history the ledger holds, ``run_units`` how many units of this run the math's value
+    is from and ``strength`` how much ledger weight one unit of this run counts as. With no unit of this run it is
+    the ledger's mean, with no ledger history the math's value, and with neither there is none (``None``). A side that
+    has no number (``None``) has no history."""
+    ledger = ledger_weight if ledger_mean is not None else 0.0
+    run = strength * run_units if math_value is not None else 0.0
+    if not ledger + run:
+        return None
+    return ((ledger * ledger_mean if ledger else 0.0) + (run * math_value if run else 0.0)) / (ledger + run)
+
+
+class _LedgerSide:
+    """The ledger's side of an accumulation, bounded-quality or completion yield controller whose episode names a
+    ledger strength: the runner's ledger (``attach``), the strength, the name of the credit definition its rows are on
+    (rows of another are not read) and whether old rows are forgotten. ``weighted`` takes the next rise the yield
+    estimator's own math expects (a number, or ``None`` when it has none) and gives it weighted with the ledger's
+    history of the episode's units (``LEDGER_STREAM``): a number, or ``None`` when neither has one."""
+
+    def __init__(self, strength, definition, forget_old_rows):
+        if _finite_number("ledger_strength_rows", strength) < 0:
+            raise ValueError("ledger_strength_rows_must_not_be_negative")
+        if type(definition) is not str or not definition:
+            raise ValueError("yield_ledger_definition_required")
+        if type(forget_old_rows) is not bool:
+            raise ValueError("forget_old_rows_must_be_a_boolean")
+        self.strength, self.definition, self.forget_old_rows = strength, definition, forget_old_rows
+        self._ledger = None
+
+    def attach(self, ledger):
+        if self._ledger is not None:
+            raise RuntimeError("yield_controller_already_has_a_ledger")
+        ledger.define(lambda action_type: self.definition)
+        self._ledger = ledger
+
+    def weighted(self, math_value, run_units):
+        if self._ledger is None:
+            raise RuntimeError("yield_controller_has_no_ledger")
+        rows = self._ledger.history(LEDGER_STREAM, None, self.forget_old_rows)["rows"]
+        mean, weight = ledger_estimate([(row["weight"], row["gain"]) for row in rows])
+        return weighted_estimate(math_value, run_units, mean, weight, self.strength)
+
+
+def _ledger_side(strength, definition, forget_old_rows):
+    """``None`` for a controller whose episode names no ledger strength (it may then name no other ledger setting),
+    else its ``_LedgerSide``."""
+    if strength is None:
+        if definition is not None or forget_old_rows is not None:
+            raise ValueError("yield_ledger_settings_require_a_ledger_strength")
+        return None
+    return _LedgerSide(strength, definition, forget_old_rows)
+
+
+def _weighted_decision(ledger_side, estimate, cost, headroom):
+    """The continuation decision of a bounded-quality or completion controller: its own (``predicted_gain_upper_bound``)
+    when its episode names no ledger strength; else it stops when the upper bound of its estimator's next rise,
+    weighted with the ledger and no more than ``headroom`` (the credit still obtainable), is at or below the cost."""
+    projected = estimate.expected_next_gain
+    if ledger_side is None:
+        return predicted_gain_upper_bound(projected, cost)
+    value = ledger_side.weighted(projected.upper if projected.status_code == STATUS_NORMAL else None, estimate.turns)
+    return ContinuationDecision(value is not None and min(value, headroom) <= cost, projected, cost)
 
 
 def _run_estimate(math_estimate, bounded, mine):
@@ -2031,22 +2137,12 @@ def _situation_value(parameters, math_estimate, bounded, ledger, mine, situation
     """The forecast of one action in one situation, before its ceiling: the share of the ceiling (bounded) or the gain
     (UNBOUNDED); ``None``: unknown. ``ledger`` and ``mine`` are the ledger's ``(row, value)`` and this episode's
     ``(unit, value)`` pairs of the action (a row or unit that records no situation has the empty one); only those of
-    ``situation`` are read. ``math_estimate`` is the episode's (read only when ``ledger_strength_rows`` is above 0).
-    The formulas are described above."""
-    strength = parameters.ledger_strength_rows
+    ``situation`` are read. ``math_estimate`` is the episode's. The formulas are described above."""
     mine = [(item, value) for item, value in mine if _names(item.get("situation", ())) == situation]
     ledger = [(row["weight"], value) for row, value in ledger if _names(row.get("situation", ())) == situation]
-    ledger_mean, rows_weight = ledger_estimate(ledger)
-    if bounded:
-        prior = parameters.ledger_prior_rows
-        weight = prior + rows_weight
-        ledger_mean = (prior * 0.5 + math.fsum(w * f for w, f in ledger)) / weight if weight else None
-    if not strength:
-        own = _recent(mine)
-        means = ([] if ledger_mean is None else [ledger_mean]) + (
-            [math.fsum(w * v for w, v in own) / math.fsum(w for w, _ in own)] if own else [])
-        return math.fsum(means) / len(means) if means else (0.5 if bounded else None)
-    return weighted_estimate(_run_estimate(math_estimate, bounded, mine), ledger_mean, rows_weight, strength)
+    ledger_mean, rows_weight = ledger_estimate(ledger, parameters.ledger_prior_rows if bounded else 0.0)
+    return weighted_estimate(_run_estimate(math_estimate, bounded, mine), len(mine), ledger_mean, rows_weight,
+                             parameters.ledger_strength_rows)
 
 
 @dataclass(frozen=True)
@@ -2107,15 +2203,14 @@ class ForecastYieldEstimate:
 class ForecastYieldEstimator:
     """The expected gain of each offered action, from what actions of its kind realized before (see the section
     comment): this episode's own units, observed here, and the ledger's shares, given when a forecast is asked.
-    ``math_estimate`` is the math estimate the episode binds (the contract is above ``accumulation_math``); an episode
-    that binds none has ``score_yield_math`` at its ``uncertainty_alpha``."""
+    ``math_estimate`` is the math estimate the episode binds (the contract is above ``accumulation_math``); required:
+    there is no default."""
 
-    def __init__(self, parameters, math_estimate=None):
+    def __init__(self, parameters, math_estimate):
         self.parameters = _forecast_parameters(parameters)
-        if math_estimate is not None and not callable(math_estimate):
-            raise ValueError("forecast_math_estimate_must_be_a_function")
-        self.math_estimate = (score_yield_math(self.parameters.uncertainty_alpha) if math_estimate is None
-                              else math_estimate)
+        if not callable(math_estimate):
+            raise ValueError("forecast_math_estimate_required")
+        self.math_estimate = math_estimate
         self._scores, self._observations = (), ()
 
     @property
@@ -2249,12 +2344,12 @@ class ForecastYieldState:
 
 def forecast_provenance():
     return {"controller": FORECAST_VERSION, "forecast": "realized_fraction_times_ceiling_or_typical_gain_if_unbounded",
-            "fraction": "mean_of_ledger_mean_and_own_recency_weighted_mean_each_one_half_own_half_life_one_unit",
+            "fraction": "weighting_of_the_ledgers_mean_and_the_episodes_math_estimate_of_its_own_units",
             "ledger_prior": "one_half_counts_as_ledger_prior_rows_rows_of_weight_one_in_the_ledgers_mean_zero_unless_named",
             "situations": "a_unit_counts_only_for_a_forecast_in_its_own_situation_"
                           "an_action_is_forecast_at_the_best_of_its_situations",
-            "ledger_strength": "above_zero_the_ledgers_mean_gets_its_like_weight_over_that_plus_ledger_strength_rows_"
-                               "and_the_rest_goes_to_the_upper_bound_of_the_runs_own_real_time_estimate_zero_unless_named",
+            "ledger_strength": "the_ledgers_mean_gets_its_weight_over_that_plus_ledger_strength_rows_times_the_runs_units_"
+                               "and_the_rest_goes_to_the_upper_bound_of_the_episodes_math_estimate_zero_unless_named",
             "pending": "a_pending_unit_gives_its_kind_no_share_gain_or_unit_seconds_own_or_ledger",
             "cost": "expected_seconds",
             "stop": "no_offered_forecast_exceeds_expected_seconds_times_exchange_rate_and_not_must_continue",
@@ -2282,7 +2377,7 @@ class ForecastYieldController:
     ``history_seconds`` are dropped, the rest halve every ``history_half_life_seconds``); the controller makes that
     load and holds it."""
 
-    def __init__(self, epoch, initial_credit, cost, cost_estimator, forget_old_rows, settings, math_estimate=None):
+    def __init__(self, epoch, initial_credit, cost, cost_estimator, forget_old_rows, settings, math_estimate):
         self.epoch = _epoch(epoch)
         self.initial_credit = _signed(initial_credit, "initial_credit")
         self.cost = _forecast_cost(cost)

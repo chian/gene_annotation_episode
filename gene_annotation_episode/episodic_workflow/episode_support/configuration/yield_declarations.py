@@ -19,9 +19,11 @@ declaration; everything that differs between episodes is a parameter.
   (each action's own ceiling version), so changing one action's ceiling changes only that action's definition and the
   ledger keeps every other action's history.
 * ``open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=None, maximum_credit=None, target=None,
-  definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None)`` opens the matching
-  ``yield_control`` controller (``math_estimate``: the math estimate the episode binds for the forecast kind, such as
-  ``yield_control.accumulation_math(control)``; none keeps that kind's own):
+  definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None,
+  ledger_strength_rows=None)`` opens the matching ``yield_control`` controller (``math_estimate``: the math estimate
+  the episode binds for the forecast kind, such as ``yield_control.accumulation_math(control)``; required there.
+  ``ledger_strength_rows``: for the bounded-quality and completion kinds, the strength of the ledger in the weighting
+  of their forecast, with ``definition`` and ``forget_old_rows``; none computes from this run alone):
   ``'accumulation'`` (credit without a declared limit),
   ``'bounded_quality'`` (a quality credit whose definition declares ``maximum_credit``), ``'completion'``
   (credit toward the commission's finite ``target``) or ``'forecast'`` (credit whose every offered action declares a
@@ -103,7 +105,8 @@ def _parameters(parameters):
 
 
 def open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=None, maximum_credit=None, target=None,
-                          definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None):
+                          definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None,
+                          ledger_strength_rows=None):
     """The ``yield_control`` controller of ``kind`` (see the module docstring)."""
     if kind == 'forecast':
         if cutoff is not None or maximum_credit is not None or target is not None:
@@ -114,17 +117,19 @@ def open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=Non
             raise ValueError('forecast_definition_is_derived_not_declared')
         if cost is None or cost_estimator is None or forget_old_rows is None:
             raise ValueError('forecast_yield_requires_its_cost_settings_cost_estimator_and_forget_old_rows')
+        if ledger_strength_rows is not None:
+            raise ValueError('forecast_ledger_strength_is_in_its_parameters')
         return ForecastYieldController(epoch, initial_credit, ForecastCost(**cost), cost_estimator, forget_old_rows,
                                        ForecastParameters(**parameters, definition=definition), math_estimate)
-    if definition is not None:
-        raise ValueError('only_the_forecast_yield_takes_a_definition')
     if math_estimate is not None:
         raise ValueError('only_the_forecast_yield_takes_a_math_estimate')
-    if cost is not None or cost_estimator is not None or forget_old_rows is not None:
-        raise ValueError('only_the_forecast_yield_takes_cost_settings_a_cost_estimator_and_forget_old_rows')
+    if cost is not None or cost_estimator is not None:
+        raise ValueError('only_the_forecast_yield_takes_cost_settings_and_a_cost_estimator')
     if cutoff is None:
         raise ValueError('yield_cutoff_required:' + str(kind))
     settings = _parameters(parameters)
+    ledger = {'ledger_strength_rows': ledger_strength_rows, 'definition': definition,
+              'forget_old_rows': forget_old_rows}
     if kind == 'accumulation':
         if maximum_credit is not None or target is not None:
             raise ValueError('accumulation_yield_takes_no_maximum_or_target')
@@ -132,11 +137,11 @@ def open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=Non
     if kind == 'bounded_quality':
         if maximum_credit is None or target is not None:
             raise ValueError('bounded_quality_yield_requires_its_declared_maximum_only')
-        return BoundedQualityYieldController(epoch, initial_credit, cutoff, maximum_credit, settings)
+        return BoundedQualityYieldController(epoch, initial_credit, cutoff, maximum_credit, settings, **ledger)
     if kind == 'completion':
         if target is None or maximum_credit is not None:
             raise ValueError('completion_yield_requires_its_commission_target_only')
-        return CompletionYieldController(epoch, initial_credit, cutoff, target, settings)
+        return CompletionYieldController(epoch, initial_credit, cutoff, target, settings, **ledger)
     raise ValueError('yield_kind_not_available:' + repr(kind))
 
 
