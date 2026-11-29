@@ -102,7 +102,7 @@ INSTRUCTIONS = """You direct the annotation of one sequence. Nothing about it is
 Each step you take one of the `choices`, by its number. They are options, not a sequence of stages: take the one you expect to raise the credit most for its cost.
 - `feature_calling`: its episode finds the features of the sequence. It searches sequence databases and runs gene and RNA finders, and gives the candidate feature calls of the sequence (type, positions, strand), each with its score and the calls that compete with it for the same letters, the claims that wait for a call, and the genetic code its gene calls are read under. Its searches also keep taxon claims: the organisms of their hits, which add to the candidate taxa of `organism` by themselves.
 - `organism_identification`: its episode classifies the sequence with the tools that can take it and gives the candidate taxa it is from. What it and the taxon claims together say is passed to the sequence homology episode when that is commissioned.
-- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`), `strongest_hit`, and how often that episode was commissioned on it (`commissions`) with its `credit` there. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein.
+- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`), `strongest_hit`, and how often that episode was commissioned on it (`commissions`) with its `credit` there. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein. A feature call it was already commissioned on stays in the list as what it did there and cannot be taken again.
 - `experimental_activity_evidence` on one claim: its episode searches the literature for experiments that test that claim. It takes hours. What it finds is its score of the annotation the claim was made from.
 
 Claims are not yours to make: the sequence homology episode makes them for the two leading annotations it finds for a product, turning what each says the product does into claims an experiment could check ("binds", "catalyzes" or "transports" a named molecule), and returns them. An annotation that states no function gives no claims.
@@ -181,12 +181,19 @@ def choices(summary):
                        if name in row},
                     'commissions': done[ref]['commissions'] if ref in done else 0,
                     'credit': done[ref]['credit'] if ref in done else 0.0}
-                   for ref, row in feature_records(summary).items()
-                   if ref in summary['features']['protein_refs'] and ref not in done)
+                   for ref, row in feature_records(summary).items() if ref in summary['features']['protein_refs'])
     offered.extend({'action': slot, 'claim_ref': claim['claim_ref'], **claim_view(claim, summary)}
                    for claim in summary['claims'] for slot, predicates in CLAIM_CHECKERS.items()
                    if claim['predicate'] in predicates)
     return [{'choice': number, **step} for number, step in enumerate(offered)]
+
+
+def open_choices(summary):
+    """The choices the model may take: all but the annotation finder on a feature record it was already commissioned
+    on, which stays in the list as what that head did there (the owner, 2026-11-29: "you just don't need them as
+    choices anymore for actions"; "past is still a basis for future action")."""
+    done = summary['axes'][ANNOTATION_FINDER]['on_feature']
+    return [step for step in choices(summary) if step.get('feature_ref') not in done]
 
 
 def resume_action(summary, records, ctx):
@@ -221,13 +228,14 @@ def decide(summary, ctx):
                'choices': [{name: value for name, value in step.items() if name not in ('claim_ref', 'feature_ref')}
                            for step in offered]}
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
-              'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
+              'properties': {'choice': {'type': 'integer',
+                                        'enum': [step['choice'] for step in open_choices(summary)]}}}
     return ModelRequest('REASONING', INSTRUCTIONS, context, schema)
 
 
 def offered_actions(summary, ctx):
-    """The action types this decision offers: the actions of ``choices(summary)``, each once."""
-    return list(dict.fromkeys(step['action'] for step in choices(summary)))
+    """The action types this decision offers: the actions of ``open_choices(summary)``, each once."""
+    return list(dict.fromkeys(step['action'] for step in open_choices(summary)))
 
 
 def action(response, summary, records, ctx):
@@ -237,7 +245,8 @@ def action(response, summary, records, ctx):
     command gets a validity fix."""
     offered = choices(summary)
     schema = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
-              'properties': {'choice': {'type': 'integer', 'enum': [step['choice'] for step in offered]}}}
+              'properties': {'choice': {'type': 'integer',
+                                        'enum': [step['choice'] for step in open_choices(summary)]}}}
     response = valid_answer('decide', response, schema, lambda answer: [])
     step = offered[response['choice']]
     if step['action'] in (FEATURE_FINDER, ORGANISM_FINDER):
