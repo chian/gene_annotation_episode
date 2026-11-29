@@ -208,8 +208,7 @@ def ceiling(summary, records, action_type, arguments, ctx):
     organism identification head's credit has no upper bound: ``UNBOUNDED``. Feature calling multiplies the organism's
     credit: 0 while that is 0, else ``UNBOUNDED``. An axis head multiplies the organism's credit and the features'
     base: 0 while either is 0, else ``UNBOUNDED``. The annotation finder works on the protein its feature record names:
-    0 on a feature record that names none (with no arguments: when no feature record it was not commissioned on yet,
-    the ones ``task.choices`` offers, names one)."""
+    0 on a feature record that names none (with no arguments: when no feature record names one)."""
     organism, base = summary['organism']['credit'], feature_base(summary['features']['credit'])
     if action_type == ORGANISM_FINDER:
         return UNBOUNDED
@@ -218,8 +217,7 @@ def ceiling(summary, records, action_type, arguments, ctx):
     if action_type == ANNOTATION_FINDER and not any(
             'protein_ref' in records.get(ref)
             for ref in ([arguments['feature_ref']] if arguments and 'feature_ref' in arguments
-                        else [ref for ref in feature_records(summary)
-                              if ref not in summary['axes'][action_type]['on_feature']])):
+                        else feature_records(summary))):
         return 0.0
     return UNBOUNDED if organism > 0 and base > 0 else 0.0
 
@@ -228,8 +226,7 @@ def situations(summary, records, action_type, arguments, ctx):
     """In which situation a step is taken, for the forecast controller's use of the estimate ledger. A commission of
     the annotation finder: the type of the feature call, whether a database hit lies behind it, and whether this head
     was commissioned on that feature record before (general to specific). With no arguments: the situations of the
-    feature records that name a protein and that it was not commissioned on yet (the ones ``task.choices`` offers).
-    Every other step: the empty situation."""
+    feature records that name a protein. Every other step: the empty situation."""
     if action_type != ANNOTATION_FINDER:
         return [[]]
     calls, done = feature_records(summary), summary['axes'][action_type]['on_feature']

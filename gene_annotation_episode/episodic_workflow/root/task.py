@@ -31,11 +31,9 @@ the line of the annotation it was made from, by code. A claim is then handed to 
 (``CLAIM_CHECKERS``), and what that head finds is that head's score of the annotation the claim was made from: both
 heads score the same annotation, on one line of the root's scoring sheet. One claim may go to several heads.
 
-The steps (``choices``). Offered at every decision: feature calling, the organism identification head, each claim
-check, and the annotation finder on each feature record of the sheet it was not commissioned on yet (the owner,
-2026-11-29: "whenever there is a checklist of tasks that should only be done once, remove items from future lists
-presented to the LLM decision"); the model decides which. A feature record on which a head left a job outstanding is
-owed that head's return (``resume_action``, not due), which the system takes: it is not among the choices.
+The steps (``choices``). Every step is offered at every decision: feature calling, the organism identification head,
+the annotation finder on each feature record of the sheet, each claim check; the model decides which and how often. A
+feature record on which a head left a job outstanding is owed that head's return (``resume_action``, not due).
 
 The root's controller is the forecast yield controller (``yield_estimator.py``): the system adds to what the model is
 shown the forecast of every offered action (``action_forecasts``), and ends the episode when no offered step is worth its cost and no work is owed.
@@ -53,8 +51,8 @@ would add.
 
 A head that ended its turn with a job outstanding. A head may launch a job that outlives its turn. When only that
 job is outstanding its own controller ends it, and it returns the job's records. The root does not wait: the model
-sees ``outstanding_jobs`` for that axis and works on other steps; the return to the head is the owed unit
-(``resume_action``). Every commission of an axis passes back the records its head returned earlier (``messages/msg_to_child.py``; for the
+sees ``outstanding_jobs`` for that axis, works on other steps, and returns to the axis by commissioning it again.
+Every commission of an axis passes back the records its head returned earlier (``messages/msg_to_child.py``; for the
 annotation finder those it returned on that feature record), the job records among them.
 
 The selection each axis head is commissioned with (its evidence-axis option, thought pattern and tools, in that head's
@@ -104,7 +102,7 @@ INSTRUCTIONS = """You direct the annotation of one sequence. Nothing about it is
 Each step you take one of the `choices`, by its number. They are options, not a sequence of stages: take the one you expect to raise the credit most for its cost.
 - `feature_calling`: its episode finds the features of the sequence. It searches sequence databases and runs gene and RNA finders, and gives the candidate feature calls of the sequence (type, positions, strand), each with its score and the calls that compete with it for the same letters, the claims that wait for a call, and the genetic code its gene calls are read under. Its searches also keep taxon claims: the organisms of their hits, which add to the candidate taxa of `organism` by themselves.
 - `organism_identification`: its episode classifies the sequence with the tools that can take it and gives the candidate taxa it is from. What it and the taxon claims together say is passed to the sequence homology episode when that is commissioned.
-- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`) and `strongest_hit`. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein and that it was not commissioned on yet: a feature call it has worked on is no longer among the choices.
+- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`), `strongest_hit`, and how often that episode was commissioned on it (`commissions`) with its `credit` there. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein.
 - `experimental_activity_evidence` on one claim: its episode searches the literature for experiments that test that claim. It takes hours. What it finds is its score of the annotation the claim was made from.
 
 Claims are not yours to make: the sequence homology episode makes them for the two leading annotations it finds for a product, turning what each says the product does into claims an experiment could check ("binds", "catalyzes" or "transports" a named molecule), and returns them. An annotation that states no function gives no claims.
@@ -123,7 +121,7 @@ The `credit` is v_o * (1 + s * v_f * prod_i (1 + k * v_i) ** w_i): v_o is the cr
 
 `feature_calling` shows: `credit`; `credit_after_each_return`; `commissions`; `outstanding_jobs`; and `gain_of_one_credit`. `axes` shows for each axis: `credit`; `credit_after_each_return`; `commissions`; `finding` (the numbers and flags of its latest finding); `outstanding_jobs` (how many jobs its episode left running); and `gain_of_one_credit`. A job that is still running is not evidence: take other steps and return to that axis later.
 
-`action_forecasts` gives, for each kind of step offered, what steps of that kind have earned before (`forecast_gain`), how long they took (`expected_seconds`) and whether one is worth its cost now (`worth`). For `sequence_homology_evidence` its `situations` give the forecast by the feature call's type and whether a database hit lies behind it; each is the first commission on its feature call.
+`action_forecasts` gives, for each kind of step offered, what steps of that kind have earned before (`forecast_gain`), how long they took (`expected_seconds`) and whether one is worth its cost now (`worth`). For `sequence_homology_evidence` its `situations` give the forecast by the feature call's type, whether a database hit lies behind it and whether it is the first commission on it or a further one.
 Spend the expensive steps where they tell the leading annotations apart: a claim that the leading annotation makes and its rival does not is worth more than one both make. Choose the step you expect to raise the credit most. You cannot end this episode: its controller ends it when no step is worth its cost."""
 
 
@@ -172,15 +170,17 @@ def claim_view(claim, summary):
 
 def choices(summary):
     """The steps the model is offered, at every decision: a commission of feature calling and of the organism
-    identification head, of the annotation finder on each feature record of the sheet that names a protein and that
-    it was not commissioned on yet (the feature call's type, positions, score and strongest database hit), and of each
-    claim-checking head on each claim it can check. Listed in a fixed order so that a number names the same step for the
-    model and for ``action``; the list is not an order of work. What to take is the model's decision."""
+    identification head, of the annotation finder on each feature record of the sheet that names a protein (the feature call's type,
+    positions, score and strongest database hit, and what that head has done on it), and of each claim-checking head on
+    each claim it can check. Listed in a fixed order so that a number names the same step for the model and for
+    ``action``; the list is not an order of work. What to take and how often is the model's decision."""
     offered = [{'action': FEATURE_FINDER}, {'action': ORGANISM_FINDER}]
     done = summary['axes'][ANNOTATION_FINDER]['on_feature']
     offered.extend({'action': ANNOTATION_FINDER, 'feature_ref': ref,
                     **{name: row[name] for name in ('kind', 'strand', 'start', 'end', 'score', 'strongest_hit')
-                       if name in row}}
+                       if name in row},
+                    'commissions': done[ref]['commissions'] if ref in done else 0,
+                    'credit': done[ref]['credit'] if ref in done else 0.0}
                    for ref, row in feature_records(summary).items()
                    if ref in summary['features']['protein_refs'] and ref not in done)
     offered.extend({'action': slot, 'claim_ref': claim['claim_ref'], **claim_view(claim, summary)}
@@ -226,11 +226,8 @@ def decide(summary, ctx):
 
 
 def offered_actions(summary, ctx):
-    """The action types this decision offers: the actions of ``choices(summary)``, each once, and the annotation finder
-    while its return is owed (``resume_action``; the system requires an owed unit's action type among them)."""
-    owed = [ANNOTATION_FINDER for on in summary['axes'][ANNOTATION_FINDER]['on_feature'].values()
-            if on['outstanding_jobs'] > 0]
-    return list(dict.fromkeys([*(step['action'] for step in choices(summary)), *owed]))
+    """The action types this decision offers: the actions of ``choices(summary)``, each once."""
+    return list(dict.fromkeys(step['action'] for step in choices(summary)))
 
 
 def action(response, summary, records, ctx):
