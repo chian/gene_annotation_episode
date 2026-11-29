@@ -30,11 +30,12 @@ definition record and that action's own ceiling name, ``credit.CEILINGS``) is ha
 not read here."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     forecast_definitions, open_yield_controller)
-from yield_control import expected_seconds_from_history
+from yield_control import expected_seconds_from_history, recent_mean_math
 
 from .credit import CEILINGS, TaxonDifferentialCredit
 
-FORECAST = {'parameters': {'ledger_prior_rows': 1.0}, 'cost': {'exchange_rate': 0.0005, 'job_kinds': {}},
+FORECAST = {'parameters': {'ledger_prior_rows': 1.0, 'ledger_strength_rows': 1.0},
+            'cost': {'exchange_rate': 0.0005, 'job_kinds': {}},
             'forget_old_rows': True}
 
 
@@ -42,5 +43,6 @@ def yield_controller(initial_credit, settings, parent_input):
     return open_yield_controller('forecast', epoch='organism_identification', initial_credit=initial_credit,
                                  parameters=FORECAST['parameters'], cost=FORECAST['cost'],
                                  cost_estimator=expected_seconds_from_history,
+                                 math_estimate=recent_mean_math(),
                                  forget_old_rows=FORECAST['forget_old_rows'],
                                  definition=forecast_definitions(TaxonDifferentialCredit().as_record(), CEILINGS))

@@ -33,7 +33,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.configuration.yie
     checked_yield_declaration, forecast_definitions, open_yield_controller)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
     bvbrc_metacats_search)
-from yield_control import deciding_seconds, expected_seconds_from_history, situation_size
+from yield_control import deciding_seconds, expected_seconds_from_history, recent_mean_math, situation_size
 
 from .credit import CEILINGS, A101DifferentialCredit
 
@@ -49,6 +49,9 @@ UNAVAILABLE_HOURS = (1, 6, 24)
 # one action". An alignment's forecast is from this run alone (``ForecastParameters.run_alone_actions``): a ledger of
 # other alignments' shares forecast every further alignment of this run at a first alignment's share.
 RUN_ALONE_ACTIONS = ('bvbrc_msa',)
+# How much ledger weight one unit of this run counts as in a forecast; the declaration's ``parameters`` may state
+# ``ledger_strength_rows`` in place of this value.
+LEDGER_STRENGTH_ROWS = 1.0
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -57,9 +60,11 @@ def yield_controller(initial_credit, settings, parent_input):
                                             credit_definition=projector.as_record(),
                                             yield_method=projector.yield_method, code_prefix='scientific')
     return open_yield_controller(declaration['kind'], epoch='sequence_homology_evidence', initial_credit=initial_credit,
-                                 parameters={**declaration['parameters'], 'run_alone_actions': RUN_ALONE_ACTIONS},
+                                 parameters={'ledger_strength_rows': LEDGER_STRENGTH_ROWS, **declaration['parameters'],
+                                             'run_alone_actions': RUN_ALONE_ACTIONS},
                                  cost={'unavailable_hours': UNAVAILABLE_HOURS, **declaration['cost']},
                                  cost_estimator=expected_seconds,
+                                 math_estimate=recent_mean_math(),
                                  forget_old_rows=declaration['forget_old_rows'],
                                  definition=forecast_definitions(projector.as_record(), CEILINGS))
 

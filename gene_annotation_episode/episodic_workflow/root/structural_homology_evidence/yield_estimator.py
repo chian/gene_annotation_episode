@@ -22,9 +22,14 @@ The definition each action's learned shares are on (``forecast_definitions``: pe
 definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     checked_yield_declaration, forecast_definitions, open_yield_controller)
-from yield_control import expected_seconds_from_history
+from yield_control import expected_seconds_from_history, recent_mean_math
 
 from .credit import CEILINGS, A102DifferentialCredit
+
+
+# How much ledger weight one unit of this run counts as in a forecast; the declaration's ``parameters`` may state
+# ``ledger_strength_rows`` in place of this value.
+LEDGER_STRENGTH_ROWS = 1.0
 
 
 def yield_controller(initial_credit, settings, parent_input):
@@ -33,7 +38,9 @@ def yield_controller(initial_credit, settings, parent_input):
                                             credit_definition=projector.as_record(),
                                             yield_method=projector.yield_method, code_prefix='scientific')
     return open_yield_controller(declaration['kind'], epoch='structural_homology_evidence', initial_credit=initial_credit,
-                                 parameters=declaration['parameters'], cost=declaration['cost'],
+                                 parameters={'ledger_strength_rows': LEDGER_STRENGTH_ROWS, **declaration['parameters']},
+                                 cost=declaration['cost'],
                                  cost_estimator=expected_seconds_from_history,
+                                 math_estimate=recent_mean_math(),
                                  forget_old_rows=declaration['forget_old_rows'],
                                  definition=forecast_definitions(projector.as_record(), CEILINGS))

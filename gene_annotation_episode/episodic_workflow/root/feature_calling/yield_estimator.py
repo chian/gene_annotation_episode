@@ -18,17 +18,17 @@ the ledger. that's what they need to asymptote back to if there is no informatio
 (``credit.situations``: letters of the searched sequence, database, program). A past search
 counts for the forecast of another only when it is the same search (the same letters, database and program).
 ``ledger_strength_rows`` 2: the ledger's mean
-gets the share W / (W + 2) of a forecast, W the summed weight of its rows of that search, and the rest goes to the estimate of this
-run alone, which is the earlier controllers' own estimator over this run's searches of it; so the ledger and the run weigh the
-same once the ledger holds two searches' worth of that history, and with little of it the episode learns as it
-goes. A starting value with no run behind it.
+gets the share W / (W + 2 x n) of a forecast, n the number of this run's searches of it, W the summed weight of its rows of
+that search, and the rest goes to the estimate of this run alone, which is the earlier controllers' own estimator over this
+run's searches of it (``score_yield_math``); so the ledger and the run weigh the same once the ledger holds two searches'
+worth of that history for each search of this run, and with little of it the episode learns as it goes. A starting value with no run behind it.
 
 The definition each action's learned gains are on (``forecast_definitions``: per action type, the digest of the credit
 definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller. The assignment is
 not read here."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     forecast_definitions, open_yield_controller)
-from yield_control import expected_seconds_from_history
+from yield_control import expected_seconds_from_history, score_yield_math
 
 from .credit import CEILINGS, FeatureDifferentialCredit
 
@@ -40,5 +40,6 @@ def yield_controller(initial_credit, settings, parent_input):
     return open_yield_controller('forecast', epoch='feature_calling', initial_credit=initial_credit,
                                  parameters=FORECAST['parameters'], cost=FORECAST['cost'],
                                  cost_estimator=expected_seconds_from_history,
+                                 math_estimate=score_yield_math(),
                                  forget_old_rows=FORECAST['forget_old_rows'],
                                  definition=forecast_definitions(FeatureDifferentialCredit().as_record(), CEILINGS))

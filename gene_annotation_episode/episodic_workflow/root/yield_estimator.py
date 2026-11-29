@@ -11,11 +11,12 @@ episode stops when no offered step's forecast exceeds its expected seconds times
 (``task.resume_action``). Nothing else ends this episode.
 
 ``ROOT_FORECAST`` is the root's own tuning (the owner, 2026-11-22: the stop settings are "tuned parameters based on
-what behavior you want"). ``exchange_rate`` is the price of a second in the root's credit: 0.0000005. Tuned from the
+what behavior you want"). ``exchange_rate`` is the price of a second in the root's credit: 0.001 (the owner, 2026-11-29). The value before it, 0.0000005, was tuned from the
 root runs of 2026-11-23, when the credit was the axes' hypervolume alone (it is now that factor times feature calling's
 base, so the same axis progress is worth the base times as much; with the base near 1 the tuning carries over, and it
-is to be tuned again from root runs with feature calling). All claim checks are one kind of step and share one forecast: the mean of what the ledger's
-checks earned and of what this run's checks earned. The same claim (popZ binds parB) was checked in three runs and
+is to be tuned again from root runs with feature calling). All claim checks are one kind of step and share one forecast: the weighting of what the ledger's
+checks earned and of what this run's checks earned, each counting by how much history it has
+(``yield_control.weighted_estimate``). The same claim (popZ binds parB) was checked in three runs and
 found 0.0173 (run 05), 0.228 on its sheet (run 06, stopped for another reason before it returned) and 0 (run 08): one
 check of one claim is a noisy sample and says little about the next claim. At 0.00003 (the first value, from one good
 check measured before) the one weak check of run 05 priced out the two claims still unchecked; at 0.000002 the empty
@@ -40,16 +41,18 @@ The annotation task sets no target and no maximum, so the controller takes nothi
 ``messages/read_from_parent.py`` produced). The assignment is not read here."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     forecast_definitions, open_yield_controller)
-from yield_control import expected_seconds_from_history
+from yield_control import expected_seconds_from_history, recent_mean_math
 
 from .credit import CEILINGS, CREDIT_DEFINITION
 
-ROOT_FORECAST = {'parameters': {}, 'cost': {'exchange_rate': 0.001, 'job_kinds': {}}, 'forget_old_rows': True}
+ROOT_FORECAST = {'parameters': {'ledger_strength_rows': 1.0}, 'cost': {'exchange_rate': 0.001, 'job_kinds': {}},
+                 'forget_old_rows': True}
 
 
 def yield_controller(initial_credit, settings, parent_input):
     return open_yield_controller('forecast', epoch='root', initial_credit=initial_credit,
                                  parameters=ROOT_FORECAST['parameters'], cost=ROOT_FORECAST['cost'],
                                  cost_estimator=expected_seconds_from_history,
+                                 math_estimate=recent_mean_math(),
                                  forget_old_rows=ROOT_FORECAST['forget_old_rows'],
                                  definition=forecast_definitions(CREDIT_DEFINITION, CEILINGS))

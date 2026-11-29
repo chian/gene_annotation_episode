@@ -52,7 +52,8 @@ would add.
 
 A head that ended its turn with a job outstanding. A head may launch a job that outlives its turn. When only that
 job is outstanding its own controller ends it, and it returns the job's records. The root does not wait: the model
-sees ``outstanding_jobs`` for that axis, works on other steps, and returns to the axis by commissioning it again.
+sees ``outstanding_jobs`` for that axis and works on other steps, and the system returns to the axis by commissioning
+it again (``resume_action``).
 Every commission of an axis passes back the records its head returned earlier (``messages/msg_to_child.py``; for the
 annotation finder those it returned on that feature record), the job records among them.
 
