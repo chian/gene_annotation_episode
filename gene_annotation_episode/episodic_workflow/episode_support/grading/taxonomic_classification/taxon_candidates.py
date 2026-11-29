@@ -232,7 +232,8 @@ def taxon_tests(reader, scope, sources):
     one per graded classification sheet or claim sheet of a source whose operand is a subject of ``scope``. ``rows`` are
     the test's bits (``taxon_id``, ``name``, ``rank_code``, ``lineage_taxon_ids``, ``bit``); a test that found nothing has
     no row and is still a test. ``claim`` says whether it is a claim test; a claim test's rows are its claims placed on
-    the prepared taxonomy, and ``unplaced`` its claims at taxa the taxonomy does not hold."""
+    the prepared taxonomy, and ``unplaced`` its claims at taxa the taxonomy does not hold. A classification sheet
+    already held of the same sequence is a repeat and is no test (the credit's ``repeat``: it earns nothing)."""
     scope = reader.validate_scope(scope)
     tests = []
     for reference in sources:
@@ -246,6 +247,8 @@ def taxon_tests(reader, scope, sources):
                 continue
             if schema in READERS:
                 sheet, covers, rows = READERS[schema](entry['grading'])
+                if any(sheet_of(test['test']) == sheet and test['target'] == target for test in tests):
+                    continue
                 tests.append({'test': sheet + '@' + reference, 'target': target, 'covers': covers, 'rows': rows,
                               'claim': False, 'unplaced': []})
                 continue
