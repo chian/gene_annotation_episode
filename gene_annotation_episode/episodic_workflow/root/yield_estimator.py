@@ -11,8 +11,10 @@ episode stops when no offered step's forecast exceeds its expected seconds times
 (``task.resume_action``). Nothing else ends this episode.
 
 ``ROOT_FORECAST`` is the root's own tuning (the owner, 2026-11-22: the stop settings are "tuned parameters based on
-what behavior you want"). ``exchange_rate`` is the price of a second in the root's credit: 0.0000005. Tuned from the
-root runs of 2026-11-23, when the credit was the axes' hypervolume alone (it is now that factor times feature calling's
+what behavior you want"). ``exchange_rate`` is the price of a second in the root's credit: 0.004 (the
+owner, 2026-11-29: "make it bigger and if it stops before it should that's fine"; the steps of root run 22 earned 0.005
+to 0.05 credit a second, and a first commission of feature calling is forecast at 0.0049). The value before it,
+0.0000005, was tuned from the root runs of 2026-11-23, when the credit was the axes' hypervolume alone (it is now that factor times feature calling's
 base, so the same axis progress is worth the base times as much; with the base near 1 the tuning carries over, and it
 is to be tuned again from root runs with feature calling). All claim checks are one kind of step and share one forecast: the mean of what the ledger's
 checks earned and of what this run's checks earned. The same claim (popZ binds parB) was checked in three runs and
@@ -44,7 +46,7 @@ from yield_control import expected_seconds_from_history
 
 from .credit import CEILINGS, CREDIT_DEFINITION
 
-ROOT_FORECAST = {'parameters': {}, 'cost': {'exchange_rate': 0.0000005, 'job_kinds': {}}, 'forget_old_rows': True}
+ROOT_FORECAST = {'parameters': {}, 'cost': {'exchange_rate': 0.004, 'job_kinds': {}}, 'forget_old_rows': True}
 
 
 def yield_controller(initial_credit, settings, parent_input):
