@@ -13,12 +13,12 @@ from yield_control import ADAPTIVE_CONTROL, FIXED_CONTROL, AccumulationControl, 
 # the head's own choice is the focus of the next round. Window 2: the head makes two rounds, each with its own focus,
 # before the first fit. Streak 1: the head stops after the first round whose forecast is flat. The stop statistic is
 # the upper bound of the share of the expected total that the next unit is expected to add, and gamma is a share on
-# that scale: fixed at 0.10 (the head stops when one more round is expected to add at most 10 percent of the expected
+# that scale: fixed at 0.15 (the head stops when one more round is expected to add at most 15 percent of the expected
 # total), as the literature round's is and for the reason written there. Starting values of 2026-11-30 with no head
-# history behind them (in the first four real runs, ``runs/a108_head_20261129_a``, ``_b``,
-# ``runs/a108_head_20261130_c`` and ``_d``, the literature round never returned, so the head made one unit); tune them
-# from the head histories of later runs.
-HEAD_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.10, ADAPTIVE_CONTROL.rho,
+# history behind them (in the first five real runs, ``runs/a108_head_20261129_a``, ``_b`` and
+# ``runs/a108_head_20261130_c``, ``_d`` and ``_e``, the head made one unit at the most: in ``_e`` its first round returned
+# credit 9.53 and its second had not returned); tune them from the head histories of later runs.
+HEAD_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.15, ADAPTIVE_CONTROL.rho,
                                    streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 

@@ -10,14 +10,16 @@ upper bound of the share of the expected total that the next unit is expected to
 scale. In the run ``runs/a108_head_20261130_c`` (taxon 12059) the round's three strategies added 9.13 (75 minutes),
 0.61 (35 minutes) and 0.62 (28 minutes); the statistic was 0.093 after the second and 0.088 after the third, and under
 the adaptive threshold (a tenth of the recent productive credits) the round's estimator had not stopped it. The
-threshold is therefore fixed at 0.10: the round stops when one more strategy is expected to add at most 10 percent of
-the expected total. Window 2 and streak 1: the round makes two strategies before the first fit and stops after the
-first flat forecast. Replayed on that recorded history (a direct check, ``runs/a108_replay_fixed_c_literature``) the
-round stops after its second strategy, at credit 9.74; at 0.06 it does not stop in the three. The search and the page
-below keep ``ADAPTIVE_CONTROL``."""
+threshold is therefore fixed: the round stops when one more strategy is expected to add at most that share of the
+expected total. Window 2 and streak 1: the round makes two strategies before the first fit and stops after the
+first flat forecast. At 0.10 the second round of the run ``runs/a108_head_20261130_e`` did not stop: its strategies
+added 4.38, 1.40 and 0.10 and the statistic stayed at 0.147 and 0.145. The threshold is 0.15: replayed on the recorded
+histories of that run's two rounds and of the round of ``runs/a108_head_20261130_c`` (direct checks,
+``runs/a108_replay_fixed_e_literature_b`` and ``runs/a108_replay_fixed_c_literature``) each round stops after its
+second strategy. The search and the page below keep ``ADAPTIVE_CONTROL``."""
 from yield_control import ADAPTIVE_CONTROL, FIXED_CONTROL, AccumulationControl, AccumulationYieldController
 
-LITERATURE_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.10, ADAPTIVE_CONTROL.rho,
+LITERATURE_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.15, ADAPTIVE_CONTROL.rho,
                                          streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 
