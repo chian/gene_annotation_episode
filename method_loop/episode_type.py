@@ -60,9 +60,9 @@ The loop of one Episode:
    the episode's credit can rise if that action is the next unit (over every arguments it can take now): a finite
    number >= 0, or ``UNBOUNDED``, which a ceiling returns deliberately for an action whose gain has no finite
    upper bound (there is no default: an episode answers for every action it offers). After ``action`` it asks again
-   with the chosen action type and its arguments, and after the unit it compares the credit's rise with that
-   ceiling: a rise above it (beyond 1e-9) raises ``episode_ceiling_exceeded:<episode>:<action type>:<rise>:<ceiling>``
-   (nothing exceeds ``UNBOUNDED``). The journal records, per unit, the offered ceilings, the chosen action's ceiling
+   with the chosen action type and its arguments. It is the episode's estimate, not a limit the system enforces
+   (the owner, 2026-11-29: "all ceilings are estimates"; "no one told you to code in ceiling as a hard limit"): a
+   rise above it is not an error. The journal records, per unit, the offered ceilings, the chosen action's ceiling
    and the rise. With the three older yield controllers nothing here changes what the model is shown or how the
    Episode stops. With a ``ForecastYieldController`` the ceilings are its input: the system gives it, with each unit's
    completion, the ceilings the next decision will offer, it adds the forecast of every offered action to the model's
@@ -324,9 +324,6 @@ def _credit(value, path):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise TypeError('episode_credit_must_be_a_finite_number:' + path + ':' + repr(value))
     return value
-
-
-CEILING_TOLERANCE = 1e-9
 
 
 def _ceiling(value, path, action_type):
@@ -855,13 +852,10 @@ class _SystemSource:
         return chosen
 
     def _unit_input(self, view, position, outcome, chosen):
-        """The controller input of a completed unit, after the credit's rise is compared with the ceiling of the action."""
+        """The controller input of a completed unit; the credit's rise is journaled beside the ceiling of the action."""
         record = self._controller_input(view, position, outcome, chosen)
         rise = record.as_record()['credit'] - chosen['before']
         self._bound.ceilings.rise(position, rise)
-        if chosen['ceiling'] is not UNBOUNDED and rise > chosen['ceiling'] + CEILING_TOLERANCE:
-            raise ValueError('episode_ceiling_exceeded:' + self._binding.binding_path + ':' + chosen['action_type']
-                             + ':' + repr(rise) + ':' + repr(chosen['ceiling']))
         facts = record.as_record()['estimation_context'].get('forecast')
         if facts is not None:
             self._bound.forecast_ledger.resolve(position, rise, facts['unit_seconds'], facts['decision_seconds'],
@@ -997,6 +991,6 @@ class _SystemSource:
                                      self._bound.selection))
 
 
-__all__ = ['ALWAYS_RETURNED', 'CEILING_TOLERANCE', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'ModelRequest',
+__all__ = ['ALWAYS_RETURNED', 'UNBOUNDED', 'ChildCall', 'ChildMessage', 'EpisodeBinding', 'ModelRequest',
            'SUPPLIED_BY_FILE', 'SIGNATURES', 'ToolCall', 'YIELD_CONTROLLERS', 'closing_credit',
            'controller_input_schema', 'episode_model']
