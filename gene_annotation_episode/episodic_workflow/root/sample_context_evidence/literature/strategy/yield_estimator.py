@@ -16,13 +16,15 @@ from yield_control import ADAPTIVE_CONTROL, FIXED_CONTROL, AccumulationControl, 
 # searches added 4.83, 1.34, 0.21, 2.15, 0.06, 0.69, 1.04, 0.07, 2.30, 0, 0.04, 0.26, 0.82, 0.60) and
 # ``runs/a108_head_20261130_d`` (7 searches, 3 hours; 4.74, 0.26, 2.81, 0.48, 2.74, 0.02, 0.87): the statistic falls
 # slowly (0.17, 0.14, 0.11, 0.10, 0.09, 0.07 in the first; 0.17, 0.17, 0.11, 0.11, 0.08 in the second) and the adaptive
-# threshold falls with the gains. The threshold is therefore fixed at 0.15: the strategy stops when one more unit is
-# expected to add at most 15 percent of the expected total. Replayed on those two recorded histories (direct checks,
-# ``runs/a108_replay_fixed_b_strategy`` and ``_d_strategy``), with window 2 and streak 1, the strategy stops after its
-# second search in the first (credit 6.17 of the 14.42 that 14 searches found) and after its third in the second
-# (credit 7.81 of 11.92); at 0.10 it stops after the sixth and the fifth. The literature round and the head above then
-# choose where the next strategy looks.
-STRATEGY_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.15, ADAPTIVE_CONTROL.rho,
+# threshold falls with the gains. The threshold is therefore fixed: the strategy stops when one more unit is expected
+# to add at most that share of the expected total. At 0.15 the four strategies of the run
+# ``runs/a108_head_20261130_e`` made 4, 6, 5 and more than 3 searches (18 searches in 4.4 hours, the head still in its
+# second round). The owner, 2026-11-30: stop sooner, as the experimental activity evidence arm was shortened for the
+# initial testing. The window is already the shortest that fits (2 units; with 1 unit the fixed threshold stops no
+# sooner on those histories). The threshold is 0.25: replayed on that run's recorded histories (a direct check,
+# ``runs/a108_replay_fixed_e_strategy``) the four strategies stop after 2, 4, 2 and 3 searches. The literature round
+# and the head above then choose where the next strategy looks.
+STRATEGY_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.25, ADAPTIVE_CONTROL.rho,
                                        streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 
