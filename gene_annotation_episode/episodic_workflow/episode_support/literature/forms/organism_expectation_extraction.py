@@ -18,7 +18,7 @@ A form is made of entries (``entry_schema``). An entry holds the fields of its k
 the commissioned organism itself or a member of it, each group of its lineage as a whole or another member of that group,
 or an unrelated organism), and ``basis``, what the statement rests on (a value measured on sequenced genomes the text
 names, or a general statement). A kind without a sub-key has one entry per window: its form is the entry. A kind with a
-sub-key (``SUB_KEYS``: a feature type, a special feature, a rank and a molecule) can be stated several times in one window,
+sub-key (``SUB_KEYS``: a feature type, a special feature) can be stated several times in one window,
 so its form is a list of entries (``entries``, at least one), each with its own sub-key, values, subject, basis and quotes.
 Each entry becomes its own leaf record.
 
@@ -49,7 +49,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.records.experimen
 
 # The fixed list of expectation kinds, each with the one plain line the model is shown.
 KINDS = {
-    'genome_length': 'The length of the genome, in nucleotides.',
+    'genome_length': 'The length of the complete genome, in nucleotides.',
     'gc_content': 'The G+C content of the genome, as a fraction from 0 to 1.',
     'genome_molecule': 'What the genome is made of (double- or single-stranded DNA or RNA, the sense of a single-stranded '
                        'RNA, reverse transcribing or not) and whether it is linear or circular.',
@@ -57,14 +57,12 @@ KINDS = {
     'gene_count': 'The number of protein-coding genes or open reading frames of the genome.',
     'coding_density': 'The share of the genome that is coding, as a fraction from 0 to 1.',
     'feature_count': 'The number of features of one type in the genome (for example its tRNA genes).',
-    'feature_length': 'The length, in nucleotides, of the features of one type in the genome (for example its coding '
-                      'sequences).',
+    'feature_length': 'The length, in nucleotides, of the complete features of one type in the genome (for example its '
+                      'coding sequences).',
     'special_feature': 'Whether the genome has one special feature of gene expression (a ribosomal frameshift, a stop '
                        'codon readthrough, splicing, overlapping genes, a polyprotein, an internal ribosome entry site, '
                        'leaky scanning, RNA editing, a subgenomic RNA).',
     'genetic_code': 'The genetic code the genome is translated with, as an NCBI translation table number.',
-    'sequence_identity': 'The sequence identity the members of one rank (a species, a genus or a family) share, of '
-                         'nucleotides or of amino acids, as a fraction from 0 to 1.',
 }
 
 MOLECULES = ('dsDNA', 'ssDNA', 'dsRNA', 'ssRNA_positive', 'ssRNA_negative', 'ssRNA_ambisense',
@@ -72,8 +70,6 @@ MOLECULES = ('dsDNA', 'ssDNA', 'dsRNA', 'ssRNA_positive', 'ssRNA_negative', 'ssR
 TOPOLOGIES = ('linear', 'circular')
 SPECIAL_FEATURES = ('ribosomal_frameshift', 'stop_codon_readthrough', 'splicing', 'overlapping_genes', 'polyprotein',
                     'internal_ribosome_entry_site', 'leaky_scanning', 'rna_editing', 'subgenomic_rna')
-RANKS = ('species', 'genus', 'family')
-IDENTITY_MOLECULES = ('nucleotide', 'amino_acid')
 BASES = ('measured_on_named_genomes', 'general_statement')
 
 # What a field holds: an integer of 0 or more, a fraction from 0 to 1, one value of a fixed list, or yes or no.
@@ -93,12 +89,10 @@ FORMS = {
     'feature_length': {'feature_kind': ('choice', FEATURE_KINDS), **_INTEGER_RANGE},
     'special_feature': {'feature': ('choice', SPECIAL_FEATURES), 'present': _BOOLEAN},
     'genetic_code': {'table': _INTEGER},
-    'sequence_identity': {'rank': ('choice', RANKS), 'molecule': ('choice', IDENTITY_MOLECULES), **_FRACTION_RANGE},
 }
 # The fields of a kind that say WHICH row of the sheet its statement belongs to (the sub-key); the other fields are its
 # value. A kind listed here can be stated several times in one window, once per sub-key: its form is a list of entries.
-SUB_KEYS = {'feature_count': ('feature_kind',), 'feature_length': ('feature_kind',), 'special_feature': ('feature',),
-            'sequence_identity': ('rank', 'molecule')}
+SUB_KEYS = {'feature_count': ('feature_kind',), 'feature_length': ('feature_kind',), 'special_feature': ('feature',)}
 VALUE_FIELDS = {kind: tuple(name for name in form if name not in SUB_KEYS.get(kind, ())) for kind, form in FORMS.items()}
 # Every sub-key a kind can have ('' for a kind without one): the rows of the sheet are (taxon, kind, one of these).
 ROW_KEYS = {kind: tuple(':'.join(parts) for parts in itertools.product(*(form[name][1] for name in SUB_KEYS.get(kind, ()))))
@@ -122,8 +116,7 @@ QUANTITY = {
     'gene_count': 'the number of protein-coding genes or open reading frames of the genome',
     'coding_density': 'the share of the genome that is coding, as a fraction from 0 to 1',
     'feature_count': 'the number of features of the stated feature_kind in the genome',
-    'feature_length': 'the length in nucleotides of one feature of the stated feature_kind',
-    'sequence_identity': 'the sequence identity, as a fraction from 0 to 1, that the members of the stated rank share',
+    'feature_length': 'the length in nucleotides of a complete feature of the stated feature_kind',
 }
 MEANING = {
     'molecule': 'What the genome is made of, when the passage says it: double-stranded DNA (dsDNA), single-stranded DNA (ssDNA), double-stranded RNA (dsRNA), single-stranded RNA of positive sense (ssRNA_positive), of negative sense (ssRNA_negative) or ambisense (ssRNA_ambisense), single-stranded RNA that is reverse transcribed (ssRNA_reverse_transcribing), double-stranded DNA that is reverse transcribed (dsDNA_reverse_transcribing).',
@@ -132,9 +125,7 @@ MEANING = {
     'feature': 'The special feature of gene expression the passage speaks of, one of the fixed list. The quote is the words that name it.',
     'present': 'Whether the passage says the genome has that feature (true) or says it does not have it (false). Silence is unavailable, not false.',
     'table': 'The number of the NCBI translation table (the genetic code) the passage says the genome is translated with, as a whole number (1 for the standard code, 11 for the bacterial, archaeal and plant plastid code).',
-    'rank': 'The rank whose members the stated identity holds among: species, genus or family. The quote is the words that say it.',
 }
-SEQUENCE_IDENTITY_MOLECULE = 'Whether the stated identity is of nucleotide sequences (nucleotide) or of amino acid sequences (amino_acid).'
 IDENTITY_MEANING = {
     'subject': 'Who the passage makes this statement about: one value of the list in subjects (the organism you were given or a member of it, a group of its lineage as a whole or another member of that group, or unrelated). The quote is the words of the passage that name the organism or group the statement is about. Stated only when the passage names whose genome the statement is about.',
     'basis': 'What the statement rests on. measured_on_named_genomes: the passage reports the value from sequenced genomes that it names or tabulates. general_statement: the passage states it without reporting such a measurement. The quote is the words that show which of the two it is.',
@@ -198,11 +189,9 @@ def _value_schema(rule):
 
 def _meaning(kind, name):
     if name == 'low':
-        return 'The low end of ' + QUANTITY[kind] + ', as the passage states it: the lower end of a stated range, or the one value when the passage gives one value.'
+        return 'The low end of ' + QUANTITY[kind] + ', as the passage states it: the lower end of a stated range, or the one value, exact or approximate, when the passage gives one value.'
     if name == 'high':
-        return 'The high end of ' + QUANTITY[kind] + ', as the passage states it: the upper end of a stated range, or the one value when the passage gives one value.'
-    if kind == 'sequence_identity' and name == 'molecule':
-        return SEQUENCE_IDENTITY_MOLECULE
+        return 'The high end of ' + QUANTITY[kind] + ', as the passage states it: the upper end of a stated range, or the one value, exact or approximate, when the passage gives one value.'
     return MEANING[name]
 
 
@@ -309,6 +298,18 @@ def validate_answer(kind, taxon_id, answer, chunk):
     return answer
 
 
+# What a statement is, the same words for the naming and for the fill: what characterizes the genomes of the organism or
+# of a group containing it as a whole, with the one contrast, a value of one study's own material.
+STATEMENT_PARAGRAPH = (
+    'A statement is what the {text} says that characterizes the genomes of that organism, or of a group that contains '
+    'it, as a whole: the size of the complete genome, its base composition, what kind of molecule it is, how many '
+    'segments it has, how many genes it has, how much of it is coding, how many features of one type it has and how '
+    'long complete features of that type are, which special features of gene expression it has, and its genetic code. '
+    'The complete genome of one named member (a strain or an isolate whose whole genome was sequenced) is such a '
+    'statement. A value that belongs to one study\'s own material is not a statement: a sequenced fragment or amplicon, '
+    'a partial gene, a primer product, a comparison between particular isolates, a value of one experiment\'s '
+    'construct. A fragment of 600 nucleotides that a study amplified from a gene says how long the fragment is, not '
+    'how long the gene is.\n')
 EXTRACTION_INSTRUCTIONS = (
     'You are the extraction step of a system that collects what published sources state about the genome of one '
     'organism. You are given one {text} of text from a published source, the organism (organism: its NCBI taxon id, its '
@@ -318,6 +319,7 @@ EXTRACTION_INSTRUCTIONS = (
     'lower groups of that lineage. A fixed program will later compare a genome and its annotation with the values you '
     'extract, so you extract exactly the items listed in the answer form and nothing else. You do not judge the '
     'statement and you add no commentary.\n'
+    + STATEMENT_PARAGRAPH +
     'What to return: one JSON object that answers every field of the answer form. Each field is either stated or '
     'unavailable.\n'
     '- stated: the {text} itself says it. Give the value (a number, true or false, or one word of the fixed list the '
@@ -328,10 +330,11 @@ EXTRACTION_INSTRUCTIONS = (
     'Never guess, never infer a value the {text} does not state, and never write 0 for a value that is not given. For a '
     'true/false field, answer false only when the {text} says the genome does not have the thing; silence is '
     'unavailable, not false.\n'
-    'A length is given in nucleotides: convert a value written in another unit only when the conversion is exact (29.9 '
-    'kb is 29900; 4.6 Mb is 4600000). A share or an identity is given as a fraction from 0 to 1 (41.2% is 0.412). For '
-    'low and high: when the {text} gives a range, low and high are its two ends, each with its own quote; when the '
-    '{text} gives one value, low and high are both that value, with the same quote. State both or neither. If the '
+    'A length is given in nucleotides (7.5 kb is 7500; 4.6 Mb is 4600000) and a share as a fraction from 0 to 1 (41.2% '
+    'is 0.412). A number is recorded as the {text} gives it: the form does not ask for more exactness than the {text} '
+    'has. For low and high: when the {text} gives a range, low and high are its two ends, each with its own quote ("7.2 '
+    'to 7.5 kb": low is 7200 and high is 7500); when the {text} gives one value, exact or approximate, low and high are '
+    'both that value, with the same quote ("about 7.5 kb": low and high are both 7500). State both or neither. If the '
     '{text} makes no statement of this kind, every field is unavailable.\n'
     'For every stated field also give support, which says how well the quote supports that value: direct if the quote '
     'itself states the value or fact; implied if the quote states it only by implication; about_something_else if the '
@@ -350,7 +353,7 @@ ENTRIES_PARAGRAPH = (
     'same {sub_key}. Use only statements about that one thing in its entry. If the {text} makes no statement of this '
     'kind, give one entry in which every field is unavailable.')
 SUB_KEY_WORDS = {'feature_count': 'a feature type', 'feature_length': 'a feature type',
-                 'special_feature': 'a special feature', 'sequence_identity': 'a rank and a molecule'}
+                 'special_feature': 'a special feature'}
 QUOTE_UNIQUENESS = (
     '\nBefore you answer, check every quote: the exact quote text must appear only once in the {text}. The same words '
     'often appear more than once (a number, a unit, an organism name), so extend the quote with the neighbouring '
@@ -371,7 +374,9 @@ IDENTITY_PARAGRAPH = (
     '{text} does not name whose genome the statement is about, answer unavailable. basis says what the statement rests '
     'on: measured_on_named_genomes when the {text} reports the value from sequenced genomes that it names or tabulates '
     '(an accession, a strain or an isolate with its sequenced genome); general_statement when the {text} states it '
-    'without reporting such a measurement. Its quote is the words that show which of the two it is.')
+    'without reporting such a measurement. Its quote is the words that show which of the two it is. For the complete '
+    'genome of one named member, subject is the member value of the lowest group that member belongs to and basis is '
+    'measured_on_named_genomes.')
 # Shown only from the second extraction of a window on: what the earlier extraction already states and leaves unstated.
 CONTINUATION_PARAGRAPH = (
     '\nThis {text} has been extracted before. The context lists the fields your earlier extraction already stated '
@@ -434,10 +439,12 @@ KIND_INSTRUCTIONS = (
     'itself). Say which kinds of statement about a genome, if any, the {text} makes about this organism, about a group '
     'of its lineage or about a close relative that shares the lower groups of that lineage. The kinds are listed in '
     'kinds, each with one plain line that says what it is.\n'
-    'Answer with the list of every listed kind that the {text} itself states about one of those (a value, a range, or '
-    'that the genome has or does not have a feature), each kind once, or with an empty list when the {text} states none '
-    'of the listed kinds about them. A {text} that states two or three kinds names all of them. A kind that the {text} '
-    'states only about an organism outside the lineage, or only mentions without stating it, is not named. You '
+    + STATEMENT_PARAGRAPH +
+    'Answer with the list of every listed kind that the {text} itself makes such a statement of about one of those (a '
+    'value, a range, or that the genome has or does not have a feature), each kind once, or with an empty list when the '
+    '{text} makes none about them. A {text} that states two or three kinds names all of them. A kind that the {text} '
+    'gives only as a value of one study\'s own material, states only about an organism outside the lineage, or only '
+    'mentions without stating it, is not named. You '
     'extract nothing now: a later step reads the {text} again and fills in the form of each kind you name.')
 
 

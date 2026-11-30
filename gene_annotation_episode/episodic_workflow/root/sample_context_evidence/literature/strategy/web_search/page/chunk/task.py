@@ -13,7 +13,7 @@ The chunk is the leaf's one input unit (``input_list``): it is named and extract
 (nano-graphrag's processed chunk), never offered again. The naming and the fill are the model calls of one unit, so the
 item is one unit and the yield estimator's item count is the chunks to do. Every kind the chunk states is named: a chunk
 that states two kinds gives two records, both filled within the one unit, and a kind with a sub-key (a feature type, a
-special feature, a rank and a molecule) gives one record for each entry of its form. There is no model call after the
+special feature) gives one record for each entry of its form. There is no model call after the
 extraction."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.organism_expectation_extraction import (
     ExtractionRefused, kind_call, kind_request, kind_schema)

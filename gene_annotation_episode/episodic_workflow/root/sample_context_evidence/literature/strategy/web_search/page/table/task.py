@@ -12,7 +12,7 @@ the window, and ``kind:key:source:offset-end`` for a kind with a sub-key. The wi
 (nano-graphrag's selected table region), never offered again. The naming and the fill are the model calls of one unit, so
 the item is one unit and the yield estimator's item count is the table regions to do. Every kind the table region states is
 named and filled within the one unit: one record per kind, and for a kind with a sub-key (a feature type, a special
-feature, a rank and a molecule) one record for each entry of its form."""
+feature) one record for each entry of its form."""
 from gene_annotation_episode.episodic_workflow.episode_support.literature.forms.organism_expectation_extraction import (
     ExtractionRefused, kind_call, kind_request, kind_schema)
 from gene_annotation_episode.episodic_workflow.episode_support.model_exchange.experimental_activity_evidence.action_transport import (

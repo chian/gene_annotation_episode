@@ -48,8 +48,8 @@ INSTRUCTIONS = (
     'CREDIT: your credit is the gain in the value of the sheet over the sheet you were given. A row gains the '
     'strength of the strongest statement of its first source, less from each further independent source, and '
     'nothing from a repeat of a source it holds; a statement is stronger the closer its organism or group is to your '
-    'organism in the taxonomy, when it was measured on sequenced genomes the paper names, and the narrower its value '
-    'is. context.commissions lists your earlier commissions in order: the focus of each and your credit after it.\n'
+    'organism in the taxonomy and when it was measured on sequenced genomes the paper names. '
+    'context.commissions lists your earlier commissions in order: the focus of each and your credit after it.\n'
     'What returns to your parent is your credit, the rows of the sheet and the references of the persisted row '
     'states; no prose of yours is returned. Choosing a focus does not end your work: only the numerical controller '
     'does.')

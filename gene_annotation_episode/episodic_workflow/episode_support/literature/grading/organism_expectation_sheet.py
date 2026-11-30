@@ -16,9 +16,8 @@ STRENGTH. ``distance`` of a subject from the commissioned taxon T: 0 for T itsel
 inside T (``'<T>:member'``); for the ancestor A that is k steps above T on its lineage, k for A as a whole
 (``'<A>:whole'``) and k + 1 for another member of A (``'<A>:member'``); none for ``unrelated`` and for a subject not
 stated. ``closeness = 1 / (1 + distance)``. ``basis_strength`` is 1.0 for a value measured on sequenced genomes the text
-names and ``STATED_ONLY_STRENGTH`` for a general statement. ``precision`` is ``1 / (1 + (high - low) / mid)`` with ``mid =
-(low + high) / 2`` for a kind with ``low`` and ``high`` (1 when ``mid`` is 0), and 1 for the other kinds. ``strength =
-closeness * basis_strength * precision``.
+names and ``STATED_ONLY_STRENGTH`` for a general statement. ``strength = closeness * basis_strength``: a narrow range
+earns the same as a wide one.
 
 SHEET. One row per ``(taxon_id, kind, key)``. A row's state is ``{'row': {'taxon_id', 'kind', 'key'}, 'member_statements':
 [statement, ...]}``; the page persists each state as one JSON artifact through its custody-scoped store. A later state of
@@ -34,7 +33,11 @@ Nothing is bounded, clamped or rescaled.
 
 FINDING. ``finding`` gives one controlled record per row of the taxon: the row's kind, key and value, the counts of its
 statements, sources, measured statements and unresolved statements, and the expectation itself, read from the statements
-that have strength (``FINDING_FORM``). The statements stay with the page; the finding and the state references go up."""
+that have strength (``FINDING_FORM``). For every kind with ``low`` and ``high`` the expectation is a typical value and
+the span seen across the sources: ``typical`` is the strength-weighted mean of the statements' midpoints ``(low + high) /
+2``, ``low`` the smallest ``low`` and ``high`` the largest ``high``, so the value of a single member does not stand as
+the expectation of the group. For the other kinds it is the answer with the largest summed strength. The statements stay
+with the page; the finding and the state references go up."""
 import json
 import math
 
@@ -66,15 +69,6 @@ def closeness(steps):
     return 1 / (1 + steps)
 
 
-def precision(values):
-    """How narrow the stated value is: ``1 / (1 + (high - low) / mid)`` for a value with ``low`` and ``high`` (1 when their
-    middle is 0), 1 for any other value."""
-    if 'low' not in values:
-        return 1.0
-    mid = (values['low'] + values['high']) / 2
-    return 1.0 if mid == 0 else 1 / (1 + (values['high'] - values['low']) / mid)
-
-
 def statement(statement_ref, record, taxon_id):
     """The statement the leaf record ``record`` (held under ``statement_ref``) gives for the commissioned ``taxon_id``, or
     None when the record leaves its sub-key or every value field unstated. A record that leaves ``subject`` or ``basis``
@@ -86,7 +80,7 @@ def statement(statement_ref, record, taxon_id):
         return None
     steps = distance(taxon_id, identity['subject'])
     strength = (0.0 if steps is None or identity['basis'] is None
-                else closeness(steps) * BASIS_STRENGTH[identity['basis']] * precision(values))
+                else closeness(steps) * BASIS_STRENGTH[identity['basis']])
     return {'statement_ref': statement_ref, 'source_ref': record['source_ref'], 'kind': kind, 'key': key,
             'subject': identity['subject'], 'distance': steps, 'basis': identity['basis'],
             **values, 'strength': strength}
@@ -153,17 +147,19 @@ def _summed_strength(members, name):
 
 
 def _expectation(kind, members):
-    """The expectation of a row, from its statements that have strength: for a kind with ``low`` and ``high`` their
-    strength-weighted means; for ``genome_molecule`` the molecule and the topology with the largest summed strength; for
-    ``special_feature`` the answer with the largest summed strength and ``conflict``, the summed strength of the other
-    answer; for ``genetic_code`` the table with the largest summed strength. Of two answers with the same summed strength
-    the one stated first stands. A part no statement with strength states is absent."""
+    """The expectation of a row, from its statements that have strength: for a kind with ``low`` and ``high``,
+    ``typical``, the strength-weighted mean of the statements' midpoints ``(low + high) / 2``, ``low``, the smallest
+    ``low``, and ``high``, the largest ``high``; for ``genome_molecule`` the molecule and the topology with the largest
+    summed strength; for ``special_feature`` the answer with the largest summed strength and ``conflict``, the summed
+    strength of the other answer; for ``genetic_code`` the table with the largest summed strength. Of two answers with
+    the same summed strength the one stated first stands. A part no statement with strength states is absent."""
     if 'low' in FORMS[kind]:
         weighted = [item for item in members if item['strength'] > 0]
         if not weighted:
             return {}
         total = math.fsum(item['strength'] for item in weighted)
-        return {name: math.fsum(item['strength'] * item[name] for item in weighted) / total for name in ('low', 'high')}
+        return {'typical': math.fsum(item['strength'] * (item['low'] + item['high']) / 2 for item in weighted) / total,
+                'low': min(item['low'] for item in weighted), 'high': max(item['high'] for item in weighted)}
     expectation = {}
     for name in VALUE_FIELDS[kind]:
         sums = _summed_strength(members, name)
@@ -202,7 +198,7 @@ SHEET_STATE_REFS = 'sheet_state_refs'
 _WHEN_STRENGTH = 'absent when no statement of the row has strength'
 ROW_FORM = RecordForm({
     'kind': ChoiceField('text', 'The kind of expectation the row holds', tuple(KINDS)),
-    'key': ChoiceField('text', 'The sub-key of the row (a feature type, a special feature, or a rank and a molecule); '
+    'key': ChoiceField('text', 'The sub-key of the row (a feature type or a special feature); '
                        'absent for a kind without one',
                        tuple(dict.fromkeys(key for keys in ROW_KEYS.values() for key in keys if key)), required=False),
     'value': Field('number', 'The value of the row: over its independent sources, strongest first, the strongest '
@@ -212,9 +208,11 @@ ROW_FORM = RecordForm({
     'measured_count': Field('integer', 'The number of those statements measured on sequenced genomes the text names'),
     'unresolved_count': Field('integer', 'The number of those statements that are about an unrelated organism or leave '
                               'who they are about or what they rest on unstated'),
-    'low': Field('number', 'The strength-weighted mean of the low ends of the statements; ' + _WHEN_STRENGTH,
+    'typical': Field('number', 'The typical value: the strength-weighted mean of the midpoints of the statements that '
+                     'have strength; ' + _WHEN_STRENGTH, required=False),
+    'low': Field('number', 'The smallest low end among the statements that have strength; ' + _WHEN_STRENGTH,
                  required=False),
-    'high': Field('number', 'The strength-weighted mean of the high ends of the statements; ' + _WHEN_STRENGTH,
+    'high': Field('number', 'The largest high end among the statements that have strength; ' + _WHEN_STRENGTH,
                   required=False),
     'molecule': ChoiceField('text', 'The molecule of the genome with the largest summed strength; ' + _WHEN_STRENGTH,
                             MOLECULES, required=False),
