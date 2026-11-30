@@ -50,8 +50,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_s
 # so that the server leaves the default is OBSERVED, not documented: the stored results of the live tickets hold 976 hits
 # (tmalign, afdb-swissprot, ``runs/a102_service_probe/foldseek/result_tmalign_afdb_swissprot_cspa.json``), 548 (tmalign,
 # pdb100, ``result2_tmalign_0.json``) and 982, 481 and 549 (3diaa, afdb-swissprot, cath50, pdb100, ``result_0.json``): the
-# largest is 982, below 1000. A result with more hits than this would earn more than its max potential, which is the episode's estimate and not an error:
-# the figure is then wrong and is to be changed with its ``MAX_POTENTIALS`` entry.
+# largest is 982, below 1000. ``HIT_BOUND`` is the episode's estimate; when a result holds more hits than
+# ``HIT_BOUND``, change ``HIT_BOUND`` with the ``MAX_POTENTIALS`` entry of ``structure_search``.
 HIT_BOUND = 1000
 SLOT = 'structure_search'
 COFOLDING_SLOT = 'partner_cofolding'

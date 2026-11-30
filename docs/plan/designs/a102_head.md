@@ -65,8 +65,8 @@ hits (default: 1000)"): one query keeps at most 1000 results. The server's own s
 (its `worker.go` appends `params.Search`, read from a file on the server; retained at `runs/a102_head_sources/worker.go`, line 489),
 so that the server leaves the default is OBSERVED, not documented: the stored results of the live tickets hold 976 hits (tmalign,
 afdb-swissprot), 548 (tmalign, pdb100), and 982, 481, 549 (3diaa; afdb-swissprot, cath50, pdb100): the largest is 982. A result of
-more than 1000 hits would exceed the max potential (the episode's estimate, not an error); the figure is then wrong and is
-changed with the action's `MAX_POTENTIAL_VERSIONS` entry.
+more than 1000 hits earns more than the max potential, which is the episode's estimate; the figure is then changed with
+the action's `MAX_POTENTIAL_VERSIONS` entry.
 
 A commission the check would refuse as a repeat has max potential 0; the resume of a parked job has the search's max potential.
 

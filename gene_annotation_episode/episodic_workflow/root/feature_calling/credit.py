@@ -149,10 +149,10 @@ def gene_finding_max_potential(summary, ref):
     genes = 2 * (summary['sequence_lengths'][ref] // 30 + 1)
     waiting = sum(claim['support'] for finding in summary['target_findings'] for claim in finding['waiting_claims']
                   if claim['kind'] == prodigal_calls.CODING)
-    # The max potential is the same under every genetic code. That a sequence has one code is not handled here:
-    # findings under different codes are alternatives in the sheet of feature calls, where one code controls the scoring and the others
-    # are set aside (the owner, 2026-11-25: "not low ceiling, but you can only earn once per genetic code and you can only
-    # have one genetic code per run controlling the scoring. you cannot mix scores from different genetic codes period").
+    # The max potential is the same under every genetic code. Findings under different genetic codes are alternatives
+    # in the sheet of feature calls, where one genetic code controls the scoring of a run and the other genetic codes
+    # are set aside (the owner's rule, 2026-11-25: a finding earns once per genetic code, one genetic code per run
+    # controls the scoring, and the scores of different genetic codes are kept apart).
     return weight * genes + waiting + weight
 
 
@@ -195,8 +195,8 @@ def rna_scan_max_potential(summary, ref, database, ctx):
     letters Infernal marks one as the best and the converter leaves out those it marks as overlapped by it. So one strand
     holds at most ``length // shortest + 2`` statements (the 2: a hit cut off at each edge), twice that on both. A
     statement's value is below 1, times the weight of its family. One differential, at most the weight. (A hit marked
-    ``$``, overlapped by a better hit that is not the best of its group, is kept and is not counted by this argument: a
-    scan that kept more than this bound is not an error: the bound is only the episode's estimate.)"""
+    ``$``, overlapped by a better hit that is the second or later of its group, is kept and adds to the count this
+    argument gives: the bound is the episode's estimate.)"""
     manifest = json.loads(Path(ctx.settings['covariance_databases'][database]).read_text())
     index = json.loads(Path(manifest['files']['family_index']['path']).read_text())
     shortest = math.ceil(min(family['ga'] for family in index.values()) / 2)

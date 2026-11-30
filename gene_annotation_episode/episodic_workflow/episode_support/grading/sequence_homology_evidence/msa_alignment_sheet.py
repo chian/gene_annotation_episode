@@ -24,7 +24,7 @@ group). Per group ``c``, over ``c``'s aligned rows:
    PNAS 88:8880), the column's score ``log2(p_q / bg_q)`` bits; the group's score ``S_c`` (``score_bits``) is the sum.
 ``S_c`` can be negative (a group the target fits worse than the background); it is measured as it is. ``score_bound`` and
 ``score_floor`` are the most and the least ``S_c`` can be for a group of a given size and a target of a given length (the
-alignment's ceiling).
+alignment's max potential).
 
 The CONSERVED-SITE GRADING (``conserved_sites``, the owner's rule of 2026-11-21, from the alignment already read, no new job)
 is the section the MetaCATS report's confirmed-site test reads (the alignment's own test does not). The groups are the

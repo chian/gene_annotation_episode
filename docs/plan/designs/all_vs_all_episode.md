@@ -13,7 +13,7 @@ never-run all-vs-all library: `all_vs_all.md`.
 - "clustering can also be a tool so that all vs all can just be one child episode"
 - "you'll need to find a good clustering tool that can work on similarity scores like the bitwise scores"
 - The graders add to the subscoring sheets and the sheets add to the score: "the graders should additively add to the subscoring sheets and then the subscoring sheets additively add to the score".
-- Max potentials: "ceiling is a function that has to be how much max credit from this current state"; "UNBOUNDED filled in everywhere is bad; UNBOUNDED where truly unbounded is right".
+- Max potentials: the owner's rule is that `max_potential` is a function that gives how much max credit can come from the current state; "UNBOUNDED filled in everywhere is bad; UNBOUNDED where truly unbounded is right".
 - Tools are one-shot: "have the head node fill out a json and then that json is deterministically run through a function that checks it and either (returns things to fix) or runs the job".
 
 ## What the child is

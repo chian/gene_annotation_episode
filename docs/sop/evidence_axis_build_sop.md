@@ -125,11 +125,11 @@ from the summary; the episode's yield controller alone decides whether the episo
 Library functions never write to the Store directly: they go through the custody store the system hands the episode.
 `yield_estimator.py` reads what `read_from_parent` produced, never the raw assignment.
 
-`max_potential` and `offered_actions` (the owner's words): "ceiling is a function that has to be how much max credit from this
-current state" (`a101_conserved_sites.md`). After every `decide` the system asks `max_potential(summary, records, action_type,
-None, ctx)` for each offered action type, the most the credit can rise if that action is the next unit; after `action` it
-asks again with the chosen action's arguments; after the unit it journals the credit's rise beside that max potential, the episode's estimate; a rise above it is not an
-error. There is no default: an episode answers for every action it offers.
+`max_potential` and `offered_actions` (the owner's rule: `max_potential` is a function that gives how much max credit can come
+from the current state; `a101_conserved_sites.md`). After every `decide` the system asks `max_potential(summary, records,
+action_type, None, ctx)` for each offered action type, the most the credit can rise if that action is the next unit; after
+`action` the system asks again with the chosen action's arguments; after the unit the system journals the credit's rise beside
+that `max_potential`, which is the episode's estimate. There is no default: an episode answers for every action the episode offers.
 `UNBOUNDED` is returned only for an action whose gain truly has no limit, and with a reason written beside it. The owner:
 "UNBOUNDED filled in everywhere is bad; UNBOUNDED where truly unbounded is right" (`forecast_yield_controller.md`). A101 has
 one `UNBOUNDED`: `execute_selected_tool`, because a selected registry tool can import a report of any size
@@ -140,8 +140,8 @@ one `UNBOUNDED`: `execute_selected_tool`, because a selected registry tool can i
 smallest example: `HEAD/all_vs_all/`.
 
 **How to check.** Import the episode through a real run (Step 11): the runner refuses a binding with a wrong member. Confirm
-the journal (`report`) shows, per unit, the offered max potentials, the chosen max potential and the rise. A rise above a max potential is not an error; it
-shows the estimate in `max_potential` was too low.
+the journal (`report`) shows, per unit, the offered max potentials, the chosen max potential and the rise. A rise above a
+max potential shows the estimate in `max_potential` was too low.
 
 ---
 
@@ -435,9 +435,9 @@ compare with the journal's controller steps. Confirm a repeat of a unit adds exa
 
 **What to build.** `max_potential` for every action the episode offers, derived from the current state (Step 1 states the contract).
 
-**The rule.** "ceiling is a function that has to be how much max credit from this current state"; "you should know that a second MSA
-is going to earn very very little. that's the point of tying to ceiling values. MSA can only add so much more now"
-(`a101_conserved_sites.md`). So a max potential is a PROVED maximum from what the episode holds now, not a forecast and not a constant
+**The rule.** The owner's rule: `max_potential` is a function that gives how much max credit can come from the current state. A
+second MSA earns very little, and tying the forecast to `max_potential` values is how the episode knows that: the MSA can only
+add so much more now (`a101_conserved_sites.md`). So a max potential is a PROVED maximum from what the episode holds now, not a forecast and not a constant
 filled in everywhere:
 
 - An action the request checks would refuse as a repeat has max potential 0.
@@ -453,8 +453,8 @@ filled in everywhere:
 **Where A101 does it.** `HEAD/credit.py` `max_potential` (its docstring lists each action's derivation), `best_arguments`, `msa_best`;
 `LIB/grading/.../differential_credit.py`.
 
-**How to check.** The runner journals every max potential beside the real rise. A unit whose rise exceeds its max potential
-is not an error; it shows the estimate was too low. Hand-derive the max potential for one state and compare with the journal.
+**How to check.** The runner journals every max potential beside the real rise. A unit whose rise exceeds the unit's max
+potential shows the estimate was too low. Hand-derive the max potential for one state and compare with the journal.
 
 ---
 
