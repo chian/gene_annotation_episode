@@ -22,14 +22,14 @@ def credit(summary, records):
             + (units['information_unit'] if ended else 0.0) + (units['graded_unit'] if graded else 0.0))
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken as the next unit (``arguments`` None: over every
     arguments it can take now; the bound does not depend on the arguments, so a given ``arguments`` gets the same figure).
 
     The credit is four terms, each earned once and only for what is new in this
     commission: an estimate held (information_unit), the job launched (handoff_unit), the job known ended (information_unit)
     and the graded alignment held (graded_unit; only when ``until`` is ``extracted``). A unit can add at most the terms it
-    can still newly earn; outside the state where it can earn, an action has ceiling 0.
+    can still newly earn; outside the state where it can earn, an action has max potential 0.
 
     * ``estimate``: the estimate term, once: information_unit, unless the commission resumes a job (nothing of it is new),
       an estimate was already completed (the term is held for good), or a job is launched, finished or failed (refused).

@@ -20,7 +20,7 @@ class FeatureCalling(EpisodeBinding):
     resume_action = task_file.resume_action
     action = task_file.action
     credit = credit_file.credit
-    ceiling = credit_file.ceiling
+    max_potential = credit_file.max_potential
     best_arguments = credit_file.best_arguments
     outcome_pending = credit_file.outcome_pending
     situations = credit_file.situations

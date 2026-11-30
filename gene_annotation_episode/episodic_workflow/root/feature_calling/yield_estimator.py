@@ -1,9 +1,10 @@
 """Continuation: the forecast yield controller (``ForecastYieldController``) over the feature credit. The credit
 (``credit.py``) grows with every slot admitted, every claim found (waiting or sitting in a slot) and every differential,
-and has no fixed maximum, but every action the head offers has a finite ceiling (``credit.ceiling``: what its program
-can state at most on a stretch of that length). The forecast of an offered action is a formula, not the model's estimate:
-the share of its ceiling such actions realized, times the ceiling. The episode stops when no offered action's forecast
-exceeds its expected seconds times the exchange rate, and not while a search is left running (``task.resume_action``).
+and has no fixed maximum, but every action the head offers has a finite max potential (``credit.max_potential``:
+what its program can state at most on a stretch of that length). The forecast of an offered action is a formula, not
+the model's estimate: the share of its max potential such actions realized, times the max potential. The episode
+stops when no offered action's forecast exceeds its expected seconds times the exchange rate, and not while a search is
+left running (``task.resume_action``).
 
 The parameters are this episode's own (``FORECAST``), starting values of 2026-11-25 with no run behind them, to be tuned
 from this episode's own real runs. ``exchange_rate`` is credit per second. A firm claim at a new place earns about 1
@@ -24,13 +25,13 @@ run's searches of it (``score_yield_math``); so the ledger and the run weigh the
 worth of that history for each search of this run, and with little of it the episode learns as it goes. A starting value with no run behind it.
 
 The definition each action's learned gains are on (``forecast_definitions``: per action type, the digest of the credit
-definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller. The assignment is
-not read here."""
+definition record and that action's own max potential name, ``credit.MAX_POTENTIALS``) is handed to the controller.
+The assignment is not read here."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     forecast_definitions, open_yield_controller)
 from yield_control import expected_seconds_from_history, score_yield_math
 
-from .credit import CEILINGS, FeatureDifferentialCredit
+from .credit import MAX_POTENTIALS,FeatureDifferentialCredit
 
 FORECAST = {'parameters': {'ledger_strength_rows': 2.0},
             'cost': {'exchange_rate': 0.0005, 'job_kinds': {}}, 'forget_old_rows': True}
@@ -42,4 +43,4 @@ def yield_controller(initial_credit, settings, parent_input):
                                  cost_estimator=expected_seconds_from_history,
                                  math_estimate=score_yield_math(),
                                  forget_old_rows=FORECAST['forget_old_rows'],
-                                 definition=forecast_definitions(FeatureDifferentialCredit().as_record(), CEILINGS))
+                                 definition=forecast_definitions(FeatureDifferentialCredit().as_record(), MAX_POTENTIALS))

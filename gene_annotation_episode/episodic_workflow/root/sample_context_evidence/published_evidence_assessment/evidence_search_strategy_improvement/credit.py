@@ -55,8 +55,8 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
-    """The most the credit can rise if ``action_type`` is taken as the next unit (the system's ceiling member).
+def max_potential(summary, records, action_type, arguments, ctx):
+    """The most the credit can rise if ``action_type`` is taken as the next unit (the system's max_potential member).
 
     * ``source_relevance_assessment``: the child returns every graded sheet its pages and leaves saved, and the number of
       observations they can count has no finite bound: ``UNBOUNDED``.

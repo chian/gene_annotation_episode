@@ -25,7 +25,7 @@ None. The episode's Store use is `ctx.store.get`, `.artifact`, `.refs`, `.commit
 - new field: api_resource_work_execution completion_target (number)
 - new field: api_resource_work_execution adapter_facts (return, selectable record)
 - new field: api_resource_work_execution execution_handoff_refs (return, selectable record_refs)
-- completion credit may pass its target: the credit is the selected adapter's own credit view (`adapter.credit_view`), whose scale and ceiling are the adapter's; nothing here bounds it, so an adapter credit above `completion_target` raises the controller's `ValueError`. The old file named no estimator ("caller settings unchanged"); completion was chosen because the work ends with one usable handoff.
+- completion credit may pass its target: the credit is the selected adapter's own credit view (`adapter.credit_view`), whose scale and max potential are the adapter's; nothing here bounds it, so an adapter credit above `completion_target` raises the controller's `ValueError`. The old file named no estimator ("caller settings unchanged"); completion was chosen because the work ends with one usable handoff.
 - null is not a form value (README 5, item 11): `execution_handoff` is `{}` where the old fact was `null` (zero or several physical executions).
 - The old `report_update` / parent-defined report form (interpretive fields, `report_contract`, `initial_report`) has no place: the parent never authors a form; the model writes no report values in this episode.
 - No `validate_form` is involved (the old episode called none).

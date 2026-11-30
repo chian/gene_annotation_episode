@@ -126,7 +126,7 @@ def test_the_credit_is_the_evidence_the_held_sheet_adds_over_the_given_sheet_add
     assert credit_module.credit(held(['more'], ['given']), records) == 0.75       # 1.75 held minus the given 1.0
     assert credit_module.credit(held(['given', 'second'], ['given']), records) == 0.75   # only the new row adds
     assert credit_module.credit(held(['given', 'other'], ['given']), records) == 0.0      # another annotation adds nothing
-    assert credit_module.ceiling(held([], []), records, 'reason', None, None) == 0.0
+    assert credit_module.max_potential(held([], []), records, 'reason', None, None) == 0.0
 
 
 def test_the_model_is_offered_the_record_reading_the_lookups_the_revision_and_the_reasoning_whatever_is_selected():

@@ -129,7 +129,7 @@ TYPICAL_STRONG_VALUE = {'kraken2:viral': 0.988, 'kraken2:standard_8gb': 0.068, '
                         'vitap:DB_hybrid_MSL37_RefSeq209_IMGVR': 0.694, CLAIM_FAMILY: 1.0}
 SHEET_WEIGHT = {sheet: 1 / value for sheet, value in TYPICAL_STRONG_VALUE.items()}
 # The bits of one test sum to at most 1 as numbers; summed in floating point, in another order than the proof's, they can
-# come out above 1 by a few units in the last place. The ceiling allows for that and for nothing else.
+# come out above 1 by a few units in the last place. The max potential allows for that and for nothing else.
 SUM_ROUNDING = 1e-9
 # Why a claim waits (the module's description).
 FINER, OFF_LINEAGE, NOT_IN_TAXONOMY = 'finer_than_its_candidate', 'no_candidate_on_its_lineage', 'taxon_not_in_taxonomy'
@@ -417,7 +417,7 @@ def taxon_table(reader, scope, sources):
     return {'targets': targets, 'credit': math.fsum(table['credit'] for table in targets.values())}
 
 
-def test_ceiling(table, sheet, covers):
+def test_max_potential(table, sheet, covers):
     """The most the credit can rise by one new test of ``sheet`` whose database holds ``covers``, from the target's
     ``table`` (``target_table``). The bits of one test sum to at most 1, and a candidate's move is the weight times its
     lineage's bits, so its one differential is at most the weight (two moves, each between 0 and the weight); the
@@ -440,4 +440,4 @@ def test_ceiling(table, sheet, covers):
 
 __all__ = ['CLAIM_READERS', 'FINER', 'NOT_IN_TAXONOMY', 'OFF_LINEAGE', 'READERS', 'SHEET_WEIGHT', 'TYPICAL_STRONG_VALUE',
            'WAITING_REASONS', 'held_sources', 'is_claim_sheet', 'lead_rivals', 'measurable', 'nested', 'sheet_of',
-           'sheet_weight', 'target_table', 'taxon_table', 'taxon_tests', 'test_ceiling']
+           'sheet_weight', 'target_table', 'taxon_table', 'taxon_tests', 'test_max_potential']

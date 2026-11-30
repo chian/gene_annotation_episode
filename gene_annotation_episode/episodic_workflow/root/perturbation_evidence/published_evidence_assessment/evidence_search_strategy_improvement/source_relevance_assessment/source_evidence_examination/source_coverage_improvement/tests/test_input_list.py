@@ -42,7 +42,7 @@ def test_the_windows_are_the_input_list_and_each_extraction_consumes_the_first(t
     assert request.context['window'] == summary['window']
     assert EPISODE.offered_actions(summary, None) == ['extract']
     assert EPISODE.credit(summary, view.records) == 0
-    assert EPISODE.ceiling(summary, view.records, 'extract', None, None) == 1.0
+    assert EPISODE.max_potential(summary, view.records, 'extract', None, None) == 1.0
 
     first = asyncio.run(linked.run_unit(EPISODE.action(answer(), summary, view.records, None)))
     assert first['outcome']['status'] == 'completed', first['outcome']
@@ -51,7 +51,7 @@ def test_the_windows_are_the_input_list_and_each_extraction_consumes_the_first(t
     assert summary['window'] == SECOND.decode()[1:] and summary['sheet_refs'] == [first['outcome']['result']['sheet_ref']]
     assert summary['lead_source_refs'] == [names['source']]
     assert EPISODE.credit(summary, linked.view.records) == 1.0
-    assert EPISODE.ceiling(summary, linked.view.records, 'extract', None, None) == 0.0
+    assert EPISODE.max_potential(summary, linked.view.records, 'extract', None, None) == 0.0
 
     # The quotation of the first window is not in the second: the answer is refused before any unit exists.
     with pytest.raises(Rejected):

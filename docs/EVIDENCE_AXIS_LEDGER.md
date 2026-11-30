@@ -12,7 +12,7 @@ a job child on a resource of kind `pbs` (Polaris, account `IMPROVE_Aim1`), wired
 Not shared-root integration. Evidence, code `5aaa1b25b` (schema fix `ff161e1e6`):
 (1) Head run `a102_cofold_reca_4` on RecA (`runs/a102_cofold_ws_reca_2/`, worktree `gae_a102_ff161e1e6`): 5 units, stopped by its
 yield controller at credit 29.06 (structure search, `ligand_transplants`, `partner_contacts`, structure search, `site_correspondence`).
-`partner_cofolding` was offered at three decisions with ceiling 1.0 and never commissioned: the forecast controller's row was
+`partner_cofolding` was offered at three decisions with max potential 1.0 and never commissioned: the forecast controller's row was
 forecast gain 0.5 against a threshold of 0.60 to 0.63 (about 300 expected seconds times the exchange rate 0.002). So no head run
 has commissioned this child. (2) The child as the run's entry, the parent's commission supplied in the run setup
 (`runs/a102_cofold_child_ws_reca_1/`): run `a102_cofold_child_reca_1` (estimate 600 s, launch, one status request; job 7880586
@@ -19344,7 +19344,7 @@ differential is the top two candidates' only (A101 `01b21742a`, A102 `d58439311`
 `surface_faces`, docking; the heavy tools DALI and co-folding wait for later or HPC, see `docs/plan/designs/a102_tree.md`).
 Four real runs from the pinned worktree `gae_top2_da6bb7f78`, real model and real services, fresh workspace and run id each:
 A101 CspA credit 7.69 (6 units), A101 RecA 2.57 (3 units), A102 CspA 55.14 (5 units), A102 RecA 17.49 (4 units). Each exited 0, was
-ended by its yield estimator, had no gate refusal, no fall of credit and no rise above a unit's ceiling; a parked job and its resume
+ended by its yield estimator, had no gate refusal, no fall of credit and no rise above a unit's max potential; a parked job and its resume
 ran in both RecA runs. An independent read-only check of the journals found no violation of the credit rule. Records and unit tables:
 `docs/plan/designs/a101_differential_credit.md` and `docs/plan/designs/a102_head.md` (their last sections). Open and not changed:
 in A102 the partner test is refused by the estimator once the ledger holds its CspA row; for CspA the A102 leading product is CspB,

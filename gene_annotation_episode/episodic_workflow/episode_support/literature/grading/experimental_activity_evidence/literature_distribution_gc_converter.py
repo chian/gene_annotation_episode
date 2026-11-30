@@ -203,11 +203,12 @@ def _degree(value, full, zero, scale=_linear):
     return min(1.0, (scale(value) - scale(zero)) / (scale(full) - scale(zero)))
 
 
-def _graded(refs, degree, ceiling=1.0):
-    """Conflicting when the degree is None (at or beyond the zero end); else supported with the degree, at most the ceiling."""
+def _graded(refs, degree, max_potential=1.0):
+    """Conflicting when the degree is None (at or beyond the zero end);
+    else supported with the degree, at most the max potential."""
     if degree is None:
         return _verdict('conflicting', refs)
-    return _verdict('supported', refs, degree * ceiling)
+    return _verdict('supported', refs, degree * max_potential)
 
 
 def _judge_identification(native):

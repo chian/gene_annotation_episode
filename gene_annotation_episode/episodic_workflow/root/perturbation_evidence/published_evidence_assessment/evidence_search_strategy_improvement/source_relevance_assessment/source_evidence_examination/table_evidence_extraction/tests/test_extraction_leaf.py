@@ -29,7 +29,7 @@ def test_the_table_region_is_the_input_list_and_its_extraction_consumes_it(tmp_p
     assert request.context['table'] == summary['table'] and 'table states a value' in request.instructions
     assert EPISODE.offered_actions(summary, None) == ['extract']
     assert EPISODE.credit(summary, view.records) == 0
-    assert EPISODE.ceiling(summary, view.records, 'extract', None, None) == 1.0
+    assert EPISODE.max_potential(summary, view.records, 'extract', None, None) == 1.0
 
     refused = {**answer(), 'literals': {**answer()['literals'], 'molecule': {'quote': 'not in the table'}}}
     with pytest.raises(Rejected):

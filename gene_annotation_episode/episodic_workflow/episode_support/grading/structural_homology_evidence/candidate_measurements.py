@@ -306,7 +306,8 @@ def candidate_measurements(reader, scope, sources, grouping=None):
 
 def candidate_standing(reader, scope, sources, grouping=None):
     """Where each candidate stands, per target of the scope (``{target: differential_credit.standing(its
-    measurements)}``), after the graded ``sources`` and under ``grouping``: what a further test's ceiling is computed from."""
+    measurements)}``), after the graded ``sources`` and under ``grouping``: what a further test's max potential
+    is computed from."""
     return {target: standing(rows) for target, rows in _by(candidate_measurements(reader, scope, sources, grouping), 'target').items()}
 
 

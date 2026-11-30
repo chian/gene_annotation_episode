@@ -52,7 +52,7 @@ The alignment is a row of the work table `data_products` (`records/data_products
 the MetaCATS child reads the workspace path from `locations` and the local copy from `artifact_ref`. Deviations from the lead's wording: `settings` also holds the candidates and `per_candidate`
 (otherwise two different alignments of the same search would have one reuse key), and `used` is the target's sequence artifact and the search source (the hit sequences are fetched only inside the launch, so
 the reuse key must not depend on them; the hit sequences are `derived_from`, as the `protein_sequences` product).
-The graded source (provider `bvbrc_msa`, artifact = the alignment, `operand_refs` = [target]) carries the sheet `msa_alignment_sheet_v1` and is what the head's credit reads: its measurement is the count of NEW conserved distinguishing sites times the weight W = 1/E, and its ceiling is derived from the target positions not yet identified (`a101_conserved_sites.md`).
+The graded source (provider `bvbrc_msa`, artifact = the alignment, `operand_refs` = [target]) carries the sheet `msa_alignment_sheet_v1` and is what the head's credit reads: its measurement is the count of NEW conserved distinguishing sites times the weight W = 1/E, and its max potential is derived from the target positions not yet identified (`a101_conserved_sites.md`).
 
 ## Run M1: prediction (written before the run)
 

@@ -92,11 +92,11 @@ def test_the_return_declares_credit_and_finding_as_required_and_returns_the_syst
 
 def test_the_credit_is_real_code_and_counts_the_one_verified_source():
     credit_module = importlib.import_module(PACKAGE + '.credit')
-    assert EPISODE.credit is credit_module.credit and EPISODE.ceiling is credit_module.ceiling
+    assert EPISODE.credit is credit_module.credit and EPISODE.max_potential is credit_module.max_potential
     assert 'NotImplementedError' not in (FOLDER / 'credit.py').read_text()
     summary = {'task': {'kind': 'verified_source_leads', 'credit_unit': 2.0}, 'lead_source_refs': []}
     assert credit_module.credit(summary, None) == 0
-    assert credit_module.ceiling(summary, None, 'extract', None, None) == 2.0
+    assert credit_module.max_potential(summary, None, 'extract', None, None) == 2.0
     summary['lead_source_refs'] = ['src_1']
     assert credit_module.credit(summary, None) == 2.0
-    assert credit_module.ceiling(summary, None, 'extract', None, None) == 0.0
+    assert credit_module.max_potential(summary, None, 'extract', None, None) == 0.0

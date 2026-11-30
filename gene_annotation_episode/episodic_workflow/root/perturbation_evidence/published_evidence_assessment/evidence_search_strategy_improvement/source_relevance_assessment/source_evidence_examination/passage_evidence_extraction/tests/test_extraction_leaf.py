@@ -35,7 +35,7 @@ def test_the_chunks_are_the_input_list_and_each_extraction_consumes_the_first(tm
     assert request.context['chunk'] == summary['chunk']
     assert EPISODE.offered_actions(summary, None) == ['extract']
     assert EPISODE.credit(summary, view.records) == 0
-    assert EPISODE.ceiling(summary, view.records, 'extract', None, None) == 1.0
+    assert EPISODE.max_potential(summary, view.records, 'extract', None, None) == 1.0
 
     first = asyncio.run(linked.run_unit(EPISODE.action(answer(), summary, view.records, None)))
     assert first['outcome']['status'] == 'completed', first['outcome']

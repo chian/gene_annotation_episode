@@ -26,7 +26,7 @@ def credit(summary, records):
             + (units['information_unit'] if ended else 0.0) + (units['graded_unit'] if graded else 0.0))
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken as the next unit (``arguments`` None: over every
     arguments it can take now; the bound does not depend on the arguments or on ctx, so all give the same number).
 
@@ -34,9 +34,9 @@ def ceiling(summary, records, action_type, arguments, ctx):
     completed ``estimate`` unit row exists and the commission is not a resumed one), the job launched (handoff unit; a
     completed ``launch`` row, not resumed), the job known ended (information unit; only for ``until`` ``extracted``, not
     already known ended, from the first new status row that shows an ended state) and the graded result (graded unit;
-    only for ``until`` ``extracted``, from this episode's own completed ``extract`` unit). An action's ceiling is the sum of the terms it
-    can still newly earn: the term is read here exactly as ``credit`` reads it, so a term already earned is
-    not counted again, and an action the held state does not offer earns nothing.
+    only for ``until`` ``extracted``, from this episode's own completed ``extract`` unit). An action's max potential is
+    the sum of the terms it can still newly earn: the term is read here exactly as ``credit`` reads it, so a term
+    already earned is not counted again, and an action the held state does not offer earns nothing.
 
     * ``estimate``: the information unit when no estimate unit is counted yet (and not resumed), the state is not
       launched, finished or failed (those states do not offer it) and the commission's alignment is a held

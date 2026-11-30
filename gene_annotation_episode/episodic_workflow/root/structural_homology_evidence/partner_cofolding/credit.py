@@ -11,14 +11,14 @@ def credit(summary, records):
     return bounded_credit(summary, records, PROVIDER)
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken as the next unit (``arguments`` None: over every arguments it can take
     now; the bound does not depend on the arguments, so a given ``arguments`` gets the same figure).
 
     The credit (``structure_search_child.bounded_credit``) is four terms, each earned once and only for what is new in this commission:
     an estimate held (information_unit), the job launched (handoff_unit), the job known ended (information_unit) and the graded result
     held (graded_unit; only when ``until`` is ``extracted``). A unit can add at most the terms it can still newly earn; each action is
-    offered only in the states that allow it, and an action that can earn nothing has ceiling 0.
+    offered only in the states that allow it, and an action that can earn nothing has max potential 0.
 
     * ``estimate``: the estimate term, once: information_unit, unless the commission resumes a job (nothing of it is new), an estimate
       was already completed (the term is held for good), or a job is launched, finished or failed.

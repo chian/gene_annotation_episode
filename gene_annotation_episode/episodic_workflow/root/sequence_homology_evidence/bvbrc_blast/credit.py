@@ -33,10 +33,10 @@ def credit(summary, records):
             + (units['information_unit'] if earned['ended'] else 0.0) + (units['graded_unit'] if earned['graded'] else 0.0))
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken next (the same bound for every ``arguments``, and for
-    ``None``). The credit is four terms, each worth its unit once; an action's ceiling is the sum of the terms it can still
-    newly earn, from what is held now. A term not yet earned is available only where ``read_from_parent`` put it into the
+    ``None``). The credit is four terms, each worth its unit once; an action's max potential is the sum of the terms it
+    can still newly earn, from what is held now. A term not yet earned is available only where ``read_from_parent`` put it into the
     commission's target (the estimate and the handoff only when no handoff was passed back; the ended search and the graded
     result only for ``until`` ``extracted``, the ended search only when not already known ended).
 

@@ -30,7 +30,7 @@ The first carry did not read the old files; `action_contract_feedback.py` was re
 - new field: api_resource_work_execution completion_target (number)
 - new field: api_resource_work_execution adapter_facts (return, selectable record)
 - new field: api_resource_work_execution execution_handoff_refs (return, selectable record_refs)
-- completion credit may pass its target: the credit is the selected adapter's own credit view, whose scale and ceiling are the adapter's; nothing bounds it, so an adapter credit above `completion_target` raises the controller's `ValueError`. The old file named no estimator; completion was chosen because the work ends with one usable handoff.
+- completion credit may pass its target: the credit is the selected adapter's own credit view, whose scale and max potential are the adapter's; nothing bounds it, so an adapter credit above `completion_target` raises the controller's `ValueError`. The old file named no estimator; completion was chosen because the work ends with one usable handoff.
 - null is not a form value (README 5, item 11): `execution_handoff` is `{}` where the old fact was `null`.
 - The parent-defined report form (interpretive fields, `report_contract`, `initial_report`) has no place; the model writes no report values here.
 - No `validate_form` was involved (the old episode called none; A103 has one in `forms/gene_context_evidence/communication.py` but it was not used).

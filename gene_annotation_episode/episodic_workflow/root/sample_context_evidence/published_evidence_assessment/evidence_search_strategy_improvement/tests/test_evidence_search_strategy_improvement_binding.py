@@ -136,7 +136,7 @@ def test_the_search_child_is_offered_only_while_a_written_search_remains(tmp_pat
     assert task.offered_actions(summary_of(), None) == ['write_search']
     names = task.offered_actions(summary_of([SEARCH]), None)
     assert names == ['write_search', 'source_relevance_assessment']
-    assert [credit.ceiling(None, None, name, None, None) for name in names] == [0.0, credit.UNBOUNDED]
+    assert [credit.max_potential(None, None, name, None, None) for name in names] == [0.0, credit.UNBOUNDED]
     schema = task.selection_schema([SEARCH])
     child = [option for option in schema['properties']['selection']['anyOf']
              if option['properties']['tool']['const'] == 'source_relevance_assessment'][0]

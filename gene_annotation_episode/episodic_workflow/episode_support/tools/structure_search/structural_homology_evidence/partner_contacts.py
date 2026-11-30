@@ -148,7 +148,7 @@ def entry_candidates(contents):
 def possible_partners(metadata):
     """The SET of partner candidates (keys ``ligand:<id>``, ``nucleic_acid:dna|rna``) the search's hit entries make possible:
     the union of ``entry_candidates`` over the entries whose contents RCSB stated (the unit asks no other entry). See
-    ``differential_credit.bound_partner_test_ceiling``."""
+    ``differential_credit.bound_partner_test_max_potential``."""
     return sorted({key for contents in entry_contents(metadata).values() if contents is not None
                    for key in entry_candidates(contents)})
 
@@ -460,8 +460,8 @@ def settled(before, after, batches):
 
 
 def _within_the_entry_contents(file, chains):
-    """The bound of ``differential_credit.bound_partner_test_ceiling`` rests on the entry's listed contents: a partner a file
-    shows outside them is a fault (``ValueError``), not graded."""
+    """The bound of ``differential_credit.bound_partner_test_max_potential`` rests on the entry's listed contents: a partner
+    a file shows outside them is a fault (``ValueError``), not graded."""
     allowed = set(entry_candidates(file['contents'])) | {'ligand:' + name for name in ADDITIVES}
     for rank, chain in chains.items():
         for partner in chain['partners']:

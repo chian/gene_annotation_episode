@@ -31,7 +31,7 @@ None. The episode's Store use is `ctx.store.get`, `.artifact`, `.refs`, `.commit
 - new field: api_resource_work_execution completion_target (number)
 - new field: api_resource_work_execution adapter_facts (return, selectable record)
 - new field: api_resource_work_execution execution_handoff_refs (return, selectable record_refs)
-- completion credit may pass its target: the credit is the selected adapter's own credit view (`adapter.credit_view`), whose scale and ceiling are the adapter's; nothing here bounds it, so an adapter credit above `completion_target` raises the controller's `ValueError`. The old episode named no estimator ("Only the configured local controller governs continuation"); completion was chosen (README 7b) because the work ends with one usable handoff.
+- completion credit may pass its target: the credit is the selected adapter's own credit view (`adapter.credit_view`), whose scale and max potential are the adapter's; nothing here bounds it, so an adapter credit above `completion_target` raises the controller's `ValueError`. The old episode named no estimator ("Only the configured local controller governs continuation"); completion was chosen (README 7b) because the work ends with one usable handoff.
 - null is not a form value: `execution_handoff` is `{}` where the old fact was `null` (zero or several physical executions).
 - The old `report_update` / parent-defined report form has no place: no `report_contract`, no `initial_report`.
 - The old `resource.inspect` and `resource.check_handoff` handlers are carried in `resource_operation`, reachable only when the adapter's catalog names them (as before).

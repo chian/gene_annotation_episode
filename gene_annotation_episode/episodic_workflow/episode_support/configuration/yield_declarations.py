@@ -10,13 +10,17 @@ declaration; everything that differs between episodes is a parameter.
   (``credit_definition``: the episode's credit projector record) and this estimator kind (``yield_method``: the
   kind the projector's credit requires). It raises ``ValueError('<code_prefix>_yield_binding_missing_for_task:...')``,
   ``..._yield_credit_definition_mismatch:...`` or ``..._yield_method_credit_mismatch:...``.
-* ``forecast_definition(credit_definition, ceiling_version)`` is the name of the definition a forecast controller's
+* ``forecast_definition(credit_definition, max_potential_version)`` is the name of the definition a forecast
+  controller's
   learned shares are on: the sha256 digest of the canonical credit definition record (what credit means) and the
-  episode's ceiling version (what its ``ceiling`` means, which is code). The estimate ledger keeps only the rows of
+  episode's max potential version (what its ``max_potential`` means, which is code). The estimate ledger keeps only
+  the rows of
   one definition together (``ForecastParameters.definition``).
-* ``forecast_definitions(credit_definition, ceiling_versions)`` is the same name per action:
-  ``{action type: forecast_definition(credit_definition, version)}`` for ``ceiling_versions`` ``{action type: version}``
-  (each action's own ceiling version), so changing one action's ceiling changes only that action's definition and the
+* ``forecast_definitions(credit_definition, max_potential_versions)`` is the same name per action:
+  ``{action type: forecast_definition(credit_definition, version)}`` for ``max_potential_versions``
+  ``{action type: version}``
+  (each action's own max potential version), so changing one action's max potential changes only that action's
+  definition and the
   ledger keeps every other action's history.
 * ``open_yield_controller(kind, *, epoch, initial_credit, parameters, cutoff=None, maximum_credit=None, target=None,
   definition=None, cost=None, cost_estimator=None, forget_old_rows=None, math_estimate=None,
@@ -27,7 +31,7 @@ declaration; everything that differs between episodes is a parameter.
   ``'accumulation'`` (credit without a declared limit),
   ``'bounded_quality'`` (a quality credit whose definition declares ``maximum_credit``), ``'completion'``
   (credit toward the commission's finite ``target``) or ``'forecast'`` (credit whose every offered action declares a
-  ceiling: ``ForecastYieldController``; as for the other kinds its ``parameters`` are its estimator's settings
+  max potential: ``ForecastYieldController``; as for the other kinds its ``parameters`` are its estimator's settings
   (``ForecastParameters``; it requires ``definition``, ``forecast_definitions`` per action, or ``forecast_definition``
   for every action; never in the declared parameters), and it takes no
   ``cutoff``: its cost of one more unit is the expected seconds of each
@@ -75,25 +79,25 @@ def checked_yield_declaration(declarations, task, *, credit_definition, yield_me
     return declaration
 
 
-def forecast_definition(credit_definition, ceiling_version):
-    """The definition of credit and ceiling a forecast controller's shares are on (see the module docstring)."""
+def forecast_definition(credit_definition, max_potential_version):
+    """The definition of credit and max potential a forecast controller's shares are on (see the module docstring)."""
     if not isinstance(credit_definition, Mapping) or not credit_definition:
         raise ValueError('forecast_definition_requires_the_credit_definition_record')
-    if type(ceiling_version) is not str or not ceiling_version:
-        raise ValueError('forecast_definition_requires_the_ceiling_version')
+    if type(max_potential_version) is not str or not max_potential_version:
+        raise ValueError('forecast_definition_requires_the_max_potential_version')
     digest = hashlib.sha256(canonical(credit_definition).encode('utf-8')).hexdigest()
-    return 'credit_sha256:' + digest + '|ceiling:' + ceiling_version
+    return 'credit_sha256:' + digest + '|max_potential:' + max_potential_version
 
 
-def forecast_definitions(credit_definition, ceiling_versions):
-    """The definition of credit and ceiling each action's shares are on (see the module docstring)."""
-    if not isinstance(ceiling_versions, Mapping) or not ceiling_versions:
-        raise ValueError('forecast_definitions_require_the_ceiling_version_of_each_action')
-    for action_type in ceiling_versions:
+def forecast_definitions(credit_definition, max_potential_versions):
+    """The definition of credit and max potential each action's shares are on (see the module docstring)."""
+    if not isinstance(max_potential_versions, Mapping) or not max_potential_versions:
+        raise ValueError('forecast_definitions_require_the_max_potential_version_of_each_action')
+    for action_type in max_potential_versions:
         if type(action_type) is not str or not action_type:
             raise ValueError('forecast_definitions_require_action_types')
     return {action_type: forecast_definition(credit_definition, version)
-            for action_type, version in ceiling_versions.items()}
+            for action_type, version in max_potential_versions.items()}
 
 
 def _parameters(parameters):

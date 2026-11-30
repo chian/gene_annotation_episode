@@ -41,8 +41,8 @@ names model sources. `structure_search` behaves as before.
 ## In the head
 
 - Test `partner_cofolding:chai1@<source>`, family `partner_cofolding`, `TYPICAL_STRONG_VALUE` 1.0 until real runs give it.
-- It admits no candidate (the ligands are already listed) and earns at most one differential, the top two it measures: ceiling `w`
-  when at least two of its ligands are listed, proved as `site_test_ceiling` is.
+- It admits no candidate (the ligands are already listed) and earns at most one differential, the top two it measures: max potential `w`
+  when at least two of its ligands are listed, proved as `site_test_max_potential` is.
 - Offered while a protein query holds at least two ligand candidates not yet co-folded as a set. Parking and resume as
   `structure_search`.
 
@@ -52,7 +52,7 @@ DNA and RNA partners (need a partner sequence), Boltz, and Vina docking with the
 
 ## Build order
 
-1. Library: SMILES fetch, `run_chai.py`, sheet grader, candidate measurements and ceiling for the family.
+1. Library: SMILES fetch, `run_chai.py`, sheet grader, candidate measurements and max potential for the family.
 2. The child and its head wiring; the route kind made a field of the application.
 3. A real run on RecA (14 ligand candidates), prediction written first.
 
@@ -80,12 +80,12 @@ child takes up to four of the 14 held ligand candidates (the first four availabl
   molecules, which Chai handles less well. The two leading ligands differ by 0.02 to 0.2; a difference below 0.02 means the test earns
   almost nothing for that pair.
 - No sample is flagged as clashing for the nucleotide ligands; a clash flag is possible for an ion.
-- The credit the test earns is the differential of the top two ligands it measures, bounded by its ceiling `w`; it admits no candidate.
+- The credit the test earns is the differential of the top two ligands it measures, estimated at its max potential `w`; it admits no candidate.
 
 ## Results (2026-11-23)
 
 Head run `a102_cofold_reca_4` (RecA, pinned `ff161e1e6`): 5 units, credit 29.06, stopped by the yield controller. `partner_cofolding`
-was offered three times (ceiling 1.0) and never commissioned: forecast gain 0.5 against a threshold of about 0.6 (300 expected
+was offered three times (max potential 1.0) and never commissioned: forecast gain 0.5 against a threshold of about 0.6 (300 expected
 seconds times the exchange rate 0.002). The first prediction above (the head commissions it) was wrong.
 
 The child as entry, the parent's commission in the run setup (`runs/a102_cofold_child_ws_reca_1/`, pinned `5aaa1b25b`), ligands

@@ -42,7 +42,7 @@ the hits' alignments, `tSeq` and C-alpha `tCa`, and the model it used) and ONE s
 | parsed hits, model C-alpha, target sequence, graded-search rows, result/model products | `foldseek_result.parse_foldseek_result`, `foldseek_search.model_positions`, `target_sequence`, `graded_rows`, `RESULTS_KIND` | nothing |
 | HTTP | `target_model_sources._request` (same helper and User-Agent), `uniprot_hit_names` constants `BATCH`, `SPACING_SECONDS`, `SEARCH_URL` | `tools/.../site_annotations.py`: the two site requests and their parsing |
 | retention | `retain_tool_grading`, `record_grading_product`, `source_tool_grading_entries`, `record_product`, `structure_search_child._failed/_choose` | data product kind `functional_site_annotations` (EDAM data_1277 Protein features, format_3464 JSON; EDAM.tsv read 2026-11-21: data_1321 Protein features (sites) is obsolete) |
-| measurement and credit | `candidate_measurements._read`, `differential_credit` | added: the site sheet branch, `site_test_name`, `site_rows`, `held_site_tests`; family `site_correspondence`; `site_test_ceiling` |
+| measurement and credit | `candidate_measurements._read`, `differential_credit` | added: the site sheet branch, `site_test_name`, `site_rows`, `held_site_tests`; family `site_correspondence`; `site_test_max_potential` |
 
 ## Verified live (2026-11-21)
 
@@ -93,11 +93,11 @@ CspA (9 measured; 60 candidates have no measurement): Y-box-binding protein 1 8/
 
 CspA: "Y-box-binding protein 1" (search mean B 0.203, 9 hits) and "Cytochrome c-type biogenesis protein CcmE" (0.206, 17 hits) differ by 0.003 in the search; in this test 0.101 against 0.0 (CcmE's two heme-binding residues are absent in CspA; Y-box's cold-shock-domain site residues are in place). "Elongation factor protein EfpL" (0.207) is also 0.0, so the site test does not separate CcmE from EfpL: both lack their machinery. RecA: "Protein RecA 2" (B 0.615) and "Protein RecA" (0.663) are 0.048 apart; sites 0.596 against 0.603 (0.007 apart): the site test narrows rather than widens this pair; "Protein RecA 1" (0.549) is 0.452, further below (0.151 from "Protein RecA").
 
-### Credit and ceiling (A102 copies, source order = search then site test)
+### Credit and max potential (A102 copies, source order = search then site test)
 
-* RecA: search test credit 1.8258 (3 candidates); `site_test_ceiling` before the site test 2.0 (3 listed candidates, weight 1); the rise from the `annotated` test 0.3016 (credit 2.1274); below the ceiling.
-* CspA: search test credit 36.6322 (69 candidates); ceiling before 1190.0 (69 listed: 69^2 // 4); rise 0.8113 (credit 37.4435). The ceiling is a bound over listed pairs (value 0 or w at each vertex), very loose here because only 9 of the 69 can have a value; it cannot know which candidates' hits carry sites before the request is made.
-* `site_test_ceiling(standing, candidates)` is `w` once when at least two of the candidates are listed, else 0 (the differential of a test is the top two's only; the proof is in its docstring). The numbers of the two bullets above were computed under the pair sum (RecA 2.0 and CspA 1190.0 are the old ceilings; now 1.0 for both, since the rule changed on 2026-11-21; see `a102_head.md`, end). `vertex_maximum` and the closed form `w (u + k^2 // 4)` are deleted.
+* RecA: search test credit 1.8258 (3 candidates); `site_test_max_potential` before the site test 2.0 (3 listed candidates, weight 1); the rise from the `annotated` test 0.3016 (credit 2.1274); below the max potential.
+* CspA: search test credit 36.6322 (69 candidates); max potential before 1190.0 (69 listed: 69^2 // 4); rise 0.8113 (credit 37.4435). The max potential is a bound over listed pairs (value 0 or w at each vertex), very loose here because only 9 of the 69 can have a value; it cannot know which candidates' hits carry sites before the request is made.
+* `site_test_max_potential(standing, candidates)` is `w` once when at least two of the candidates are listed, else 0 (the differential of a test is the top two's only; the proof is in its docstring). The numbers of the two bullets above were computed under the pair sum (RecA 2.0 and CspA 1190.0 are the old max potentials; now 1.0 for both, since the rule changed on 2026-11-21; see `a102_head.md`, end). `vertex_maximum` and the closed form `w (u + k^2 // 4)` are deleted.
 * The reader: `candidate_measurements` over the Store of the check gives 3 (RecA) and 9 (CspA) measurements for the site test; `held_site_tests` lists the (search source, site source) pairs; the request check returns `site_test_already_graded` with `choose_from` the other source, and `search_result_or_model_not_held` when the result or model is not held.
 * Run time: the site grading repeats the superposition per hit that has site residues: RecA 102 s for 397 hits (353 residues), CspA 14 s (47 hits). `measure_hits` for the RecA search itself took 203 s (the existing path).
 

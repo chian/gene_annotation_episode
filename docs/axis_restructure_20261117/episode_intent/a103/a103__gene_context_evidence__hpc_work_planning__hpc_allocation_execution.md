@@ -92,7 +92,7 @@ Kind `operational`; `HPCLedger.credit_view()`: signed measured credit from accep
 .with_continuation_cost(cutoff)`. `continuation_for_action` records evidence per action: zero when all obligations are
 accepted; otherwise, for each open plan with a monitor controller, the expected continuation credit (unresolved
 acceptance upper bound when outputs await collection, else `choose_schedule` valuation scaled to the attainable
-expected credit), `pending_action = collect`, active credit ceiling 0 when all remaining obligations are pending, no new
+expected credit), `pending_action = collect`, active credit max potential 0 when all remaining obligations are pending, no new
 training cases and single-unit candidates, and the indices of active (non-wait, non-passive) actions. In the new layout
 the nearest of the three is **completion with a target** (target = the commission's obligation credits); the pending
 expectation and continuation cost are this episode's own operands.

@@ -15,13 +15,13 @@ every replay of a decision, sees the history it first saw, whatever the ledger h
 Episode's own units are left out of it (they enter the controller as its own observations).
 
 The definition: the forecast controller hands the ledger, once (``define``), the function that names, per action type,
-the definition of credit and ceiling that action's shares are on (``ForecastParameters.definition_of``: the credit's
-definition and the action's own ceiling version, so changing one action's ceiling leaves every other action's history
-whole). Every forecast row ``expect`` writes records its action's definition, and the shares of ``history`` (``rows``)
-are only the resolved rows of the action kind whose recorded definition is the action's; a row that records none
-(written before definitions were recorded) or another one gives no share, since a share learned under another credit or
-ceiling is on another scale. Seconds are not credit: the measured seconds of ``history`` (``seconds``: unit and decision
-seconds) are every resolved row of the kind whatever its definition, and the measured jobs (``jobs``, the service
+the definition of credit and max potential that action's shares are on (``ForecastParameters.definition_of``: the
+credit's definition and the action's own max potential version, so changing one action's max potential leaves every
+other action's history whole). Every forecast row ``expect`` writes records its action's definition, and the shares of
+``history`` (``rows``) are only the resolved rows of the action kind whose recorded definition is the action's; a row
+that records none (written before definitions were recorded) or another one gives no share, since a share learned under
+another credit or max potential is on another scale. Seconds are not credit: the measured seconds of ``history`` (``seconds``: unit and
+decision seconds) are every resolved row of the kind whatever its definition, and the measured jobs (``jobs``, the service
 jobs' own rows: each job's duration, the size its row recorded and its weight) likewise. Writing or reading without a definition raises.
 
 A pending unit (``pending`` of the unit's forecast facts: its action started work, such as a job a child launched and
@@ -61,7 +61,7 @@ class ForecastLedger:
         self._definition_of = None
 
     def define(self, definition_of):
-        """The function naming, per action type, the definition of credit and ceiling its forecasts are on; given
+        """The function naming, per action type, the definition of credit and max potential its forecasts are on; given
         once, by the controller."""
         if not callable(definition_of):
             raise ValueError('forecast_ledger_definition_required')
@@ -93,7 +93,7 @@ class ForecastLedger:
 
     # -- history: read -----------------------------------------------------------------------------------------
     def history(self, action_type, job_prefix, forget):
-        """The recorded history of ``action_type`` for the controller: ``{'rows': [{'ceiling', 'gain', 'weight'}],
+        """The recorded history of ``action_type`` for the controller: ``{'rows': [{'max_potential', 'gain', 'weight'}],
         'seconds': [{'seconds', 'decision_seconds'}], 'jobs': [{'seconds', 'size', 'weight'}]}``: ``rows`` (the shares) only those
         recorded under the action's definition, each with its ``'situation'`` when its row recorded one,
         ``seconds`` every resolved row of the kind whatever its definition;
@@ -134,7 +134,7 @@ class ForecastLedger:
                 raise RuntimeError('forecast_row_outcome_unknown:' + row['key'] + ':' + str(actual['outcome']))
             seconds.append({'seconds': actual['duration_seconds'], 'decision_seconds': actual['decision_seconds']})
             if expected.get('definition') == definition:
-                share = {'ceiling': expected['ceiling'], 'gain': actual['gain'], 'weight': weight(row)}
+                share = {'max_potential': expected['max_potential'], 'gain': actual['gain'], 'weight': weight(row)}
                 if 'situation' in expected:
                     share['situation'] = expected['situation']
                 rows.append(share)
@@ -156,13 +156,13 @@ class ForecastLedger:
         its forecast), with the definition of its action it was made under. A forecast that is unknown is written as a gain
         of 0 with ``forecast`` null. The row of an Episode that supplies situations carries ``situations``: for a unit
         that is exactly the one situation of its action, written as ``situation`` (any other number raises)."""
-        forecast, ceiling = row['forecast_gain'], row['ceiling']
+        forecast, max_potential = row['forecast_gain'], row['max_potential']
         value = 0.0 if forecast is None else forecast
-        upper = value if ceiling == UNBOUNDED_TEXT else ceiling
+        upper = value if max_potential == UNBOUNDED_TEXT else max_potential
         expectation = {
             'gain': {'value': value, 'lower': 0.0, 'upper': upper},
             'cost': 0.0 if row['expected_seconds'] is None else row['expected_seconds'],
-            'ceiling': ceiling, 'forecast': forecast, 'expected_seconds': row['expected_seconds'],
+            'max_potential': max_potential, 'forecast': forecast, 'expected_seconds': row['expected_seconds'],
             'seconds_basis': row['seconds_basis'], 'definition': self._defined(action_type)}
         if 'situations' in row:
             if len(row['situations']) != 1:

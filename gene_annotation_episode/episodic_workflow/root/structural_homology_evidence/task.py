@@ -14,7 +14,7 @@ homologs, offered only for a held model whose origin is ``alphafold_db`` and tha
 For an RNA target (the molecule of the held sequence record) the head offers two other tools and none of the protein ones, and the
 protein tools are offered for a protein target only. ``rna_family_scan``: the request ``query_ref``, ``database`` and ``resource_id``,
  ONE async unit that runs ``cmscan`` of Infernal over the covariance database of the
-settings as a local job and grades the table; it is offered while an RNA target of the scope exists (with the ceiling 0 once every
+settings as a local job and grades the table; it is offered while an RNA target of the scope exists (with the max potential 0 once every
 such target is scanned, as ``structure_search`` is offered for a protein with nothing left to search: the yield controller then finds
 nothing worth its cost and stops), its request options only while a target is unscanned and a local resource is bound.
 ``rna_structure_agreement``: the request ``scan_ref`` and ``resource_id``, ONE async unit that
@@ -390,7 +390,7 @@ def rna_scan_options(summary, resources, settings):
 
 def rna_scan_offered(summary, resources, settings):
     """Whether ``rna_family_scan`` is an offered action: an RNA target of the scope exists and either its request can be stated now
-    (``rna_scan_options``) or every such target is already scanned (the action is then offered with the ceiling 0, as
+    (``rna_scan_options``) or every such target is already scanned (the action is then offered with the max potential 0, as
     ``structure_search`` is for a protein with nothing left to search, and the yield controller stops the episode)."""
     return bool(rna_queries(summary)) and (bool(rna_scan_options(summary, resources, settings)) or not unscanned_queries(summary))
 
@@ -473,7 +473,7 @@ def offered_actions(summary, ctx):
     """The action types this decision offers, by the names a unit is recorded under (``ChildCall.slot``, ``ToolCall.name``): each
     child slot whose commission can be stated (``offered_children``, the function ``decide`` offers the model with) and
     ``site_correspondence``, ``partner_contacts`` and ``ligand_transplants`` while a request of it can succeed (``site_options``,
-    ``partner_options``, ``transplant_options``), ``rna_family_scan`` while an RNA target of the scope exists (its ceiling is 0 once
+    ``partner_options``, ``transplant_options``), ``rna_family_scan`` while an RNA target of the scope exists (its max potential is 0 once
     every such target is scanned) and ``rna_structure_agreement`` while a request of it can succeed (``rna_agreement_options``); ``apply_grouping`` while the commission's grouping is not yet kept (``credit.grouping_owed``): the model
     is never offered it (it is not in ``selection_schema``), the head owes it (``resume_action``)."""
     resources = bound_resources(ctx)

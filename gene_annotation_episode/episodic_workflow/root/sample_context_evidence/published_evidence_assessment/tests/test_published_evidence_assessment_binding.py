@@ -140,7 +140,7 @@ def test_the_model_is_offered_only_the_read_of_held_records_and_the_strategy_chi
     schema = task.selection_schema()
     assert {option['properties']['tool']['const'] for option in schema['properties']['selection']['anyOf']} == set(names)
     credit = importlib.import_module(MODULE + '.credit')
-    assert [credit.ceiling(None, None, name, None, None) for name in names] == [0.0, credit.UNBOUNDED]
+    assert [credit.max_potential(None, None, name, None, None) for name in names] == [0.0, credit.UNBOUNDED]
     request = ModelRequest('REASONING', task.GOAL, {}, generation_schema(schema))
     _, provider_schema = admitted_by_provider(request, tmp_path / 'provider')
     assert violations(provider_schema) == []

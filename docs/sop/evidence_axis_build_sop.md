@@ -48,7 +48,7 @@ comparisons ..., region comparisons, secondary structure comparisons in 3D struc
 homology under another name which is not the point".
 
 A101's tree is the answer to A101's question. Steps 1 to 12 below tell you how to BUILD a node (contract, tool or child,
-job child, custody, grading, credit, ceilings, controller). They do not tell you WHICH nodes your axis has. Find those by
+job child, custody, grading, credit, max potentials, controller). They do not tell you WHICH nodes your axis has. Find those by
 asking, in this order, and writing the answers down in your axis's tree note before any design:
 
 1. Targets. What kinds of target reach this axis (protein, RNA, a DNA region, a set)? Each kind may need its own analyses.
@@ -62,7 +62,7 @@ asking, in this order, and writing the answers down in your axis's tree note bef
    tool or child); what exactly is measured, in its native statistic, and what makes a repeat; and whether it can tell
    candidates apart or can only admit them.
 4. Dependencies. Which analyses consume another's product. This fixes who holds what and which steps are tools inside a
-   child (a prerequisite that earns nothing by itself cannot be an action of a head on the forecast controller: its ceiling
+   child (a prerequisite that earns nothing by itself cannot be an action of a head on the forecast controller: its max potential
    would be 0).
 5. Order. Build first what is distinctive and what the others depend on. An analysis that only repeats another axis's
    evidence in a new form comes last.
@@ -108,8 +108,8 @@ definition raises `TypeError` for a member in the wrong file or with the wrong a
 | `task.py` | `offered_actions` | `(summary, ctx)`: the action types this decision offers (a tool name, a child slot, or `reason`) |
 | `task.py` | `action` | `(response, summary, records, ctx)`: returns a `ToolCall` or a `ChildCall`, or raises `Rejected(feedback)` |
 | `credit.py` | `credit` | `(summary, records)`: a finite number |
-| `credit.py` | `ceiling` | `(summary, records, action_type, arguments, ctx)`: `UNBOUNDED` or a finite number >= 0 |
-| `credit.py` | `best_arguments` (optional) | `(summary, records, action_type, ctx)`: the arguments that reach the ceiling asked with `arguments` None, or None |
+| `credit.py` | `max_potential` | `(summary, records, action_type, arguments, ctx)`: `UNBOUNDED` or a finite number >= 0 |
+| `credit.py` | `best_arguments` (optional) | `(summary, records, action_type, ctx)`: the arguments that reach the max potential asked with `arguments` None, or None |
 | `credit.py` | `outcome_pending` (optional; required with a forecast controller and child slots) | `(summary, records, position)`: True when that unit's outcome is pending (a child returned parked), else False |
 | `task.py` | `resume_action` (optional; required with a forecast controller and child slots) | `(summary, records, ctx)`: None, or the resume of started work (a parked job) `{action_type, arguments, due}` |
 | `yield_estimator.py` | `yield_controller` | `(initial_credit, settings, parent_input)` |
@@ -125,23 +125,23 @@ from the summary; the episode's yield controller alone decides whether the episo
 Library functions never write to the Store directly: they go through the custody store the system hands the episode.
 `yield_estimator.py` reads what `read_from_parent` produced, never the raw assignment.
 
-`ceiling` and `offered_actions` (the owner's words): "ceiling is a function that has to be how much max credit from this
-current state" (`a101_conserved_sites.md`). After every `decide` the system asks `ceiling(summary, records, action_type,
+`max_potential` and `offered_actions` (the owner's words): "ceiling is a function that has to be how much max credit from this
+current state" (`a101_conserved_sites.md`). After every `decide` the system asks `max_potential(summary, records, action_type,
 None, ctx)` for each offered action type, the most the credit can rise if that action is the next unit; after `action` it
-asks again with the chosen action's arguments; after the unit it compares the credit's rise with that ceiling and raises
-`episode_ceiling_exceeded:...` when the rise is above it. There is no default: an episode answers for every action it offers.
+asks again with the chosen action's arguments; after the unit it journals the credit's rise beside that max potential, the episode's estimate; a rise above it is not an
+error. There is no default: an episode answers for every action it offers.
 `UNBOUNDED` is returned only for an action whose gain truly has no limit, and with a reason written beside it. The owner:
 "UNBOUNDED filled in everywhere is bad; UNBOUNDED where truly unbounded is right" (`forecast_yield_controller.md`). A101 has
 one `UNBOUNDED`: `execute_selected_tool`, because a selected registry tool can import a report of any size
-(`HEAD/credit.py`, `ceiling`). Every other A101 action has a derived finite ceiling (Step 8).
+(`HEAD/credit.py`, `max_potential`). Every other A101 action has a derived finite max potential (Step 8).
 
 **Where A101 does it.** `HEAD/episode.py`, `HEAD/goal.py`, `HEAD/task.py` (`CHILD_SLOTS`, `TOOLS`, `decide`, `offered_actions`,
 `action`), `HEAD/credit.py`, `HEAD/yield_estimator.py`, `HEAD/messages/*`. A child with no children of its own, for the
 smallest example: `HEAD/all_vs_all/`.
 
 **How to check.** Import the episode through a real run (Step 11): the runner refuses a binding with a wrong member. Confirm
-the journal (`report`) shows, per unit, the offered ceilings, the chosen ceiling and the rise. A rise above a ceiling is a bug
-in `ceiling`, not in the run.
+the journal (`report`) shows, per unit, the offered max potentials, the chosen max potential and the rise. A rise above a max potential is not an error; it
+shows the estimate in `max_potential` was too low.
 
 ---
 
@@ -431,36 +431,36 @@ compare with the journal's controller steps. Confirm a repeat of a unit adds exa
 
 ---
 
-## Step 8. Ceilings
+## Step 8. Max potentials
 
-**What to build.** `ceiling` for every action the episode offers, derived from the current state (Step 1 states the contract).
+**What to build.** `max_potential` for every action the episode offers, derived from the current state (Step 1 states the contract).
 
 **The rule.** "ceiling is a function that has to be how much max credit from this current state"; "you should know that a second MSA
 is going to earn very very little. that's the point of tying to ceiling values. MSA can only add so much more now"
-(`a101_conserved_sites.md`). So a ceiling is a PROVED maximum from what the episode holds now, not a forecast and not a constant
+(`a101_conserved_sites.md`). So a max potential is a PROVED maximum from what the episode holds now, not a forecast and not a constant
 filled in everywhere:
 
-- An action the request checks would refuse as a repeat has ceiling 0.
+- An action the request checks would refuse as a repeat has max potential 0.
 - A test that measures one listed candidate and admits none earns 0; the ONE pair (the top two of the listed candidates it measures)
   earns at most the family weight, only with two listed candidates measured; a candidate the test admits earns at most its entry
-  (`differential_credit.test_ceiling`): at most the entries of the candidates it can admit plus one pair's difference.
-- The alignment's ceiling is derived from the target positions not yet identified, with the proof written in the docstring of
-  `differential_credit.msa_test_ceiling`.
-- When an action's ceiling depends on its arguments, supply `best_arguments` (optional) so the row shown to the model is the
-  ceiling of one named commission, and so a refusal can say what to choose.
+  (`differential_credit.test_max_potential`): at most the entries of the candidates it can admit plus one pair's difference.
+- The alignment's max potential is derived from the target positions not yet identified, with the proof written in the docstring of
+  `differential_credit.msa_test_max_potential`.
+- When an action's max potential depends on its arguments, supply `best_arguments` (optional) so the row shown to the model is the
+  max potential of one named commission, and so a refusal can say what to choose.
 - `UNBOUNDED` only where truly unbounded, with the reason in the docstring (A101: `execute_selected_tool`).
 
-**Where A101 does it.** `HEAD/credit.py` `ceiling` (its docstring lists each action's derivation), `best_arguments`, `msa_best`;
+**Where A101 does it.** `HEAD/credit.py` `max_potential` (its docstring lists each action's derivation), `best_arguments`, `msa_best`;
 `LIB/grading/.../differential_credit.py`.
 
-**How to check.** The runner checks every ceiling against the real rise and journals both. In a real run, no unit may exceed its
-ceiling (`episode_ceiling_exceeded`). Hand-derive the ceiling for one state and compare with the journal.
+**How to check.** The runner journals every max potential beside the real rise. A unit whose rise exceeds its max potential
+is not an error; it shows the estimate was too low. Hand-derive the max potential for one state and compare with the journal.
 
 ---
 
 ## Step 9. The forecast yield controller
 
-**What to build.** The episode's `yield_estimator.py`: the forecast controller over the episode's ceilings, plus its declaration in
+**What to build.** The episode's `yield_estimator.py`: the forecast controller over the episode's max potentials, plus its declaration in
 the run's continuation settings.
 
 **The rule** (`forecast_yield_controller.md`, `yield_control/__init__.py`). The owner's words:
@@ -476,7 +476,7 @@ the run's continuation settings.
 
 The formula, for an offered action of kind `<binding path>:<action type>`:
 
-- Forecast = learned share x ceiling. The learned share is the share of its ceiling that actions of that kind earned. The ledger's
+- Forecast = learned share x max potential. The learned share is the share of its max potential that actions of that kind earned. The ledger's
   history of the kind and this run's own units of the kind each weigh one half: "count this current history always more. the ledger
   should count for equal weight with current history". With only one of them that one counts; with neither, one half. Inside this
   run's own units the latest counts most (weight 1, each earlier unit half the one after it): "the yield estimator must learn just
@@ -486,7 +486,7 @@ The formula, for an offered action of kind `<binding path>:<action type>`:
   forecast never stops the episode.
 - Cost = expected seconds (measured unit seconds of the kind, from the previous unit's progress receipt to its own, so decision
   time is included; a ledger job duration when the action type is declared in `job_kinds`).
-- The per-action gate: after `action` has chosen an action and its ceiling is asked with its arguments, the chosen action is
+- The per-action gate: after `action` has chosen an action and its max potential is asked with its arguments, the chosen action is
   refused (no unit, the model decides again) when its forecast does not exceed expected seconds x exchange rate, with feedback
   `action_forecast_not_worth_its_cost` (it carries the best commission's arguments when the episode supplies `best_arguments`).
 - The stop rule: the episode stops when no offered action's forecast exceeds expected seconds x exchange rate. Only the controller
@@ -501,11 +501,11 @@ The formula, for an offered action of kind `<binding path>:<action type>`:
   unit of a fresh run under the current ledger (a first `bvbrc_msa`, forecast 1.25 over 193.6 s = 0.00646 per second) is still
   worth running. The rate depends on the credit's units: when your credit's scale differs, re-derive it from the resolved
   forecast rows of your axis's own real runs the same way and write the derivation beside it. Do not copy 0.006.
-- The model is shown the forecasts as facts (`action_forecasts`: ceiling, forecast gain, expected seconds, worth, and the best
+- The model is shown the forecasts as facts (`action_forecasts`: max potential, forecast gain, expected seconds, worth, and the best
   commission's arguments when the episode supplies `best_arguments`) and never sets one.
 
 **Where A101 does it.** `HEAD/yield_estimator.py`, `yield_control` (`ForecastYieldController`), `episode_runtime/forecast_ledger.py`,
-`method_loop/episode_type.py` (the gate and the ceilings handed to the controller), settings file of a run (the `yield_bindings`
+`method_loop/episode_type.py` (the gate and the max potentials handed to the controller), settings file of a run (the `yield_bindings`
 entry).
 
 **How to check.** Replay the journal of a stored real run through the controller (a direct check: it shows what the rule would have
@@ -602,15 +602,15 @@ So:
    obviously will not work") and the additive rule stands (Step 6). The mean was deleted, not marked superseded.
 3. The MSA value as a fraction of new sites. In run R1 the head commissioned 4 alignments and 7 MetaCATS jobs and each earned credit though
    most repeated what earlier jobs had shown (`a101_conserved_sites.md`). Fixed: a count of NEW matched sites times W = 1/E, with E derived
-   from real alignments (Step 6); a second alignment now earns very little and its ceiling says so.
+   from real alignments (Step 6); a second alignment now earns very little and its max potential says so.
 4. Ledger durations measured at the wrong moment. The recorded duration was the wait until the status request that noticed the end, so
    estimates rose run after run (ten searches recorded 66 to 103 s while the service's task records said 26 to 58 s). Fixed: the
    service's own task record, with the observed seconds kept beside it (`afe878d1c`).
 5. Custody reads of names (Step 5).
-6. The refusal loop between the gate and the stop rule. The stop rule judges the offered row, whose ceiling is asked with no arguments (the
-   most over every commission the episode can make), while the gate judges the commission the model chose, with its own lower ceiling. An
+6. The refusal loop between the gate and the stop rule. The stop rule judges the offered row, whose max potential is asked with no arguments (the
+   most over every commission the episode can make), while the gate judges the commission the model chose, with its own lower max potential. An
    action could stay offered as worth taking while the commissions the model named were refused. Fix: `best_arguments` names the commission
-   that reaches the row's ceiling, the shown row carries it, and a refusal carries it as `choose_from`. Not verified in a real run at the
+   that reaches the row's max potential, the shown row carries it, and a refusal carries it as `choose_from`. Not verified in a real run at the
    time of writing (Step 14).
 7. Agents exceeding job limits (Step 11).
 8. Runs on files being edited (Step 11).
@@ -623,7 +623,7 @@ So:
 12. A source of the wrong provider was refused by the Store. Read the Store's admission rules for a record type before shaping a record
     for it, or ask the owner to change them (`bvbrc_blast_episode.md`, run A defects).
 13. A one-family set clusters as one cluster, so a clustering test is uninformative on it (`all_vs_all_episode.md`, direct checks). A
-    measurement that cannot separate the candidates earns little and its ceiling should say so.
+    measurement that cannot separate the candidates earns little and its max potential should say so.
 14. A tree copied from another axis. The first A102 design mapped A101's nodes onto structure and deferred the analyses only
     structure can do (functional sites, pockets, secondary-structure arrangement, binding, RNA 2D structure) because A101 had
     deferred its functional regions. The owner: "This is all just sequence homology under another name which is not the point".
@@ -632,7 +632,7 @@ So:
     CspA candidate went from 41 to 304 after a second search, because every pair of 130 candidates earned its difference). The rule
     is the top two only, and everything specific to a measurement (evidence weighting, one credit per dataset) applies to that one
     pair. The owner: "Do you not remember that you only do the differential between the top two candidates?" Check: a test's credit
-    is at most its admitted entries plus ONE pair's difference, so the ceiling must not grow with the square of the candidate count.
+    is at most its admitted entries plus ONE pair's difference, so the max potential must not grow with the square of the candidate count.
 
 ---
 
@@ -652,7 +652,7 @@ Read at the time of writing (2026-11-21), from the notes and the code:
 - The rule that the head finishes parked jobs (`resume_action`) has been checked only directly, on stored records (`runs/parked_rule_check_2`),
   not in a real run. The `fix` path, a failed launch and a search that keeps running until the controller winds the child down were not exercised
   in a real run.
-- The profile-scan ceiling is the profile database's model count (53275 for Pfam-A), which is loose: with no history of the kind the
+- The profile-scan max potential is the profile database's model count (53275 for Pfam-A), which is loose: with no history of the kind the
   forecast stays large (`forecast_yield_controller.md`).
 - HMMER has only its tool (`hmmer_profile_scan`); there is no HMMER child episode (`HEAD/hmmer` holds only `__init__.py`).
 - Cluster and HPC leaves are not built (the owner's order: local first). Functional regions and joint credit are deferred
@@ -671,7 +671,7 @@ Read at the time of writing (2026-11-21), from the notes and the code:
 |---|---|
 | `a101_tree.md` | The current tree, tool or child for each node, the first patterns and their runs |
 | `a101_differential_credit.md` | The owner's differential credit, the additive rule, the annotation prototype |
-| `a101_conserved_sites.md` | The alignment measurement (count x W) and the MSA ceiling |
+| `a101_conserved_sites.md` | The alignment measurement (count x W) and the MSA max potential |
 | `a101_child_returns.md`, `a101_child_returns_audit.md` | The return rule and the audit of head-side reads |
 | `forecast_yield_controller.md` | The forecast controller, the gate, the exchange rate |
 | `bvbrc_blast_episode.md`, `bvbrc_msa_episode.md`, `bvbrc_metacats_episode.md` | The job children |

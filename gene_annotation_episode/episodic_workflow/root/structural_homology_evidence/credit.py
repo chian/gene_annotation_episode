@@ -8,10 +8,10 @@ changes it) plus the HIGHEST DISCRIMINATION (the sum of the differentials' value
 holds (``summary['held_groupings']``: the groupings of its candidates its commissioner passed down and it has kept, tool
 ``apply_grouping``). With no grouping held it is the credit of the rows as found. A grouping only changes which candidates the
 measurement rows are read under (``candidate_grouping``); the credit never falls, and going back to a grouping already held, or
-applying one again, earns nothing. The ceilings and the offers read the held standing under the GROUPING IN FORCE
+applying one again, earns nothing. The max potentials and the offers read the held standing under the GROUPING IN FORCE
 (``summary['grouping_in_force']``: the commission's grouping once it is kept, else none). A candidate annotation with positive evidence is admitted and earns its score; a test earns the size of the difference of the
 moves of the TWO highest-scored candidates already on the list that it measures (the top two, whatever their kind), and
-nothing for any other pair; a repeat changes nothing, so it earns nothing. The sum has no fixed maximum; every action the head offers has a ceiling (``ceiling``), so the
+nothing for any other pair; a repeat changes nothing, so it earns nothing. The sum has no fixed maximum; every action the head offers has a max potential (``max_potential``), so the
 credit's controller is the forecast controller (``yield_estimator.py``). ``A102DifferentialCredit`` is its definition record.
 A child's credit is information in the summary and is never added."""
 import json
@@ -20,8 +20,8 @@ from pathlib import Path
 from gene_annotation_episode.episodic_workflow.episode_support.grading.structural_homology_evidence.candidate_measurements import (
     candidate_credit, candidate_standing, held_sources)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.structural_homology_evidence.differential_credit import (
-    SHEET_WEIGHT, bound_partner_test_ceiling, ligand_transplant_test_ceiling, rna_family_scan_test_ceiling,
-    partner_cofolding_test_ceiling, rna_structure_agreement_test_ceiling, site_test_ceiling, test_ceiling)
+    SHEET_WEIGHT, bound_partner_test_max_potential, ligand_transplant_test_max_potential, rna_family_scan_test_max_potential,
+    partner_cofolding_test_max_potential, rna_structure_agreement_test_max_potential, site_test_max_potential, test_max_potential)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.structural_homology_evidence.site_correspondence_sheet import (
     SITE_SOURCES)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.structural_homology_evidence.tool_grading_artifacts import (
@@ -50,8 +50,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.structure_s
 # so that the server leaves the default is OBSERVED, not documented: the stored results of the live tickets hold 976 hits
 # (tmalign, afdb-swissprot, ``runs/a102_service_probe/foldseek/result_tmalign_afdb_swissprot_cspa.json``), 548 (tmalign,
 # pdb100, ``result2_tmalign_0.json``) and 982, 481 and 549 (3diaa, afdb-swissprot, cath50, pdb100, ``result_0.json``): the
-# largest is 982, below 1000. A result with more hits than this would earn more than its ceiling and the run would end with
-# ``episode_ceiling_exceeded``: the figure is then wrong and is to be changed with its ``CEILINGS`` entry.
+# largest is 982, below 1000. A result with more hits than this would earn more than its max potential, which is the episode's estimate and not an error:
+# the figure is then wrong and is to be changed with its ``MAX_POTENTIALS`` entry.
 HIT_BOUND = 1000
 SLOT = 'structure_search'
 COFOLDING_SLOT = 'partner_cofolding'
@@ -112,7 +112,7 @@ def grouping_owed(summary):
 
 
 def held_standing(summary, records):
-    """Where each candidate stands, per target, read under the grouping in force: what the ceilings and the offers compare keys
+    """Where each candidate stands, per target, read under the grouping in force: what the max potentials and the offers compare keys
     with."""
     return candidate_standing(records, summary['scope'], held_sources(records), summary['grouping_in_force'])
 
@@ -203,15 +203,15 @@ def cofolding_refused(summary, query, ligands):
 
 
 def cofolding_value(summary, standing, query, ligands):
-    """The proved maximum of one ``partner_cofolding`` unit of ``query`` with ``ligands`` (see ``ceiling``)."""
-    return partner_cofolding_test_ceiling(standing.get(query, {}), ligands)
+    """The proved maximum of one ``partner_cofolding`` unit of ``query`` with ``ligands`` (see ``max_potential``)."""
+    return partner_cofolding_test_max_potential(standing.get(query, {}), ligands)
 
 
 def search_value(standing, query):
-    """The proved maximum of one search of ``query`` that the head's check accepts (see ``ceiling``)."""
+    """The proved maximum of one search of ``query`` that the head's check accepts (see ``max_potential``)."""
     held = standing.get(query, {})
     products = [candidate for candidate in held if candidate.startswith('product:')]
-    return test_ceiling(held, products, FAMILY, unseen=HIT_BOUND, limit=HIT_BOUND)
+    return test_max_potential(held, products, FAMILY, unseen=HIT_BOUND, limit=HIT_BOUND)
 
 
 def queries(summary):
@@ -321,37 +321,37 @@ def offered_transplant_models(summary):
 
 
 def transplant_value(summary, standing, model):
-    """The proved maximum of one ``ligand_transplants`` unit of the held model ``model`` (see ``ceiling``)."""
+    """The proved maximum of one ``ligand_transplants`` unit of the held model ``model`` (see ``max_potential``)."""
     query = next(row['query_ref'] for row in summary['model_rows'] if row['id'] == model)
-    return ligand_transplant_test_ceiling(standing.get(query, {}))
+    return ligand_transplant_test_max_potential(standing.get(query, {}))
 
 
 def partner_value(summary, records, standing, search):
-    """The proved maximum of one ``partner_contacts`` unit of the held search ``search`` (see ``ceiling``): the first test's
-    ``site_test_ceiling`` over the product candidates of the search's own test plus the second test's
-    ``bound_partner_test_ceiling`` over the partner candidates the search's entries make possible."""
+    """The proved maximum of one ``partner_contacts`` unit of the held search ``search`` (see ``max_potential``): the first test's
+    ``site_test_max_potential`` over the product candidates of the search's own test plus the second test's
+    ``bound_partner_test_max_potential`` over the partner candidates the search's entries make possible."""
     (entry,) = source_tool_grading_entries(records, search)
     held = summary['search_inputs'][search]
     candidates = ['product:' + row['product'] for row in entry['grading']['sheet']['candidates'] if row['mean_B'] is not None]
     target = standing.get(held['row']['query_ref'], {})
-    return site_test_ceiling(target, candidates) + bound_partner_test_ceiling(target, held['possible_partners'])
+    return site_test_max_potential(target, candidates) + bound_partner_test_max_potential(target, held['possible_partners'])
 
 
 def site_value(summary, records, standing, search):
-    """The proved maximum of one site test of the held search ``search`` (see ``ceiling``): ``site_test_ceiling`` over the
+    """The proved maximum of one site test of the held search ``search`` (see ``max_potential``): ``site_test_max_potential`` over the
     product candidates of the search's own test."""
     (entry,) = source_tool_grading_entries(records, search)
     candidates = ['product:' + row['product'] for row in entry['grading']['sheet']['candidates'] if row['mean_B'] is not None]
-    return site_test_ceiling(standing.get(summary['search_inputs'][search]['row']['query_ref'], {}), candidates)
+    return site_test_max_potential(standing.get(summary['search_inputs'][search]['row']['query_ref'], {}), candidates)
 
 
 def best_arguments(summary, records, action_type, ctx):
-    """The commission that reaches the action's ceiling asked with ``arguments`` ``None`` (``ceiling``), as the arguments a
+    """The commission that reaches the action's max potential asked with ``arguments`` ``None`` (``max_potential``), as the arguments a
     decision can name, or ``None`` when no choice changes it or none can earn. For ``site_correspondence``: the first offered
-    pair (``offered_site_pairs``) of the search whose site test has the largest ceiling (the ceiling does not depend on the site
+    pair (``offered_site_pairs``) of the search whose site test has the largest max potential (the max potential does not depend on the site
     source; the first in the fixed order on a tie). For ``structure_search``: the continuation
     (``until`` ``extracted``) of the outstanding job when a job is parked (the one commission of that search the head's check
-    accepts while it is outstanding: it extracts what the launch started, so its ceiling is the search's); else, with a
+    accepts while it is outstanding: it extracts what the launch started, so its max potential is the search's); else, with a
     model of a query held, the first database not yet searched with that model; else ``None`` (a search with no model held
     is the model's own commission)."""
     if action_type in (RNA_SCAN_TOOL, RNA_AGREEMENT_TOOL):
@@ -429,16 +429,16 @@ def outcome_pending(summary, records, position):
     return row['kind'] == 'child' and row['parked']
 
 
-# What ``ceiling`` means for each action type the head offers. The forecast controller learns an action's share of its
-# ceiling only from ledger rows recorded under the same credit definition and the same name of that action's ceiling
+# What ``max_potential`` means for each action type the head offers. The forecast controller learns an action's share of its
+# max potential only from ledger rows recorded under the same credit definition and the same name of that action's max potential
 # (``yield_estimator.py``).
-CEILINGS = {'structure_search': 'a102_ceiling', 'site_correspondence': 'a102_ceiling',
-            'partner_contacts': 'a102_ceiling', 'ligand_transplants': 'a102_ceiling',
-            'rna_family_scan': 'a102_ceiling', 'rna_structure_agreement': 'a102_ceiling',
-            'partner_cofolding': 'a102_ceiling', GROUPING_TOOL: 'a102_ceiling'}
+MAX_POTENTIALS = {'structure_search': 'a102_max_potential', 'site_correspondence': 'a102_max_potential',
+            'partner_contacts': 'a102_max_potential', 'ligand_transplants': 'a102_max_potential',
+            'rna_family_scan': 'a102_max_potential', 'rna_structure_agreement': 'a102_max_potential',
+            'partner_cofolding': 'a102_max_potential', GROUPING_TOOL: 'a102_max_potential'}
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit (with
     ``arguments`` ``None``: the most over every arguments the action type can take now).
 
@@ -449,80 +449,80 @@ def ceiling(summary, records, action_type, arguments, ctx):
     plus ONE differential, the difference of the moves of the top two listed candidates it measures (at most ``w``, and only with
     two such candidates); nothing else.
 
-    * ``apply_grouping``: not a test but a recomputation, so its ceiling is exact: the credit with the commission's grouping held
+    * ``apply_grouping``: not a test but a recomputation, so its max potential is exact: the credit with the commission's grouping held
       (``summary['candidate_groups']``) minus the credit now. A grouping already held, or none, gives 0. The model is never offered
       it; the head owes it (``task.resume_action``).
     * ``site_correspondence``: the one site test of a held graded search measures at most the product candidates of that
       search's own test (``mean_B`` not null on its sheet), each with a value in [0, w] (its mean E = B F, E in [0, 1]), and
-      the candidates are all listed or unlisted by the search's own test; ``differential_credit.site_test_ceiling`` is the proved
+      the candidates are all listed or unlisted by the search's own test; ``differential_credit.site_test_max_potential`` is the proved
       maximum (``w`` when at least two of the candidates are listed, else 0: the family weight once; the proof is in its
       docstring). A pair already
       graded (``graded_site_pairs``) earns 0: the request check refuses it. With ``arguments`` ``None``: the largest over the
       pairs still offered (``offered_site_pairs``), 0 when none is offered, and ``best_arguments`` names the pair.
     * ``partner_contacts``: one unit appends two tests, in this order. TEST 1 (``site_correspondence:partner_contacts``) measures
       at most the product candidates of the named search's own test, each with a value in [0, w] (its mean E): the bound is
-      ``differential_credit.site_test_ceiling`` over them. TEST 2 (``bound_partner:pdb100``) measures partner candidates, which
+      ``differential_credit.site_test_max_potential`` over them. TEST 2 (``bound_partner:pdb100``) measures partner candidates, which
       are all in the set the search's entries make possible (``partner_contacts.possible_partners``, read from the held hit
-      metadata; the unit fails if a file shows another): ``differential_credit.bound_partner_test_ceiling`` (``w (u + 1)`` over that
+      metadata; the unit fails if a file shows another): ``differential_credit.bound_partner_test_max_potential`` (``w (u + 1)`` over that
       set with ``u`` of them unlisted and at least two listed, ``w u`` otherwise; proof in its docstring). Test 1 adds only product candidates, so it changes no partner
       candidate's standing and the two bounds add. A search already analysed earns 0 (the request check refuses it). With
       ``arguments`` ``None``: the largest over the searches still offered (``offered_partner_searches``), 0 when none is offered.
     * ``ligand_transplants``: the one test of one held AlphaFold DB model (``ligand_transplant:alphafill``) measures ligand candidates
       (``ligand:<compound id>``, the non-additive compounds AlphaFill transplants, at most ``ELIGIBLE_COMPOUNDS`` distinct),
       each with a value in (0, w] (the value of its best transplant, fit x no_clash);
-      ``differential_credit.ligand_transplant_test_ceiling`` is the proved maximum (``w (2694 + 1)`` with two or more listed ligand
+      ``differential_credit.ligand_transplant_test_max_potential`` is the proved maximum (``w (2694 + 1)`` with two or more listed ligand
       candidates, else ``w 2694``; proof in its docstring; constant and loose). A model already tested earns 0 (the request check
       refuses it). With ``arguments`` ``None``: the largest over the models still offered (``offered_transplant_models``), 0 when
       none is offered.
     * ``rna_family_scan``: the one test of one scan of an RNA target measures the families of the covariance database
       (``rna_family:<accession>``, each at most once, each with a value below 1 and at least one half), all admitted by this test (no
       other test lists an RNA family before a scan), so no differential:
-      ``differential_credit.rna_family_scan_test_ceiling`` is ``w`` times the families of the database (``database_families``:
+      ``differential_credit.rna_family_scan_test_max_potential`` is ``w`` times the families of the database (``database_families``:
       the manifest's ``model_count``), and 0 for a target already scanned (the request check refuses it); constant and loose. With
       ``arguments`` ``None``: the largest over the databases of the settings when an RNA target of the scope is not yet scanned,
-      else 0. An action that is offered with the ceiling 0 is how an RNA target with nothing left to do ends the episode, as
+      else 0. An action that is offered with the max potential 0 is how an RNA target with nothing left to do ends the episode, as
       ``structure_search`` does for a protein: the controller finds no offered action worth its cost.
     * ``rna_structure_agreement``: the one test of a held scan measures the families that scan lists, all listed already, so it
-      admits none and earns one differential at most: ``differential_credit.rna_structure_agreement_test_ceiling``, ``w`` when the
+      admits none and earns one differential at most: ``differential_credit.rna_structure_agreement_test_max_potential``, ``w`` when the
       scan lists at least two families (a scan with fewer is refused by the request check and earns 0), else 0; a scan already tested
       earns 0. With ``arguments`` ``None``: ``w`` when a scan is offered (``offered_agreement_scans``), else 0.
     * ``partner_cofolding``: the one test of one co-folding of a target with two to four of its held ligand candidates measures
       those ligands, all listed already, so it admits none and earns one differential at most:
-      ``differential_credit.partner_cofolding_test_ceiling``, ``w`` when at least two of the commissioned ligands are listed, else
+      ``differential_credit.partner_cofolding_test_max_potential``, ``w`` when at least two of the commissioned ligands are listed, else
       0. A commission that is a repeat earns 0 (``cofolding_refused``: a ligand of it co-folded for the
       query before, or the same set commissioned and not continued). The resume of a parked job (the same fields, ``until``
-      ``extracted``) is not a repeat and has the ceiling of what the launch started. With ``arguments`` ``None``: the largest
+      ``extracted``) is not a repeat and has the max potential of what the launch started. With ``arguments`` ``None``: the largest
       over the queries that hold at least two ligand candidates not yet co-folded (``offered_cofolding_queries``), 0 when none.
     * ``structure_search``: the one test of one search measures the product candidates of its hits: the ones already on the
       list (``product:`` standing) and at most ``HIT_BOUND`` in all (the most hits one search of the server returns; the
       figure and its source are in the comment of ``HIT_BOUND``: the Foldseek default ``--max-seqs`` 1000, observed results
-      at most 982; the server's own override is not published), each hit naming at most one product. The ceiling is that
-      bound of ``test_ceiling`` with ``unseen`` and ``limit`` ``HIT_BOUND``. A commission the head's check would refuse as a
+      at most 982; the server's own override is not published), each hit naming at most one product. The max potential is that
+      bound of ``test_max_potential`` with ``unseen`` and ``limit`` ``HIT_BOUND``. A commission the head's check would refuse as a
       repeat earns 0 (``refused``: a search of the same query, database and model graded, or commissioned and not
       continued). The resume of a parked job (the same fields, ``until`` ``extracted``) is not a repeat and has the
-      search's ceiling, which is what the launch started. With ``arguments`` ``None``: the largest over the queries with a
+      search's max potential, which is what the launch started. With ``arguments`` ``None``: the largest over the queries with a
       database not yet searched (``open_pairs``), and ``best_arguments`` names that commission when it can be stated."""
     if action_type not in (SLOT, COFOLDING_SLOT, SITE_TOOL, PARTNER_TOOL, TRANSPLANT_TOOL, RNA_SCAN_TOOL, RNA_AGREEMENT_TOOL,
                            GROUPING_TOOL):
-        raise ValueError('a102_ceiling_not_derived_for_action_type:' + action_type)
+        raise ValueError('a102_max_potential_not_derived_for_action_type:' + action_type)
     if action_type == GROUPING_TOOL:
         held = groupings_held(summary)
         return (candidate_credit(records, summary['scope'], held_sources(records), [*held, summary['candidate_groups']])['credit']
                 - candidate_credit(records, summary['scope'], held_sources(records), held)['credit'])
     if action_type == RNA_SCAN_TOOL:
         if arguments is None:
-            return max((rna_family_scan_test_ceiling(database_families(ctx.settings, database), not unscanned_queries(summary))
+            return max((rna_family_scan_test_max_potential(database_families(ctx.settings, database), not unscanned_queries(summary))
                         for database in ctx.settings['covariance_databases']), default=0.0)
-        return rna_family_scan_test_ceiling(database_families(ctx.settings, arguments['database']),
+        return rna_family_scan_test_max_potential(database_families(ctx.settings, arguments['database']),
                                             arguments['query_ref'] in scanned_targets(summary))
     if action_type == RNA_AGREEMENT_TOOL:
         scans = summary['rna_scan_inputs']
         if arguments is None:
-            return max((rna_structure_agreement_test_ceiling(len(scans[scan]['families'])) for scan in offered_agreement_scans(summary)),
+            return max((rna_structure_agreement_test_max_potential(len(scans[scan]['families'])) for scan in offered_agreement_scans(summary)),
                        default=0.0)
         if arguments['scan_ref'] in agreed_scans(summary):
             return 0.0
-        return rna_structure_agreement_test_ceiling(len(scans[arguments['scan_ref']]['families']))
+        return rna_structure_agreement_test_max_potential(len(scans[arguments['scan_ref']]['families']))
     standing = held_standing(summary, records)
     if action_type == COFOLDING_SLOT:
         if arguments is None or 'query_ref' not in arguments:

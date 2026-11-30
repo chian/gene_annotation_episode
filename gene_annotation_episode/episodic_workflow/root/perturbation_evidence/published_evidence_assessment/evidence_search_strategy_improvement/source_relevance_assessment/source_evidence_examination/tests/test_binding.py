@@ -99,17 +99,17 @@ def test_the_return_declares_credit_and_finding_as_required_and_returns_the_syst
     form.admit(result, 'test')
 
 
-def test_the_credit_counts_nothing_without_a_relevant_lead_and_the_ceiling_is_one_unit_for_a_leaf_only():
+def test_the_credit_counts_nothing_without_a_relevant_lead_and_the_max_potential_is_one_unit_for_a_leaf_only():
     credit_module = importlib.import_module(PACKAGE + '.credit')
-    assert EPISODE.credit is credit_module.credit and EPISODE.ceiling is credit_module.ceiling
+    assert EPISODE.credit is credit_module.credit and EPISODE.max_potential is credit_module.max_potential
     summary = {'task': {'kind': 'verified_source_leads', 'credit_unit': 2.0}, 'task_key': 'A106:verified_source_leads',
                'source_leads': [], 'proposed_annotation_ref': 'hyp_1'}
     assert credit_module.credit(summary, None) == 0
     for slot in EPISODE.child_slots:
-        assert credit_module.ceiling(summary, None, slot, None, None) == 2.0
-    assert credit_module.ceiling(summary, None, 'assess_content', None, None) == 0.0
-    with pytest.raises(ValueError, match='ceiling_unknown_action_type'):
-        credit_module.ceiling(summary, None, 'reason', None, None)
+        assert credit_module.max_potential(summary, None, slot, None, None) == 2.0
+    assert credit_module.max_potential(summary, None, 'assess_content', None, None) == 0.0
+    with pytest.raises(ValueError, match='max_potential_unknown_action_type'):
+        credit_module.max_potential(summary, None, 'reason', None, None)
 
 
 def input_summary(consumed=(), assessed=True):

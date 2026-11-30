@@ -310,7 +310,7 @@ Design (no action added; the rule that the head finishes a parked job is the sys
 - The head's forecast (2026-11-21, `forecast_yield_controller.md`): the unit of a commission whose child returned parked is
   pending (`HEAD/credit.py` `outcome_pending`): its rise (0, nothing extracted) is not learned as `bvbrc_blast`'s share and its
   seconds (the launch only) are not its unit seconds, in the run's own history or in the ledger (row resolved `pending`); the
-  resuming commission is the observation. While a search is outstanding its ceiling stays the search's (the continuation
+  resuming commission is the observation. While a search is outstanding its max potential stays the search's (the continuation
   extracts what the launch started; only a closed search gives 0), the head's check accepts only the continuation (same query,
   program, database, resource, `until` extracted; `until` launched is refused with
   `a_continuation_follows_the_search_to_its_result`), and the `bvbrc_blast` row shown to the model names it as

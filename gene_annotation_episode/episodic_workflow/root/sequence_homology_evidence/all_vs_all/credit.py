@@ -16,10 +16,10 @@ def credit(summary, records):
             + (units['graded_unit'] if summary['committed'] else 0.0))
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` with ``arguments`` (``None``: over every arguments it can take now) is the
     next unit. Each term is earned once and only for a product newly held, so a repeat of a step whose product is held has
-    ceiling 0:
+    max potential 0:
 
     * ``prepare_database``: ``handoff_unit`` while no database is held.
     * ``all_vs_all_blast``: ``information_unit`` while a database is held and no matrix is held.

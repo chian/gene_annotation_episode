@@ -71,7 +71,7 @@ Source: `git show 97308b94c:gene_annotation_episode/episodic_workflow/root/a102/
 - Old estimator: `HPCContinuationEstimator(verify).with_continuation_cost(cutoff)`, fed by `continuation_for_action`. That evidence holds:
   - pending expected credit per unresolved obligation;
   - collect upper bounds for ready outputs;
-  - an active credit ceiling of 0 when everything remaining is pending and nothing new can be trained;
+  - an active credit max potential of 0 when everything remaining is pending and nothing new can be trained;
   - active (non-passive) action indices.
 - This is a target-completion estimate with pending value. The nearest new estimator is **completion with a target**.
 - Note: `continuation_for_action` scales the forecast by `min(1.0, valuation/total)`. This is a clamp on the expected continuation value, not on earned credit.
@@ -141,7 +141,7 @@ Old-runner names column: `imp:` = `import gene_annotation_episode.episodic_workf
 | to_parent.py | 41 | Fact sources `hpc_credit`, `hpc_model_ref`, `hpc_accepted_obligations`, `hpc_result_refs`; facts from the ledger; resolve `hpc_model`; `validate_report` fact equality. | imp:communication×1, imp:episode_bindings×1 |
 | waiting.py | 50 | `activity_advice` from the last controller diagnostic (wait/collect); `hpc.monitor.wait` (initial monitor, collect-now reasons, reserve schedule, wait, observe once). | imp:hpc_monitoring×1, table:runtime_observations×1 |
 | work_operations.py | 54 | Tool catalog: `hpc.read`, `hpc.compare`, `hpc.history.refresh` (with memory), `hpc.discovery.run`, `hpc.candidate.propose`, `hpc.queue.observe`, `hpc.plan`, `hpc.handoff`, `hpc.monitor`, `hpc.monitor.wait`, `hpc.results`, `hpc.allocation.order`; `execute` caches by operation key in the ledger and dispatches. | imp:communication×1, imp:domain×1, imp:execution_contracts×1 |
-| yield_estimator.py | 101 | `yield_controller`: commission `yield_bindings[role]` cutoff/parameters with `HPCContinuationEstimator(...).with_continuation_cost(cutoff)`. `continuation_for_action`: pending expected credit per unresolved obligation from open monitor controllers (`choose_schedule`, `prediction.compare`, scaled by `min(1.0, expected/total)`), collect upper bound for ready outputs, active ceiling 0 when nothing new can be trained, active (non-passive) history indices; saved in the ledger. | HPCContinuationEstimator×2, imp:hpc_monitoring×1, imp:library×1, imp:library.hpc_continuation×1, imp:numerical×1, table:runtime_actions×2, table:runtime_observations×1, YieldController×2, YieldParameters×2 |
+| yield_estimator.py | 101 | `yield_controller`: commission `yield_bindings[role]` cutoff/parameters with `HPCContinuationEstimator(...).with_continuation_cost(cutoff)`. `continuation_for_action`: pending expected credit per unresolved obligation from open monitor controllers (`choose_schedule`, `prediction.compare`, scaled by `min(1.0, expected/total)`), collect upper bound for ready outputs, active max potential 0 when nothing new can be trained, active (non-passive) history indices; saved in the ledger. | HPCContinuationEstimator×2, imp:hpc_monitoring×1, imp:library×1, imp:library.hpc_continuation×1, imp:numerical×1, table:runtime_actions×2, table:runtime_observations×1, YieldController×2, YieldParameters×2 |
 
 ## Carried over
 

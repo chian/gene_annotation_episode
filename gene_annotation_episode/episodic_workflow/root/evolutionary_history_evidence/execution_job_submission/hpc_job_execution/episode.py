@@ -17,7 +17,7 @@ class HpcJobExecution(EpisodeBinding):
     decide = task_file.decide
     action = task_file.action
     credit = credit_file.credit
-    ceiling = credit_file.ceiling
+    max_potential = credit_file.max_potential
     yield_controller = yield_file.yield_controller
     assignment_form = from_parent_file.ASSIGNMENT_FORM
     read_from_parent = from_parent_file.read_from_parent

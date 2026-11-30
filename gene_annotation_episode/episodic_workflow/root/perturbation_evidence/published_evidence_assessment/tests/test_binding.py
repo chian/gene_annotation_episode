@@ -115,17 +115,17 @@ def test_the_return_declares_credit_and_finding_as_required_and_returns_the_syst
     form.select(selection).admit(result, 'return')
 
 
-def test_the_credit_counts_the_relevant_leads_and_the_ceiling_is_unbounded_for_the_strategy_only():
+def test_the_credit_counts_the_relevant_leads_and_the_max_potential_is_unbounded_for_the_strategy_only():
     credit_module = importlib.import_module(PACKAGE + '.credit')
-    assert EPISODE.credit is credit_module.credit and EPISODE.ceiling is credit_module.ceiling
+    assert EPISODE.credit is credit_module.credit and EPISODE.max_potential is credit_module.max_potential
     assert 'NotImplementedError' not in (FOLDER / 'credit.py').read_text()
     summary = {'task': {'kind': 'verified_source_leads', 'credit_unit': 2.0}, 'task_key': 'A106:verified_source_leads',
                'source_leads': [], 'proposed_annotation_ref': 'hyp_1'}
     assert credit_module.credit(summary, None) == 0
-    assert credit_module.ceiling(summary, None, 'literature_strategy', None, None) is UNBOUNDED
-    assert credit_module.ceiling(summary, None, 'state_query', None, None) == 0.0
-    with pytest.raises(ValueError, match='ceiling_unknown_action_type'):
-        credit_module.ceiling(summary, None, 'reason', None, None)
+    assert credit_module.max_potential(summary, None, 'literature_strategy', None, None) is UNBOUNDED
+    assert credit_module.max_potential(summary, None, 'state_query', None, None) == 0.0
+    with pytest.raises(ValueError, match='max_potential_unknown_action_type'):
+        credit_module.max_potential(summary, None, 'reason', None, None)
     with pytest.raises(ValueError, match='literature_task_kind_not_carried'):
         credit_module.credit({**summary, 'task': {'kind': 'source_answer', 'credit_unit': 2.0}}, None)
 

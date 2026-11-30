@@ -27,7 +27,7 @@ def credit(summary, records):
     return newly_stated_share(summary['counts'])
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is the next unit: the share never exceeds 1, so an ``extract`` (of the
     next window) can add at most what is not yet earned (1 - credit, no less than 0) whatever its arguments; any other action
     type is not offered and cannot earn: 0."""

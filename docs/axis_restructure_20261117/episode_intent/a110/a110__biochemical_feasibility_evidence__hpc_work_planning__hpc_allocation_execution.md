@@ -105,7 +105,7 @@ Common actions are `tool`, `child`, `wait` and `redeliver_report`. `wait` is wit
 
 Old behaviour:
 - `YieldController(epoch, initial_credit, cutoff, YieldParameters(**parameters), estimate_with_context=HPCContinuationEstimator(verify).with_continuation_cost(cutoff))`. Settings come from `commission['yield_bindings'][role]` = `{cutoff, parameters}` and are required when `require_commission_yield`.
-- `continuation_for_action` builds an evidence packet: the remaining unaccepted obligations; per open plan, a valuation (`collect` = sum of the remaining obligations' credit as an upper bound, otherwise `choose_schedule` scaled by `prediction.compare`); `pending_by_obligation`; `active_credit_ceiling` = 0 when every remaining obligation is pending and there are no new training cases; `active_history_indices` (non-passive actions) from `runtime_observations` and `runtime_actions`.
+- `continuation_for_action` builds an evidence packet: the remaining unaccepted obligations; per open plan, a valuation (`collect` = sum of the remaining obligations' credit as an upper bound, otherwise `choose_schedule` scaled by `prediction.compare`); `pending_by_obligation`; `active_credit_max_potential` = 0 when every remaining obligation is pending and there are no new training cases; `active_history_indices` (non-passive actions) from `runtime_observations` and `runtime_actions`.
 
 Mapping to the three new yield estimators:
 - The credit is signed and has no declared maximum, so the fit is **AccumulationYieldEstimator**, with settings from the commission's `yield_bindings` (cutoff = continuation cost, parameters).

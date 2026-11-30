@@ -78,7 +78,7 @@ Heavy, for HPC (the owner, 2026-11-24: "anything that goes over that [10 GB] wil
 ## Ground rules for every tool of this head (proposed to the owner 2026-11-24; VITAP: "use it as is")
 
 1. A tool states what it takes and what its database covers.
-2. A tool is not offered for a piece it cannot take (its check refuses, its ceiling is 0).
+2. A tool is not offered for a piece it cannot take (its check refuses, its max potential is 0).
 3. Three answers are kept apart: found; looked properly and nothing there; could not look.
 4. An answer from a database that cannot contain the truth is read with the general database's answer and with the kind of DNA.
 5. No cut-off inside a grader: the tool's own measure of support goes into the score by degree.
@@ -133,9 +133,9 @@ nested."
 |---|---|---|
 | `goal.py` | the four members | the text: candidate taxa of the scope's DNA |
 | `episode.py` | the binding | no child slots at first, so no `msg_to_child.py`, `read_from_child.py`, `resume_action`, `outcome_pending` |
-| `yield_estimator.py` | the forecast yield controller over the head's ceilings | the credit definition record and the epoch name |
+| `yield_estimator.py` | the forecast yield controller over the head's max potentials | the credit definition record and the epoch name |
 | `messages/read_from_parent.py` | scope, scope references, in custody | no proposed annotation, no evidence-axis selection of the process library (the published library has no entry for this head) |
 | `task.py` | one request the model fills, one check, one library function that runs and grades | the tools: `kraken2_classify` first |
-| `credit.py` | credit from graded sheets; a derived ceiling per action | the candidates are taxa (see above) |
+| `credit.py` | credit from graded sheets; a derived max potential per action | the candidates are taxa (see above) |
 | `messages/internal_summary.py` | held sequences, held runs, the candidate table | taxa |
 | `messages/final_to_parent.py` | candidate rows and credit, controlled fields only | taxon id, rank, score, status |

@@ -106,7 +106,7 @@ def test_the_extraction_saves_the_sheet_and_the_lead_in_one_unit_and_consumes_th
     assert records.get(finding['assessment_refs'][0])['investigation_finding']['status'] == 'retained'
     assert summary['lead_return'] == {'relevant_lead_count': 1, 'lead_source_refs': [world['paper']['id']]}
     assert EPISODE.credit(summary, records) == 1.0
-    assert EPISODE.ceiling(summary, records, 'extract', None, None) == UNBOUNDED
+    assert EPISODE.max_potential(summary, records, 'extract', None, None) == UNBOUNDED
 
     selection = ('literature_source_lead_dispositions', 'literature_a108_grading_cells')
     result = EPISODE.final_to_parent(summary, {'ended_by': 'yield_stop', 'units_consumed': 1, 'credit': 1.0}, selection)

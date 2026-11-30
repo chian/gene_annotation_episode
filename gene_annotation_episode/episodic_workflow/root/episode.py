@@ -21,7 +21,7 @@ class RootAnnotation(EpisodeBinding):
     action = task_file.action
     resume_action = task_file.resume_action
     credit = credit_file.credit
-    ceiling = credit_file.ceiling
+    max_potential = credit_file.max_potential
     situations = credit_file.situations
     outcome_pending = credit_file.outcome_pending
     yield_controller = yield_file.yield_controller

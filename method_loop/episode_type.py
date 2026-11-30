@@ -11,7 +11,7 @@ services (``BoundEpisode``); this type only calls them, and an episode's own fil
 |---|---|
 | ``goal.py`` | ``binding_path``, ``goal``, ``unit``, ``result`` (text) |
 | ``task.py`` | ``child_slots`` ({slot: child binding path}), ``tools`` ({name: ``tool(arguments, ctx)``}), ``services`` (names), ``decide(summary, ctx)``, ``offered_actions(summary, ctx)`` -> the action types this decision offers, ``action(response, summary, records, ctx)``; optional ``resume_action(summary, records, ctx)`` (``OPTIONAL_MEMBERS``) |
-| ``credit.py`` | ``credit(summary, records)`` -> finite number; ``ceiling(summary, records, action_type, arguments, ctx)`` -> ``UNBOUNDED`` or a finite number >= 0; optional ``best_arguments(summary, records, action_type, ctx)``, ``outcome_pending(summary, records, position)`` and ``situations(summary, records, action_type, arguments, ctx)`` (``OPTIONAL_MEMBERS``) |
+| ``credit.py`` | ``credit(summary, records)`` -> finite number; ``max_potential(summary, records, action_type, arguments, ctx)`` -> ``UNBOUNDED`` or a finite number >= 0; optional ``best_arguments(summary, records, action_type, ctx)``, ``outcome_pending(summary, records, position)`` and ``situations(summary, records, action_type, arguments, ctx)`` (``OPTIONAL_MEMBERS``) |
 | ``yield_estimator.py`` | ``yield_controller(initial_credit, settings, parent_input)`` -> a ``yield_control`` controller; optional ``items_remaining(summary)`` -> ``None`` or the number of items left on the episode's list (``OPTIONAL_MEMBERS``) |
 | ``messages/read_from_parent.py`` | ``assignment_form``, ``read_from_parent(assignment, message)`` -> parent input |
 | ``messages/msg_to_child.py`` | ``msg_to_child(slot, arguments, summary)`` -> ``ChildMessage(objective, message, assignment, selection)`` |
@@ -49,24 +49,25 @@ The loop of one Episode:
    commissions the child from ``msg_to_child`` as one ``ChildEpisodeUnit``; its outcome is ``{'kind': 'child',
    'slot', 'arguments', 'message', 'completion', 'result', 'report'}``. The message is made first: ``msg_to_child`` is
    given what the task's action carries and decides what the child is told; the unit's ``arguments``, which are
-   priced (``ceiling``, ``situations``), recorded and journaled, are the task's with the fields of the message it
+   priced (``max_potential``, ``situations``), recorded and journaled, are the task's with the fields of the message it
    built (``ChildMessage.message``) over them (``message`` is the ``ChildMessage`` as a
    record, ``result`` the child's admitted typed result, ``report`` what ``read_from_child`` made of it, called
    once). The unit's attempt is journaled before a tool runs or a child is built. A commission the child's forms
    do not admit, or that passes a record the Episode does not hold, raises and ends the run.
    The action types are the name of a ``ToolCall`` (``tool``), the slot of a ``ChildCall`` and ``reason`` where the
    episode's reasoning commit is a tool of that name: exactly the names a unit is recorded under. After ``decide``
-   the system asks ``ceiling(summary, records, action_type, None, ctx)`` for every offered action type, the MOST
+   the system asks ``max_potential(summary, records, action_type, None, ctx)`` for every offered action type, the MOST
    the episode's credit can rise if that action is the next unit (over every arguments it can take now): a finite
-   number >= 0, or ``UNBOUNDED``, which a ceiling returns deliberately for an action whose gain has no finite
+   number >= 0, or ``UNBOUNDED``, which a ``max_potential`` returns deliberately for an action whose gain has no finite
    upper bound (there is no default: an episode answers for every action it offers). After ``action`` it asks again
-   with the chosen action type and its arguments. It is the episode's estimate, not a limit the system enforces
-   (the owner, 2026-11-29: "all ceilings are estimates"; "no one told you to code in ceiling as a hard limit"): a
-   rise above it is not an error. The journal records, per unit, the offered ceilings, the chosen action's ceiling
+   with the chosen action type and its arguments. ``max_potential`` is the episode's estimate of the most the credit
+   could rise.
+   The journal records, per unit, the offered max potentials, the chosen action's max potential
    and the rise. With the three older yield controllers nothing here changes what the model is shown or how the
-   Episode stops. With a ``ForecastYieldController`` the ceilings are its input: the system gives it, with each unit's
-   completion, the ceilings the next decision will offer, it adds the forecast of every offered action to the model's
-   request under the key ``action_forecasts`` (one row per offered action: ``action_type``, ``ceiling`` (a number or
+   Episode stops. With a ``ForecastYieldController`` the max potentials are its input: the system gives it, with each
+   unit's completion, the max potentials the next decision will offer, it adds the forecast of every offered action to
+   the model's request under the key ``action_forecasts`` (one row per offered action: ``action_type``,
+   ``max_potential`` (a number or
    ``'unbounded'``), ``forecast_gain`` and ``expected_seconds`` (numbers or ``'unknown'``) and ``worth`` (the forecast exceeds
    expected seconds x exchange rate, or is unknown); facts only, a task changes nothing for it; they inform the task,
    which decides, and nothing checks its choice against them), and it records the unit's forecast before the unit and its result after it in the
@@ -92,8 +93,8 @@ The loop of one Episode:
    child slots must supply ``resume_action`` (``forecast_episode_with_children_must_supply_resume_action``); one whose
    controller is not a forecast controller may not (``resume_action_requires_a_forecast_controller``).
    Situations (the owner, 2026-11-25: "Yes, that is much better if you can cluster by situation"). The optional member
-   ``credit.py`` ``situations(summary, records, action_type, arguments, ctx)`` (beside ``ceiling``, asked whenever
-   ``ceiling`` is) says in which situation an action is taken: a situation is a list of names from general to specific
+   ``credit.py`` ``situations(summary, records, action_type, arguments, ctx)`` (beside ``max_potential``, asked whenever
+   ``max_potential`` is) says in which situation an action is taken: a situation is a list of names from general to specific
    (for a database search: the letters of the searched sequence, the database, the program). With ``arguments`` it
    returns a list holding the one situation of that action; with ``arguments`` ``None`` the situations the action
    could still be taken in now. With a forecast controller (``yield_control``, the section ``ForecastYieldController``)
@@ -157,8 +158,8 @@ class _Unbounded:
         return 'UNBOUNDED'
 
 
-# What a ``ceiling`` returns, deliberately and for one action, when the credit that action can add has no finite upper
-# bound. There is no default: a ``ceiling`` answers for every action its episode offers.
+# What a ``max_potential`` returns, deliberately and for one action, when the credit that action can add has no finite
+# upper bound. There is no default: a ``max_potential`` answers for every action its episode offers.
 UNBOUNDED = _Unbounded()
 
 
@@ -226,7 +227,7 @@ class ChildMessage:
 SUPPLIED_BY_FILE = MappingProxyType({
     'goal.py': ('binding_path', 'goal', 'unit', 'result'),
     'task.py': ('child_slots', 'tools', 'services', 'decide', 'offered_actions', 'action'),
-    'credit.py': ('credit', 'ceiling'),
+    'credit.py': ('credit', 'max_potential'),
     'yield_estimator.py': ('yield_controller',),
     'messages/read_from_parent.py': ('assignment_form', 'read_from_parent'),
     'messages/msg_to_child.py': ('msg_to_child',),
@@ -236,7 +237,7 @@ SUPPLIED_BY_FILE = MappingProxyType({
 })
 CHILD_MEMBERS = ('msg_to_child', 'read_from_child')
 # The members an episode may supply: ``credit.py`` ``best_arguments(summary, records, action_type, ctx)`` returns the arguments of
-# the action whose ceiling is the one asked with ``arguments`` None (a dict), or None when no choice of arguments matters;
+# the action whose max potential is the one asked with ``arguments`` None (a dict), or None when no choice of arguments matters;
 # ``credit.py`` ``outcome_pending(summary, records, position)`` (``summary`` after unit ``position``) returns ``True`` when
 # that unit's outcome is pending (its action started work that a later unit of the same action finishes: a child that
 # returned parked), else ``False``. An Episode with a forecast controller and child slots must supply it.
@@ -266,7 +267,7 @@ SIGNATURES = MappingProxyType({
     'decide': ('summary', 'ctx'),
     'action': ('response', 'summary', 'records', 'ctx'),
     'credit': ('summary', 'records'),
-    'ceiling': ('summary', 'records', 'action_type', 'arguments', 'ctx'),
+    'max_potential': ('summary', 'records', 'action_type', 'arguments', 'ctx'),
     'best_arguments': ('summary', 'records', 'action_type', 'ctx'),
     'outcome_pending': ('summary', 'records', 'position'),
     'resume_action': ('summary', 'records', 'ctx'),
@@ -283,7 +284,7 @@ SIGNATURES = MappingProxyType({
     'final_to_parent': ('summary', 'completion', 'selection'),
 })
 FILE_OF = MappingProxyType({
-    'decide': 'task', 'action': 'task', 'offered_actions': 'task', 'credit': 'credit', 'ceiling': 'credit', 'best_arguments': 'credit', 'outcome_pending': 'credit', 'resume_action': 'task', 'yield_controller': 'yield_estimator', 'items_remaining': 'yield_estimator', 'situations': 'credit', 'service_used': 'credit', 'service_result': 'credit',
+    'decide': 'task', 'action': 'task', 'offered_actions': 'task', 'credit': 'credit', 'max_potential': 'credit', 'best_arguments': 'credit', 'outcome_pending': 'credit', 'resume_action': 'task', 'yield_controller': 'yield_estimator', 'items_remaining': 'yield_estimator', 'situations': 'credit', 'service_used': 'credit', 'service_result': 'credit',
     'read_from_parent': 'messages.read_from_parent', 'msg_to_child': 'messages.msg_to_child',
     'read_from_child': 'messages.read_from_child', 'internal_summary': 'messages.internal_summary',
     'final_to_parent': 'messages.final_to_parent'})
@@ -326,13 +327,13 @@ def _credit(value, path):
     return value
 
 
-def _ceiling(value, path, action_type):
-    """A ceiling is ``UNBOUNDED`` or a finite number that is not below zero."""
+def _max_potential(value, path, action_type):
+    """A max potential is ``UNBOUNDED`` or a finite number that is not below zero."""
     if value is UNBOUNDED:
         return value
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
-        raise TypeError('episode_ceiling_must_be_unbounded_or_a_finite_number_not_below_zero:' + path + ':'
-                        + str(action_type) + ':' + repr(value))
+        raise TypeError('episode_max_potential_must_be_unbounded_or_a_finite_number_not_below_zero:'
+                        + path + ':' + str(action_type) + ':' + repr(value))
     return value
 
 
@@ -572,8 +573,8 @@ def _report_contract(objective):
 def _controller_text(controller):
     """Progress and stopping text for the yield controller an episode actually built."""
     if isinstance(controller, ForecastYieldController):
-        return ('credit(summary) rises by what the chosen action earns, at most its ceiling; each offered action is '
-                'forecast from its ceiling and what actions of its kind realized before',
+        return ('credit(summary) rises by what the chosen action earns, which its max potential estimates; each '
+                'offered action is forecast from its max potential and what actions of its kind realized before',
                 'stops when no offered action\'s forecast gain exceeds its expected seconds times the exchange rate '
                 + repr(controller.exchange_rate))
     if isinstance(controller, AccumulationYieldController):
@@ -611,9 +612,9 @@ def _accumulation_stopping_text(controller):
 ITEMS_REMAINING_STOPPING_TEXT = '; or when no item remains on its list (the episode counts its list after each unit)'
 
 
-def _written(ceiling):
-    """A ceiling as the journal and the forecast controller write it: a number, or ``'unbounded'``."""
-    return UNBOUNDED_TEXT if ceiling is UNBOUNDED else ceiling
+def _written(max_potential):
+    """A max potential as the journal and the forecast controller write it: a number, or ``'unbounded'``."""
+    return UNBOUNDED_TEXT if max_potential is UNBOUNDED else max_potential
 
 
 def _refused(outcome):
@@ -671,18 +672,19 @@ class _SystemSource:
 
     def _forecast_facts(self, summary, position, chosen, outcome):
         """What a ``ForecastYieldController`` is given with the completion of unit ``position``: the action and its
-        ceiling, the unit's measured seconds, whether its outcome is pending, and the ceilings the next decision offers
+        max potential, the unit's measured seconds, whether its outcome is pending, and the max potentials the next
+        decision offers
         (computed from the summary after the unit, as that decision will compute them). For an Episode that supplies
         ``situations`` also the unit's own situation (asked with its arguments before it ran) and the situations of each
         action the next decision offers."""
         context = self._bound.decision_context(position + 1)
         resume = self._resume(summary, context, forecast=True)
-        offered = self._offered_ceilings(summary, context, resume)
-        facts = {'action_type': chosen['action_type'], 'ceiling': _written(chosen['ceiling']),
+        offered = self._offered_max_potentials(summary, context, resume)
+        facts = {'action_type': chosen['action_type'], 'max_potential': _written(chosen['max_potential']),
                  'unit_seconds': self._unit_seconds(), 'decision_seconds': chosen['decision_seconds'],
                  'pending': self._pending(summary, position),
                  'refused': _refused(outcome), 'must_continue': resume is not None,
-                 'next_offered': {name: _written(ceiling) for name, ceiling in offered.items()}}
+                 'next_offered': {name: _written(max_potential) for name, max_potential in offered.items()}}
         situations = self._situations(summary, {name: None for name in offered}, context, forecast=True)
         if situations is not None:
             facts.update(situation=chosen['situation'], next_situations=situations)
@@ -732,12 +734,13 @@ class _SystemSource:
             return ChildCall(resume['action_type'], dict(resume['arguments']))
         return ToolCall(resume['action_type'], dict(resume['arguments']))
 
-    def _ceiling_of(self, summary, action_type, arguments, context):
-        return _ceiling(self._call(self._binding._member('ceiling'), summary, self._bound.reader, action_type, arguments,
-                                   context), self._binding.binding_path, action_type)
+    def _max_potential_of(self, summary, action_type, arguments, context):
+        return _max_potential(self._call(self._binding._member('max_potential'), summary, self._bound.reader,
+                                         action_type, arguments, context), self._binding.binding_path, action_type)
 
-    def _offered_ceilings(self, summary, context, resume):
-        """The ceiling of every action type a decision offers: the episode's ``offered_actions``; while a resume is owed
+    def _offered_max_potentials(self, summary, context, resume):
+        """The max potential of every action type a decision offers: the episode's ``offered_actions``; while a resume is
+        owed
         (``resume``) its action type must be among them, and when it is due it is the only one."""
         path = self._binding.binding_path
         names = self._call(self._binding._member('offered_actions'), summary, context)
@@ -749,12 +752,12 @@ class _SystemSource:
                 raise LookupError('episode_resume_not_offered:' + path + ':' + resume['action_type'])
             if resume['due']:
                 names = [resume['action_type']]
-        return {name: self._ceiling_of(summary, name, None, context) for name in names}
+        return {name: self._max_potential_of(summary, name, None, context) for name in names}
 
     def _offered(self, summary, position, context, resume):
-        """The ceiling of every action type this decision offers (journaled for unit ``position``)."""
-        offered = self._offered_ceilings(summary, context, resume)
-        self._bound.ceilings.offered(position, offered)
+        """The max potential of every action type this decision offers (journaled for unit ``position``)."""
+        offered = self._offered_max_potentials(summary, context, resume)
+        self._bound.max_potentials.offered(position, offered)
         return offered
 
     def _situations(self, summary, arguments_of, context, *, forecast):
@@ -783,16 +786,16 @@ class _SystemSource:
     def _forecast_rows(self, view, offered, situations, summary, context):
         """The forecast of every offered action, from what the controller has learned (``None`` when the Episode's
         controller is not a ``ForecastYieldController``). ``situations``: what ``_situations`` gave for the same
-        actions and arguments the ceilings of ``offered`` were asked with."""
+        actions and arguments the max potentials of ``offered`` were asked with."""
         if not isinstance(view.controller_state, ForecastYieldState):
             return None
         return self._call(view.controller_state.forecast,
-                          {name: _written(ceiling) for name, ceiling in offered.items()}, situations,
+                          {name: _written(max_potential) for name, max_potential in offered.items()}, situations,
                           self._services(summary, context, offered))
 
     def _best(self, summary, action_type, context):
-        """The arguments of the commission that reaches the action's ceiling asked with ``arguments`` None, from the
-        episode's optional ``best_arguments`` (``None`` where the episode has none or no choice of arguments matters)."""
+        """The arguments of the commission that reaches the action's max potential asked with ``arguments`` None, from
+        the episode's optional ``best_arguments`` (``None`` where the episode has none or no choice of arguments matters)."""
         member = getattr(type(self._binding), 'best_arguments', None)
         if member is None:
             return None
@@ -801,12 +804,13 @@ class _SystemSource:
 
     def _shown(self, rows, summary=None, context=None):
         """The forecast rows as the model sees them: facts only, and for an action with a best commission its arguments
-        (``best_arguments``: the ceiling and forecast of the row are those of exactly that commission). The row of an
+        (``best_arguments``: the max potential and forecast of the row are those of exactly that commission). The row
+        of an
         Episode that supplies situations also lists the forecast of the action in each situation it can still be taken
         in (``situations``)."""
         shown = []
         for row in rows:
-            item = {'action_type': row['action_type'], 'ceiling': row['ceiling'],
+            item = {'action_type': row['action_type'], 'max_potential': row['max_potential'],
                     'forecast_gain': 'unknown' if row['forecast_gain'] is None else row['forecast_gain'],
                     'expected_seconds': 'unknown' if row['expected_seconds'] is None else row['expected_seconds'],
                     'worth': row['worth']}
@@ -824,38 +828,41 @@ class _SystemSource:
         return shown
 
     def _chosen(self, view, position, decision, summary, context, offered):
-        """The action taken: its type, its ceiling (asked again with its arguments), the credit before the unit and
-        the seconds the decision took. With a ``ForecastYieldController`` its forecast, for that ceiling, is recorded
+        """The action taken: its type, its max potential (asked again with its arguments), the credit before the unit
+        and the seconds the decision took. With a ``ForecastYieldController`` its forecast, for that max potential, is
+        recorded
         in the estimate ledger before the unit runs. For an Episode that supplies ``situations`` also the one situation
         of its arguments, which its forecast is made in and its ledger row and its facts record."""
         path = self._binding.binding_path
         action_type = decision.name if isinstance(decision, ToolCall) else decision.slot
         if action_type not in offered:
             raise LookupError('episode_action_not_offered:' + path + ':' + str(action_type))
-        arguments = _closed(dict(decision.arguments), 'ceiling_arguments')
-        ceiling = self._ceiling_of(summary, action_type, arguments, context)
-        self._bound.ceilings.chosen(position, action_type, ceiling)
-        chosen = {'action_type': action_type, 'ceiling': ceiling, 'decision_seconds': time.monotonic() - self._began,
+        arguments = _closed(dict(decision.arguments), 'max_potential_arguments')
+        max_potential = self._max_potential_of(summary, action_type, arguments, context)
+        self._bound.max_potentials.chosen(position, action_type, max_potential)
+        chosen = {'action_type': action_type, 'max_potential': max_potential,
+                  'decision_seconds': time.monotonic() - self._began,
                   'before': self._binding._credit_of(summary, self._bound)}
         situations = self._situations(summary, {action_type: arguments}, context,
                                       forecast=isinstance(view.controller_state, ForecastYieldState))
         if situations is not None:
             (chosen['situation'],) = situations[action_type]
-        rows = self._forecast_rows(view, {action_type: ceiling}, situations, summary, context)
+        rows = self._forecast_rows(view, {action_type: max_potential}, situations, summary, context)
         if rows is not None:
             self._bound.forecast_ledger.expect(position, action_type, rows[0], context.clock.now)
         elif self._bound.forecast_ledger.in_use:
             # An Episode whose controller is not the forecast one and reads the ledger: its units are one stream.
             self._bound.forecast_ledger.expect(position, LEDGER_STREAM, {
-                'forecast_gain': None, 'ceiling': UNBOUNDED_TEXT, 'expected_seconds': None,
+                'forecast_gain': None, 'max_potential': UNBOUNDED_TEXT, 'expected_seconds': None,
                 'seconds_basis': 'not_estimated'}, context.clock.now)
         return chosen
 
     def _unit_input(self, view, position, outcome, chosen):
-        """The controller input of a completed unit; the credit's rise is journaled beside the ceiling of the action."""
+        """The controller input of a completed unit; the credit's rise is journaled beside the max potential of the
+        action."""
         record = self._controller_input(view, position, outcome, chosen)
         rise = record.as_record()['credit'] - chosen['before']
-        self._bound.ceilings.rise(position, rise)
+        self._bound.max_potentials.rise(position, rise)
         facts = record.as_record()['estimation_context'].get('forecast')
         if facts is not None:
             self._bound.forecast_ledger.resolve(position, rise, facts['unit_seconds'], facts['decision_seconds'],

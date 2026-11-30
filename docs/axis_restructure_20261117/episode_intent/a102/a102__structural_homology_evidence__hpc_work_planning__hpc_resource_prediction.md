@@ -112,7 +112,7 @@ continuation cost) that verifies continuation packets against the ledger. Which 
 old default controller estimate corresponds to is not visible from this folder; the credit is a signed measured
 gain.
 
-`continuation_for_action` records a zero continuation packet (earned 0, expected 0, ceiling 0; reason
+`continuation_for_action` records a zero continuation packet (earned 0, expected 0, max_potential 0; reason
 `prediction_ready_without_new_measured_improvement_opportunities`) when the commission has no validation ids, every
 available case is already in the current model's training set, candidates exist, and comparisons by this episode
 cover exactly the current candidates for the current model with a queue observation no older than

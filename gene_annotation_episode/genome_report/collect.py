@@ -88,7 +88,7 @@ def collect(workspace, journal, run_id):
         offered = [{'path': json.loads(path), 'offered': json.loads(offer),
                     'chosen': None if chosen is None else json.loads(chosen)}
                    for path, offer, chosen in record.execute(
-                       'SELECT path, offered, chosen FROM ceilings WHERE run_id=? ORDER BY path, unit_index',
+                       'SELECT path, offered, chosen FROM max_potentials WHERE run_id=? ORDER BY path, unit_index',
                        (run_id,))]
         (identity,) = record.execute('SELECT identity FROM journal').fetchone()
         records = {ref: json.loads(data) for ref, data in store.execute('SELECT id, data FROM records')}

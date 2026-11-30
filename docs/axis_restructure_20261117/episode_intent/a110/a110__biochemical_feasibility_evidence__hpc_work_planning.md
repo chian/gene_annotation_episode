@@ -98,7 +98,7 @@ prospective forecast validation slots). Repeated polling adds none (`hpc_credit`
 `continuation_for_action` builds and freezes a continuation evidence packet per operation key: earned_wait_credit 0; remaining obligations;
 zero when all accepted; per open monitor controller the pending valuation (unresolved acceptance upper bound when outputs await collection,
 else `choose_schedule` valuation with per-obligation expected credit scaled by `min(1.0, expected_continuation/expected_actual)`),
-`pending_action` collect, active_credit_ceiling 0 when nothing new can be trained and all remaining obligations are pending single-unit work,
+`pending_action` collect, active_credit_max_potential 0 when nothing new can be trained and all remaining obligations are pending single-unit work,
 and `active_history_indices` (non-passive actions from runtime_observations/runtime_actions). Closest yield_control estimator: **completion with
 a target** (remaining original obligations are the target; pending allocation valuations are its evidence) — the HPC pending-work valuation has
 to enter as that estimator's settings/inputs, not as a fourth estimator.

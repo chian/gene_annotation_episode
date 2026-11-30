@@ -109,7 +109,7 @@ def sheet_records(states):
     return types.SimpleNamespace(get_artifact=lambda ref: held[ref])
 
 
-def test_the_credit_is_the_evidence_the_held_sheet_adds_over_the_given_sheet_additive_and_weighed_by_distance_and_the_ceilings_are_the_two_actions():
+def test_the_credit_is_the_evidence_the_held_sheet_adds_over_the_given_sheet_additive_and_weighed_by_distance_and_the_max_potentials_are_the_two_actions():
     credit_module = importlib.import_module(PACKAGE + '.credit')
     assert EPISODE.credit is credit_module.credit
     # state ref -> (assertion, row_ref, support, opposition); a row's support and opposition already carry the distance weight
@@ -128,10 +128,10 @@ def test_the_credit_is_the_evidence_the_held_sheet_adds_over_the_given_sheet_add
     assert credit_module.credit(held(['given', 'second'], ['given']), records) == 0.75   # only the new row adds
     assert credit_module.credit(held(['given', 'other'], ['given']), records) == 0.0      # another annotation adds nothing
     summary = held(['more'], ['given'])
-    assert credit_module.ceiling(summary, None, 'state_query', None, None) == 0.0
-    assert credit_module.ceiling(summary, None, 'strategy', None, None) is UNBOUNDED
+    assert credit_module.max_potential(summary, None, 'state_query', None, None) == 0.0
+    assert credit_module.max_potential(summary, None, 'strategy', None, None) is UNBOUNDED
     with pytest.raises(LookupError, match='no_such_action_type'):
-        credit_module.ceiling(summary, None, 'reason', None, None)
+        credit_module.max_potential(summary, None, 'reason', None, None)
 
 
 def test_the_model_is_offered_the_reading_of_held_records_and_the_child_and_no_search_paper_or_reasoning_tool():

@@ -313,7 +313,7 @@ def standing(measurements):
             for candidate, kinds in sheets.items()}
 
 
-def test_ceiling(held, measurable, family, unseen=0, limit=None):
+def test_max_potential(held, measurable, family, unseen=0, limit=None):
     """The most one further test can add to the credit of one target, from where the list stands: a PROVED maximum.
 
     ``held`` is ``standing`` of the target. The test measures candidates of ``measurable`` (identifiers, each possibly
@@ -340,7 +340,7 @@ def test_ceiling(held, measurable, family, unseen=0, limit=None):
     return weight * float(max((1 if m >= 2 else 0) + min(limit - m, new) for m in range(min(limit, count) + 1)))
 
 
-def dataset_test_ceiling(bound, best):
+def dataset_test_max_potential(bound, best):
     """The most one further test of a dataset can add to the credit, given ``bound``, the most that test's own credit (its
     entries plus its differential) can be (for a clustering, ``cluster_test_bound``), and ``best``, the largest test credit of the dataset's tests held
     so far (``differential_credit(...)['datasets'][dataset]['best']``, 0 with none): ``max(0, bound - best)``.
@@ -355,7 +355,7 @@ def cluster_test_bound(held, sizes):
     """The most the credit of ONE cluster test can be, ``B``, over the candidates of ``sizes`` (candidate -> sequences in the planned
     set), from where the list stands (``held``, ``standing`` of the target): ``w (sum of r_c over the unlisted candidates measured +
     min(r_a, r_b) of the top two listed candidates measured)``; the second term only with two listed candidates measured. See
-    ``cluster_test_ceiling``."""
+    ``cluster_test_max_potential``."""
     weight = SHEET_WEIGHT['cluster']
     measured = {candidate: cluster_evidence(size) for candidate, size in sizes.items() if size > 0}
     listed = {candidate: held[candidate]['score'] for candidate in measured if held.get(candidate, {}).get('listed')}
@@ -364,14 +364,14 @@ def cluster_test_bound(held, sizes):
     return weight * (new + (0.0 if pair is None else min(measured[pair[0]], measured[pair[1]])))
 
 
-def cluster_test_ceiling(held, sizes, best):
+def cluster_test_max_potential(held, sizes, best):
     """The most one further graded clustering of a dataset can add to the credit of one target: a PROVED, TIGHT maximum.
 
     ``held`` is ``standing`` of the target; ``sizes`` maps each candidate (identifier) the clustering's set has a group of
     sequences for to ``n_c``, its number of sequences in the planned set (the commission's plan is deterministic:
     ``bvbrc_msa_alignment.plan_rows``; a candidate with none gives no measurement and is left out); ``best`` is the dataset's
     largest test credit so far (``differential_credit(...)['datasets'][dataset]['best']``, 0 with none). With ``w`` =
-    ``SHEET_WEIGHT['cluster']`` and ``r_c = cluster_evidence(n_c)``, the ceiling is ``max(0, B - best)`` with ``B = w (sum of
+    ``SHEET_WEIGHT['cluster']`` and ``r_c = cluster_evidence(n_c)``, the max potential is ``max(0, B - best)`` with ``B = w (sum of
     r_c over the unlisted candidates + min(r_a, r_b))``, ``a`` and ``b`` the top two of the listed candidates (the highest scores in
     ``held``, a tie by candidate key); the pair term is absent with fewer than two listed candidates.
 
@@ -387,14 +387,14 @@ def cluster_test_ceiling(held, sizes, best):
        ONE differential ``min(r_a, r_b) |v_a - v_b|`` for the top two listed (``differential_credit``). ``r_c v_c <= r_c w`` and
        ``|v_a - v_b| <= w``, so ``T <= B``.
     3. The dataset earns the largest test credit of its tests and nothing else of the credit changes when its test is appended
-       (``dataset_test_ceiling``), so the credit rises by ``max(0, T - best) <= max(0, B - best)``.
+       (``dataset_test_max_potential``), so the credit rises by ``max(0, T - best) <= max(0, B - best)``.
     4. Tight: each group has at least one sequence, so a share of 0 and a share of 1 are both outcomes the clustering can give; the
        partition that puts every unlisted group and the group of ``a`` in the target's cluster and the group of ``b`` outside it
        (the other groups anywhere) gives exactly ``T = B``.
 
     Not bounded further, and why: which partition MCL gives depends on the sequences and on the tuning the child's model chooses
     after the commission, so no partition is excluded before the clustering runs."""
-    return dataset_test_ceiling(cluster_test_bound(held, sizes), best)
+    return dataset_test_max_potential(cluster_test_bound(held, sizes), best)
 
 
 def _new_and_pair_room(held, maxima, measurable):
@@ -409,7 +409,7 @@ def _new_and_pair_room(held, maxima, measurable):
     return new + (max(listed) if len(listed) >= 2 else 0.0)
 
 
-def msa_test_ceiling(held, maxima, minima, measurable):
+def msa_test_max_potential(held, maxima, minima, measurable):
     """The most one further alignment (not an exact repeat of a held one: the same search and the same set of candidates) can add
     to the credit of one target, from where the list stands: a PROVED maximum, not a forecast.
 
@@ -434,14 +434,14 @@ def msa_test_ceiling(held, maxima, minima, measurable):
        the largest of their test credits. For the first alignment of the search its test credit is the rise. A later alignment
        of the search with another set of candidates earns what its test credit adds above the dataset's best, which is never
        more than that test credit, so the same bound holds. An exact repeat (the same search and set of candidates) is the same
-       alignment, whose test credit cannot beat the best: it earns 0; the caller decides that (``credit.ceiling``)."""
+       alignment, whose test credit cannot beat the best: it earns 0; the caller decides that (``credit.max_potential``)."""
     candidates = list(dict.fromkeys(measurable))
     listed = [candidate for candidate in candidates if held.get(candidate, {}).get('listed')]
     new = math.fsum(maxima[candidate] for candidate in candidates if not held.get(candidate, {}).get('listed'))
     return new + (max(maxima[a] - minima[b] for a in listed for b in listed if a != b) if len(listed) >= 2 else 0.0)
 
 
-def metacats_test_ceiling(held, maxima, measurable):
+def metacats_test_max_potential(held, maxima, measurable):
     """The most one further MetaCATS report of a named alignment can add to the credit of one target: a PROVED maximum.
 
     ``held`` is ``standing`` of the target; ``measurable`` lists the candidates (identifiers) of the alignment's groups;
@@ -460,6 +460,6 @@ def metacats_test_ceiling(held, maxima, measurable):
     ``|v_a - v_b|`` of the top two listed candidates it measures (``differential_credit``; it is no dataset test, so nothing
     else changes). Which listed candidates are measured is the report's outcome, so the differential is at most the largest
     ``m_c`` among the listed candidates, with at least two of them measurable: the bound ``_new_and_pair_room`` computes (the
-    same as for an alignment: ``msa_test_ceiling`` step 3). A report of an alignment already analysed by a held report is
-    refused by the request check (the reuse key), so its ceiling is 0; the caller decides that."""
+    same as for an alignment: ``msa_test_max_potential`` step 3). A report of an alignment already analysed by a held report is
+    refused by the request check (the reuse key), so its max potential is 0; the caller decides that."""
     return _new_and_pair_room(held, maxima, measurable)

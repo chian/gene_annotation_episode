@@ -1,9 +1,9 @@
 """Continuation: the forecast controller (``ForecastYieldController``) over the differential credit. The credit
 (``credit.py``) is a sum that grows with every admitted candidate annotation and every differential and has no fixed
-maximum, but every action the head offers has a ceiling (``credit.ceiling``: the most the credit can rise if that action is
-the next unit, or ``UNBOUNDED`` for the one action whose gain has none). The forecast of an offered action is therefore
-a formula, not the model's estimate: the share of its ceiling such actions realized before (this episode's units and the
-estimate ledger's history of the kind ``a101/sequence_homology_evidence:<action type>``) times the ceiling, or, for
+maximum, but every action the head offers has a max potential (``credit.max_potential``: the most the credit can rise if that
+action is the next unit, or ``UNBOUNDED`` for the one action whose gain has none). The forecast of an offered action is therefore
+a formula, not the model's estimate: the share of its max potential such actions realized before (this episode's units and the
+estimate ledger's history of the kind ``a101/sequence_homology_evidence:<action type>``) times the max potential, or, for
 ``UNBOUNDED``, the typical gain of that kind. The episode stops when no offered action's forecast exceeds its expected
 seconds times the exchange rate (``yield_control``, section ``ForecastYieldController``; the design is
 ``docs/plan/designs/forecast_yield_controller.md``).
@@ -18,9 +18,9 @@ what ``read_from_parent`` produced (the task key), never the assignment; the dec
 (``settings['yield_bindings']``).
 
 The definition each action's learned shares are on (``forecast_definitions``: per action type, the digest of the credit
-definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller, and
+definition record and that action's own max potential name, ``credit.MAX_POTENTIALS``) is handed to the controller, and
 the estimate ledger's shares of an action are only the rows recorded under that action's definition; its measured
-seconds are every row of the action, whatever the definition. Changing one action's ceiling therefore discards only that
+seconds are every row of the action, whatever the definition. Changing one action's max potential therefore discards only that
 action's shares.
 
 The expected seconds of an alignment (MUSCLE's cost formula, ``muscle_cost_seconds``) and of a MetaCATS report (its
@@ -35,7 +35,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_
     bvbrc_metacats_search)
 from yield_control import deciding_seconds, expected_seconds_from_history, recent_mean_math, situation_size
 
-from .credit import CEILINGS, A101DifferentialCredit
+from .credit import MAX_POTENTIALS, A101DifferentialCredit
 
 
 # The owner (2026-11-28): "services are down for set periods of time and the question is do i try in an hour? in 6 hours? in
@@ -66,7 +66,7 @@ def yield_controller(initial_credit, settings, parent_input):
                                  cost_estimator=expected_seconds,
                                  math_estimate=recent_mean_math(),
                                  forget_old_rows=declaration['forget_old_rows'],
-                                 definition=forecast_definitions(projector.as_record(), CEILINGS))
+                                 definition=forecast_definitions(projector.as_record(), MAX_POTENTIALS))
 
 
 def expected_seconds(action_type, situation, ledger_seconds, jobs, timings, cost):

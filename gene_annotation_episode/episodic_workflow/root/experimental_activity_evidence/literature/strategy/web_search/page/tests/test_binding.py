@@ -172,13 +172,13 @@ def test_the_page_assesses_first_then_updates_the_sheet_by_code_and_offers_the_m
     assert 'source_read' not in brief and 'reason' not in brief.replace('reasoning', '')
 
 
-def test_the_page_offers_the_leaf_children_and_the_sheet_ceiling():
+def test_the_page_offers_the_leaf_children_and_the_sheet_max_potential():
     credit_module = importlib.import_module(PACKAGE + '.credit')
     task = {'kind': 'verified_source_leads', 'credit_unit': 2.0}
     summary = {'task': task, 'child_returns': [], 'sheet_update': None, 'unused_leaf_record_refs': ['leaf_1']}
     for slot in CHILDREN:
-        assert credit_module.ceiling(summary, None, slot, None, None) == 2.0
-    assert credit_module.ceiling(summary, None, 'update_sheet', None, None) == 2.0
-    assert credit_module.ceiling(summary, None, 'assess_content', None, None) == 0.0
-    with pytest.raises(ValueError, match='ceiling_unknown_action_type'):
-        credit_module.ceiling(summary, None, 'reason', None, None)
+        assert credit_module.max_potential(summary, None, slot, None, None) == 2.0
+    assert credit_module.max_potential(summary, None, 'update_sheet', None, None) == 2.0
+    assert credit_module.max_potential(summary, None, 'assess_content', None, None) == 0.0
+    with pytest.raises(ValueError, match='max_potential_unknown_action_type'):
+        credit_module.max_potential(summary, None, 'reason', None, None)

@@ -1,4 +1,4 @@
-"""The credit and the ceilings of the organism identification head.
+"""The credit and the max potentials of the organism identification head.
 
 The credit is the taxon credit of the graded classification sheets this episode holds over the commissioned scope
 (``taxon_candidates.taxon_table``): the entries of the candidate taxa and the differentials of the two leading rivals,
@@ -11,7 +11,7 @@ from pathlib import Path
 from gene_annotation_episode.episodic_workflow.episode_support.grading.taxonomic_classification.genomad_grader import (
     CELLULAR, VIRUSES)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.taxonomic_classification.taxon_candidates import (
-    SHEET_WEIGHT, held_sources, taxon_table, test_ceiling)
+    SHEET_WEIGHT, held_sources, taxon_table, test_max_potential)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.kraken2_classification import (
     QUERY_MOLECULES)
 
@@ -84,39 +84,43 @@ def dna_subjects(summary):
     return [ref for ref in summary['scope']['subject_refs'] if summary['held_sequences'].get(ref) in QUERY_MOLECULES]
 
 
-def ceilings(summary, records, action_type, ctx):
-    """``{request key: ceiling}`` of every run of ``action_type`` not yet made on a DNA sequence of the scope: the test
-    ceiling of that run's sheet from the sequence's table (``taxon_candidates.test_ceiling``). The key is (query, index)
+def max_potentials(summary, records, action_type, ctx):
+    """``{request key: max_potential}`` of every run of ``action_type`` not yet made on a DNA sequence of the scope: the
+    test max potential of that run's sheet from the sequence's table (``taxon_candidates.test_max_potential``). The key
+    is (query, index)
     for ``kraken2_classify`` and the query for a tool that runs once for a sequence."""
     table, done = held_table(summary, records), made(summary, action_type)
     if action_type == KRAKEN2_TOOL:
-        return {(query, index): test_ceiling(table['targets'][query], KRAKEN2_SHEET + index, manifest['covers_taxon_ids'])
+        return {(query, index): test_max_potential(table['targets'][query], KRAKEN2_SHEET + index,
+                                                   manifest['covers_taxon_ids'])
                 for query in dna_subjects(summary) for index, manifest in index_manifests(ctx).items()
                 if (query, index) not in done}
     spec, manifest = ONCE_TOOLS[action_type], database_manifest(ctx, action_type)
     if manifest is None:
         return {}
-    return {query: test_ceiling(table['targets'][query], spec['sheet'] + manifest[spec['names']], spec['covers'])
+    return {query: test_max_potential(table['targets'][query], spec['sheet'] + manifest[spec['names']],
+                                      spec['covers'])
             for query in dna_subjects(summary) if query not in done}
 
 
-# What ``ceiling`` means for each action type the head offers. The forecast controller learns each action's share of its
-# ceiling only from ledger rows recorded under the same credit definition and the same name of that action's ceiling
-# (``yield_estimator.py``). Every offered action has one.
-CEILINGS = {KRAKEN2_TOOL: 'organism_identification_ceiling', GENOMAD_TOOL: 'organism_identification_ceiling',
-            VITAP_TOOL: 'organism_identification_ceiling'}
+# What ``max_potential`` means for each action type the head offers. The forecast controller learns each action's share
+# of its max potential only from ledger rows recorded under the same credit definition and the same name of that
+# action's max potential (``yield_estimator.py``). Every offered action has one.
+MAX_POTENTIALS = {KRAKEN2_TOOL: 'organism_identification_max_potential',
+                  GENOMAD_TOOL: 'organism_identification_max_potential',
+                  VITAP_TOOL: 'organism_identification_max_potential'}
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit.
 
     Every action is one new test of one sheet on one sequence. The bits of one test sum to at most 1, so its entries are at
     most the sheet's weight and its one differential at most the weight, the differential only with two listed rivals the
-    tool's database can measure (the proof is in ``taxon_candidates.test_ceiling``). A run already held earns nothing: 0. With no arguments: the largest over the runs not yet made, 0 when
+    tool's database can measure (the proof is in ``taxon_candidates.test_max_potential``). A run already held earns nothing: 0. With no arguments: the largest over the runs not yet made, 0 when
     none is left."""
-    if action_type not in CEILINGS:
-        raise ValueError('organism_identification_ceiling_of_unknown_action:' + str(action_type))
-    found = ceilings(summary, records, action_type, ctx)
+    if action_type not in MAX_POTENTIALS:
+        raise ValueError('organism_identification_max_potential_of_unknown_action:' + str(action_type))
+    found = max_potentials(summary, records, action_type, ctx)
     if arguments is None:
         return max(found.values(), default=0.0)
     key = (arguments['query_ref'], arguments['index']) if action_type == KRAKEN2_TOOL else arguments['query_ref']
@@ -124,9 +128,9 @@ def ceiling(summary, records, action_type, arguments, ctx):
 
 
 def best_arguments(summary, records, action_type, ctx):
-    """The request of the run with the largest ceiling (the first by its key on a tie), without the resource (the model's
-    choice among the local resources), or ``None`` when none is left."""
-    found = ceilings(summary, records, action_type, ctx)
+    """The request of the run with the largest max potential (the first by its key on a tie), without the resource
+    (the model's choice among the local resources), or ``None`` when none is left."""
+    found = max_potentials(summary, records, action_type, ctx)
     if not found:
         return None
     key = min(found, key=lambda item: (-found[item], item))

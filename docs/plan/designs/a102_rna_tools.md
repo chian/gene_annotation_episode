@@ -41,7 +41,7 @@ probe values rnpB 310.2/100.0 -> 0.906, tRNA-Phe 66.2/29.0 -> 0.839, thiM leader
 test is its BEST hit's (several hits of one family on one sequence are several places, not replicates).
 
 Test `rna_family_scan:rfam@<source>`, family `rna_family_scan`, `TYPICAL_STRONG_VALUE` 1.0 until real runs give it. Credit:
-the head's unchanged rule; a family first valued here earns its entry. Ceiling, proved: a candidate is a family of the
+the head's unchanged rule; a family first valued here earns its entry. Max potential, proved: a candidate is a family of the
 database, a value is at most 1, and no RNA family can be listed before the only test that lists them, so there is no
 differential: `w x (families in the manifest)`; 0 once the target has been scanned. Constant and loose.
 
@@ -65,7 +65,7 @@ positions with no target residue. No boundary decides "kept" or "lost": the frac
 It tells candidates apart only when at least two families are listed (an RNA that hits two families of one clan, such as the
 small-subunit rRNAs of the three domains, or tRNA and selenocysteine tRNA): then the top two differ by the pairs each lets the
 target form. With one family listed it can earn nothing under the head's rule (no new candidate, no pair to compare), so it is
-offered only when the held scan lists at least two families and they are not yet measured. Ceiling: `w` (one differential);
+offered only when the held scan lists at least two families and they are not yet measured. Max potential: `w` (one differential);
 0 otherwise. Test `rna_structure_agreement:rfam@<source>`, family `rna_structure_agreement`, 1.0 until real runs.
 
 The bit score already rewards pairs, so R2 is not independent of R1; what it adds is the explicit structural count per family,
@@ -135,17 +135,17 @@ insertion of the target cuts no helix), are the probe's (rnpB 21 stems, 17 wholl
 
 **Credit** (`candidate_measurements.candidate_table` over the held sources; fake reader holding the real sheets):
 
-* one family (rnpB, selC): the scan earns the entry, = the family's value (0.905859; 0.760709), no differential; ceiling of
+* one family (rnpB, selC): the scan earns the entry, = the family's value (0.905859; 0.760709), no differential; max potential of
   `rna_family_scan` before 4227.0 (= w x families of the manifest), after 0.0; `rna_structure_agreement` is not offered and its
-  ceiling asked for the scan is 0.0; the request is refused (`scan_lists_fewer_than_two_families`).
-* four families (16S): the scan earns the four entries, 3.98672, no differential. `rna_structure_agreement` offered with ceiling
+  max potential asked for the scan is 0.0; the request is refused (`scan_lists_fewer_than_two_families`).
+* four families (16S): the scan earns the four entries, 3.98672, no differential. `rna_structure_agreement` offered with max potential
   1.0; the test earns exactly one differential, of the top two after the scan (RF00177 0.999 and RF01959 0.9976), value
-  |0.9372 - 0.8709| = 0.066332 (credit 4.053052), at or below the ceiling 1.0; a second agreement request for the scan, and a second
+  |0.9372 - 0.8709| = 0.066332 (credit 4.053052), at or below the max potential 1.0; a second agreement request for the scan, and a second
   scan of the target, are refused.
 
 **The head's offered actions** (`task.offered_actions`, settings with one local resource; made-up summaries of the real sheets): RNA
-target before the scan: `rna_family_scan` (ceiling 4227.0, one request option). After a one-family scan: `rna_family_scan` with
-ceiling 0.0 and no option (the estimator then finds nothing worth its cost and stops, as for a protein with nothing left to search).
+target before the scan: `rna_family_scan` (max potential 4227.0, one request option). After a one-family scan: `rna_family_scan` with
+max potential 0.0 and no option (the estimator then finds nothing worth its cost and stops, as for a protein with nothing left to search).
 After a two-family (here four-family) scan: `rna_family_scan` (0.0) and `rna_structure_agreement` (1.0, one option). After the
 agreement test: `rna_family_scan` (0.0) only. Protein target: none of the RNA tools (with a Foldseek resource: `structure_search`
 only; an `rna_family_scan` request for a protein target is rejected by the schema). All edited and new modules, and the head
@@ -156,7 +156,7 @@ completed, 4 families aligned and measured, 1732 consensus pairs and 1513 canoni
 grading, four `rna_family_alignments` and the grading; credit 4.053052 as above.
 
 Not verified: the units against the real store and the job service (custody, the job ledger, the fetch of the job's files), the
-model's choice of the tools, the forecast controller with the new ceiling versions (`a102_ceiling_v1` for both) and the credit
+model's choice of the tools, the forecast controller with the new max potential versions (`a102_max_potential_v1` for both) and the credit
 definition v6, the minus-strand span (`span_of` reverse complements; no minus-strand hit occurred), a family whose consensus has no
 pair.
 
@@ -164,10 +164,10 @@ pair.
 
 The first RNA targets the head has run. Each a fresh workspace and run id (builder: the scratchpad `build_ws_rna.py`: `init --molecule
 rna`, the settings `infernal_executable_directory` and `covariance_databases`). All three: exit 0, empty `stderr.log`, `ended_by`
-`yield_stop`, no `action_forecast_not_worth_its_cost` refusal, no rise above a ceiling; every credit equals its prediction. Read from
+`yield_stop`, no `action_forecast_not_worth_its_cost` refusal, no rise above a max potential; every credit equals its prediction. Read from
 the journals by the lead; no independent check yet.
 
-| target | workspace, run dir, run id | s | unit | action | ceiling | rise | credit after | unit s |
+| target | workspace, run dir, run id | s | unit | action | max_potential | rise | credit after | unit s |
 |---|---|---|---|---|---|---|---|---|
 | rnpB (377 nt) | `runs/a102_rna_ws_rnpb_1`, `runs/a102_rna_run_rnpb_1_bb77b45c1`, `a102_rna_rnpb_1` | 19 | 0 | `rna_family_scan` | 4227 | 0.9059 | 0.9059 | 13.0 |
 | thiM leader (181 nt) | `runs/a102_rna_ws_thim_1`, `runs/a102_rna_run_thim_1_bb77b45c1`, `a102_rna_thim_1` | 17 | 0 | `rna_family_scan` | 4227 | 0.6323 | 0.6323 | 11.7 |
@@ -176,7 +176,7 @@ the journals by the lead; no independent check yet.
 
 Families at the end: rnpB RNaseP_bact_a 0.906; thiM TPP 0.632; 16S SSU_rRNA_bacteria 1.936 (scan 0.999, agreement 0.937),
 SSU_rRNA_microsporidia 1.908 (0.995, 0.913), SSU_rRNA_archaea 1.869 (0.998, 0.871), SSU_rRNA_eukarya 1.773 (0.995, 0.779). The true
-family leads in each. After a one-family scan the only offered action had ceiling 0 and the estimator ended the head after one unit.
+family leads in each. After a one-family scan the only offered action had max potential 0 and the estimator ended the head after one unit.
 
 What the runs show and is left as it is: the scan's value saturates for a hit far above its family's threshold, so the four 16S
 families enter at nearly 1 each (bit scores 1579, 1025, 725, 694) and it is the agreement test that separates them; the agreement

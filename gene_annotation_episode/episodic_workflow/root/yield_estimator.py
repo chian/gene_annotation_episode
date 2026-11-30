@@ -3,10 +3,10 @@ feature calling's credit as the base, multiplied by the factor of the axis credi
 seem to suggest we do need the forecast yield controller ... make that switch"). The root chooses among steps of very
 different cost, and each kind of step is forecast on its own: the gain steps of that kind realized before (this
 episode's units and the estimate ledger's history of the kind ``root:<action type>``) against the seconds they took. A
-commission of feature calling has no ceiling (``credit.ceiling``: ``UNBOUNDED``), nor has a commission of an axis head
-once feature calling is credited, so their forecast is the typical gain of that kind; with no unit of the kind anywhere
+commission of feature calling has no max potential (``credit.max_potential``: ``UNBOUNDED``), nor has a
+commission of an axis head once feature calling is credited, so their forecast is the typical gain of that kind; with no unit of the kind anywhere
 it is unknown, and an unknown forecast does not let the episode stop. While feature calling has no
-credit the ceiling of an axis head is 0, so its forecast is 0: the credit cannot rise by it. The
+credit the max potential of an axis head is 0, so its forecast is 0: the credit cannot rise by it. The
 episode stops when no offered step's forecast exceeds its expected seconds times the exchange rate and no work is owed
 (``task.resume_action``). Nothing else ends this episode.
 
@@ -32,7 +32,7 @@ action the root offers, feature calling among them (it leaves no job running: it
 step's cost is its measured unit seconds.
 
 The definition the learned gains are on (``forecast_definitions``: the digest of the credit definition record and
-each action's ceiling name, ``credit.CEILINGS``, which names every action the root offers, ``feature_calling`` among
+each action's max potential name, ``credit.MAX_POTENTIALS``, which names every action the root offers, ``feature_calling`` among
 them) is handed to the controller: the ledger's history of an action is only the rows recorded under that action's
 definition. The credit definition changed on 2026-11-25 (feature calling's credit became the base), so the ledger's
 rows of every action recorded before are on another definition and the learned shares start afresh.
@@ -43,7 +43,7 @@ from gene_annotation_episode.episodic_workflow.episode_support.configuration.yie
     forecast_definitions, open_yield_controller)
 from yield_control import expected_seconds_from_history, recent_mean_math
 
-from .credit import CEILINGS, CREDIT_DEFINITION
+from .credit import CREDIT_DEFINITION, MAX_POTENTIALS
 
 ROOT_FORECAST = {'parameters': {'ledger_strength_rows': 1.0}, 'cost': {'exchange_rate': 0.001, 'job_kinds': {}},
                  'forget_old_rows': True}
@@ -55,4 +55,4 @@ def yield_controller(initial_credit, settings, parent_input):
                                  cost_estimator=expected_seconds_from_history,
                                  math_estimate=recent_mean_math(),
                                  forget_old_rows=ROOT_FORECAST['forget_old_rows'],
-                                 definition=forecast_definitions(CREDIT_DEFINITION, CEILINGS))
+                                 definition=forecast_definitions(CREDIT_DEFINITION, MAX_POTENTIALS))

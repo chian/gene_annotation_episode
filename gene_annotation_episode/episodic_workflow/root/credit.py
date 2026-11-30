@@ -187,13 +187,14 @@ CREDIT_DEFINITION = {'kind': 'root_organism_times_one_plus_feature_base_times_ax
                      'formula': 'v_o * (1 + S * v_f * prod_i (1 + K * v_i) ** w_i)',
                      'feature_credit_scale': FEATURE_CREDIT_SCALE,
                      'epsilon': EPSILON, 'axis_weights': dict(AXIS_WEIGHTS), 'axis_credit_units': dict(AXIS_CREDIT_UNITS)}
-# What ``ceiling`` means for each action type the root offers. The forecast controller learns an action's gains only
-# from ledger rows recorded under the same credit definition and the same name of that action's ceiling; the name of
-# an action's ceiling changes when the derivation of that action's ceiling changes, and only that action's.
-CEILINGS = {'feature_calling': 'root_ceiling_zero_without_organism_credit',
-            'sequence_homology_evidence': 'root_ceiling_of_one_feature_record_zero_without_its_protein',
-            'experimental_activity_evidence': 'root_ceiling_zero_without_organism_or_feature_credit',
-            'organism_identification': 'root_ceiling'}
+# What ``max_potential`` means for each action type the root offers. The forecast controller learns an action's gains
+# only from ledger rows recorded under the same credit definition and the same name of that action's max potential; the
+# name of an action's max potential changes when the derivation of that action's max potential changes, and only that
+# action's.
+MAX_POTENTIALS = {'feature_calling': 'root_max_potential_zero_without_organism_credit',
+                  'sequence_homology_evidence': 'root_max_potential_of_one_feature_record_zero_without_its_protein',
+                  'experimental_activity_evidence': 'root_max_potential_zero_without_organism_or_feature_credit',
+                  'organism_identification': 'root_max_potential'}
 
 
 def feature_records(summary):
@@ -203,7 +204,7 @@ def feature_records(summary):
             if row['feature_refs']}
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the root's credit can rise if ``action_type`` is taken next: the arithmetic of ``root_credit``. The
     organism identification head's credit has no upper bound: ``UNBOUNDED``. Feature calling multiplies the organism's
     credit: 0 while that is 0, else ``UNBOUNDED``. An axis head multiplies the organism's credit and the features'

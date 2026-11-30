@@ -18,7 +18,7 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken as the next unit. A call the episode does not offer
     earns 0. The page child can return a result stronger or closer than the best held (it can acquire and judge new
     sources), by an amount nothing held now bounds: ``UNBOUNDED``. The provider search, Jev's measurement and the pick of a

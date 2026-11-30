@@ -49,7 +49,7 @@ from .forecast_ledger import ForecastLedger
 from .journal import EpisodeRecorder, JournalError, RunJournal
 from .progress import ProgressClock
 from .recording import (Custody, DecisionContext, InitialCredit, RecordedModel, ServiceReads, UnitAttempts,
-                        UnitCeilings, UnitContext, UnitPosition, admit_entry, pass_records, return_records)
+                        UnitContext, UnitMaxPotentials, UnitPosition, admit_entry, pass_records, return_records)
 from .services import DecisionServices, RunServices
 from .store_ledger import StoreLedger
 from .store_scope import RecordReader, ScopedStore, require_in_store
@@ -351,9 +351,9 @@ class BoundEpisode:
     ``store`` is the custody-scoped Store of its tools; ``services`` are the services the episode declared
     (handed to its tools); ``reads`` records what its decisions read from them; ``attempts`` journals each unit's
     attempt; ``initial_credit`` records the credit its yield controller is built from (computed when the Episode
-    is first entered, read from the journal ever after); ``ceilings`` journals each decision's ceilings, the ceiling
-    of the action taken and the credit's actual rise; ``forecast_ledger`` is the runner's access to the estimate ledger
-    for a ``ForecastYieldController`` (history read by the controller; the expectation and resolution of every unit
+    is first entered, read from the journal ever after); ``max_potentials`` journals each decision's max potentials,
+    the max potential of the action taken and the credit's actual rise; ``forecast_ledger`` is the runner's access to
+    the estimate ledger for a ``ForecastYieldController`` (history read by the controller; the expectation and resolution of every unit
     written by the Episode's source; given to no episode function);
     ``settings()`` is a copy of the episode's continuation settings; ``decision_context(position)`` is
     what ``decide`` and ``action`` receive (the services as read handles whose reads are recorded for that
@@ -381,7 +381,7 @@ class BoundEpisode:
     attempts: UnitAttempts
     initial_credit: InitialCredit
     continuation: Mapping
-    ceilings: UnitCeilings
+    max_potentials: UnitMaxPotentials
     forecast_ledger: ForecastLedger
 
     def settings(self):
@@ -513,7 +513,7 @@ def _link(journal, run_id, entry, collaborators, prepared):
             run_services.view(binding.services, custody), ServiceReads(journal, run_id, episode_path),
             UnitAttempts(journal, run_id, episode_path, custody, position),
             InitialCredit(journal, run_id, episode_path), collaborators['continuation'][path],
-            UnitCeilings(journal, run_id, episode_path),
+            UnitMaxPotentials(journal, run_id, episode_path),
             ForecastLedger(run_services, custody, EpisodeRecorder(journal, run_id, episode_path),
                            episode_id=episode_id, binding_path=path))
         bound_by_path[episode_path] = bound

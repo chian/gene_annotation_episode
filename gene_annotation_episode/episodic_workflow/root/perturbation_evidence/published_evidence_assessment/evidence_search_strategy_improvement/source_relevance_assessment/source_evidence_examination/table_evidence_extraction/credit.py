@@ -39,7 +39,7 @@ def credit(summary, records):
     return summary['task']['credit_unit'] * len(summary['lead_source_refs'])
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is the next unit: the leaf has one source, so an ``extract`` can add
     at most the unit not yet earned, whatever its arguments (``credit_unit`` less the credit, no less than 0); any other
     action type is not offered and cannot earn: 0."""

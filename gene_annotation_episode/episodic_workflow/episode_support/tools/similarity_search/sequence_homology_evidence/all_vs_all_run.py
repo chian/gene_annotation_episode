@@ -264,7 +264,7 @@ def check_commission(request, *, scope_subjects, sequences, options, commissione
     from it). The conditions: the query
     is a protein sequence of the scope; the search is a held graded search of that query; at least two distinct candidates, each
     admitted from that search; ``per_candidate`` in range. ``commissioned`` is not read here: a set commissioned before is not
-    refused (the head's ceiling prices a replicate at 0)."""
+    refused (the head's max potential prices a replicate at 0)."""
     problems = []
     query, search = request['query_ref'], request['search_ref']
     if query not in scope_subjects or sequences.get(query) != 'protein':

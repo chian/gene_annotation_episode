@@ -80,7 +80,7 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if the action ``action_type`` with ``arguments`` is the next unit.
 
     The credit is the rise of the strongest evidence at the closest relationship held on the sheet. ``arguments`` is what the
@@ -92,7 +92,8 @@ def ceiling(summary, records, action_type, arguments, ctx):
       bounds (how many papers its searches reach, what they measure): ``UNBOUNDED``.
     * ``experimental_activity_evidence`` (a narrower head): the same, through its own children: ``UNBOUNDED``.
 
-    Where no finite bound exists the ceiling is ``UNBOUNDED`` (the owner: UNBOUNDED where truly unbounded), never a made-up number."""
+    Where no finite bound exists the max potential is ``UNBOUNDED`` (the owner: UNBOUNDED where truly unbounded),
+    never a made-up number."""
     if action_type == 'reason':
         return 0.0
     if action_type == 'literature':

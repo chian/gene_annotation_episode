@@ -73,8 +73,8 @@ FIELDS = {'bvbrc_blast': ('query_ref', 'program', 'database', 'resource_id', 'un
 # What this episode's model is told when it fills a commission's form.
 FILLING = ('This episode has decided to commission its child. Fill the commission\'s form: what the child is asked to work '
            'on. settled holds the fields of the form that leave no choice; best_commission, when shown, is the commission '
-           'this episode\'s credit ceiling for the step is of; the other entries are what this episode holds that the '
-           'choice reads. Controlled values only, each from what the form allows. ')
+           'this episode\'s credit max potential for the step is of; the other entries are what this episode holds '
+           'that the choice reads. Controlled values only, each from what the form allows. ')
 UNTIL_TEXT = ('until: launched (the child estimates the duration, launches the job and returns at once; the job keeps '
               'running at the service and is collected later) or extracted (the child follows the job to its graded '
               'result). Once the other fields are filled, you are asked for until only when they start a new job: a '
@@ -187,7 +187,8 @@ def commission_fields(slot, summary, resources):
 
 def _shown(slot, summary, settled, arguments):
     """What the filling of the commission's form reads: the settled fields, the candidate organisms, the commission the
-    step's credit ceiling is of (when the task's action gave one) and what this episode holds of that kind of work."""
+    step's credit max potential is of (when the task's action gave one) and what this episode holds of that kind of
+    work."""
     shown = {'settled': settled, 'organism_candidates': summary['organism_candidates']}
     if 'best' in arguments:
         shown['best_commission'] = arguments['best']

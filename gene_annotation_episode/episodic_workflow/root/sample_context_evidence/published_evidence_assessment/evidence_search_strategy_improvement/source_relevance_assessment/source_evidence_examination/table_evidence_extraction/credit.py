@@ -65,7 +65,7 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is the next unit. The one action, ``extract``, saves a sheet that
     counts as many observations as the table region holds, with no finite bound: ``UNBOUNDED``; any other action type is
     not offered and cannot earn."""

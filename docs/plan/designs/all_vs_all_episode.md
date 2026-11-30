@@ -13,7 +13,7 @@ never-run all-vs-all library: `all_vs_all.md`.
 - "clustering can also be a tool so that all vs all can just be one child episode"
 - "you'll need to find a good clustering tool that can work on similarity scores like the bitwise scores"
 - The graders add to the subscoring sheets and the sheets add to the score: "the graders should additively add to the subscoring sheets and then the subscoring sheets additively add to the score".
-- Ceilings: "ceiling is a function that has to be how much max credit from this current state"; "UNBOUNDED filled in everywhere is bad; UNBOUNDED where truly unbounded is right".
+- Max potentials: "ceiling is a function that has to be how much max credit from this current state"; "UNBOUNDED filled in everywhere is bad; UNBOUNDED where truly unbounded is right".
 - Tools are one-shot: "have the head node fill out a json and then that json is deterministically run through a function that checks it and either (returns things to fix) or runs the job".
 
 ## What the child is
@@ -94,14 +94,14 @@ maximum: its largest share over that dataset's clusterings, not their sum.
 
 One clustering is graded per commission: the tries of `cluster` are not graded, and `commit_clustering` grades one of them, once, chosen among at least two tries of the matrix with different tunings; the head refuses an identical commission.
 
-## Credit and ceilings
+## Credit and max potentials
 
 Child credit (`all_vs_all/credit.py`): the head's three child units, each earned once and read from the products held: `handoff_unit` for the database,
 `information_unit` for the matrix, `graded_unit` for the committed (graded) clustering; a refused or repeated step earns 0, and a try earns nothing. Child
-ceiling: each tool's unit while its check can pass, else 0 (`cluster` and `hold` 0; `commit_clustering` 0 until two tries of the matrix with different tunings are held). Yield: the completion controller to the commission's target.
+max potential: each tool's unit while its check can pass, else 0 (`cluster` and `hold` 0; `commit_clustering` 0 until two tries of the matrix with different tunings are held). Yield: the completion controller to the commission's target.
 
-Head ceiling for `all_vs_all` (`HEAD/credit.ceiling`, ceiling version `a101_ceiling_v5`): the proved, tight maximum the cluster test can add from
-the current state (`differential_credit.cluster_test_ceiling`, proof in its docstring). The commission's plan is deterministic, so each named
+Head max potential for `all_vs_all` (`HEAD/credit.max_potential`, max potential version `a101_max_potential_v5`): the proved, tight maximum the cluster test can add from
+the current state (`differential_credit.cluster_test_max_potential`, proof in its docstring). The commission's plan is deterministic, so each named
 candidate's sequences `n_c` in the set, and so its evidence `r_c`, are known before the job (`HEAD/credit.all_vs_all_sizes`, `plan_rows` as
 `all_vs_all_run.set_members`). The test measures each named candidate once, its value w x its share in the target's cluster, in [0, w] (w the cluster
 sheet's weight); appended last, its own credit is `r_c` x the entry of each candidate it admits plus ONE differential, `min(r_a, r_b) |v_a - v_b|` of the top two listed
@@ -109,38 +109,38 @@ candidates (the highest scores before the test, a tie by the candidate key; they
 candidate), so it is at most w (the sum of `r_c` over the unlisted candidates plus `min(r_a, r_b)` of the top two; `cluster_test_bound`). Every
 named candidate has at least one sequence in the set, so the partition that puts the unlisted groups and the top candidate in the target's cluster and the
 second outside it is an outcome the clustering can give: the bound is reached. The
-dataset already earned its best test credit, so the ceiling is that bound minus the dataset's best so far, floored at 0 (`dataset_test_ceiling`;
+dataset already earned its best test credit, so the max potential is that bound minus the dataset's best so far, floored at 0 (`dataset_test_max_potential`;
 `candidate_measurements.dataset_bests`); a commission of the same search and candidates as one already commissioned or graded 0. With no arguments
-the ceiling is that of the best commission the head's check accepts now (`HEAD/credit.all_vs_all_best`): the bound does not fall when `per_candidate` rises, so the
+the max potential is that of the best commission the head's check accepts now (`HEAD/credit.all_vs_all_best`): the bound does not fall when `per_candidate` rises, so the
 best is at the largest; it is NOT monotone in the candidate set (a listed candidate added above the pair replaces a member of it), so the sets are searched best
 first from the largest set of each kind (the top two listed, every unlisted candidate and every listed one below the pair; or one listed, or none), a commissioned set
 being expanded into the sets with one candidate fewer, and the winner is reduced by the candidates that add nothing; `best_arguments` names it, so the row the model
-sees and a refusal's `choose_from` name a commission that reaches the row's ceiling.
+sees and a refusal's `choose_from` name a commission that reaches the row's max potential.
 
 Direct check under the sum over every pair, v6 (labelled: NOT a real run; superseded on 2026-11-21 by the top-two rule, its numbers were computed under the pair sum; the top-two check follows the table) on scratchpad copies of `runs/a101_goal10_ws_cspa` and `runs/a101_goal9_ws_cspa`, the head's custody rebuilt as
-it stood before each unit (journal receipts of earlier units; under the old code the recomputed credits and ceilings equal the journal's). The committed
+it stood before each unit (journal receipts of earlier units; under the old code the recomputed credits and max potentials equal the journal's). The committed
 clusterings are CspA 15/18, CSP family 1/16, CspB/CspG/CspI 0/20 (goal9: 0/18, 0/20, 0/19), CspC 0/9 and, in goal10 unit 5 and every goal9 one,
 "hypothetical protein" 0/1:
 
-| run, unit | credit earned, v5 -> v6 | ceiling of the unit's commission, v3 -> v4 | row ceiling (no arguments), v3 -> v4 |
+| run, unit | credit earned, v5 -> v6 | max potential of the unit's commission, v3 -> v4 | row max potential (no arguments), v3 -> v4 |
 |---|---|---|---|
 | goal10, unit 2 (first all_vs_all, 4 candidates) | 2.5625 -> 1.9687 | 4.0 -> 3.0028 | 6.0 -> 3.4028 |
 | goal10, unit 5 (the same plus "hypothetical protein") | 0.8958 -> 0.1792 | 3.4375 -> 1.4341 | 3.4375 -> 1.4341 |
 | goal9, unit 3 (first all_vs_all, 5 candidates) | 3.4583 -> 2.1478 | 6.0 -> 3.4028 | 6.0 -> 3.4028 |
 | goal9, units 6 and 7 (replicates) | 0 -> 0 | 0 -> 0 | 0.5417 -> 0.8550 |
 
-Every rise is at or below its ceiling. The second clustering of goal10 now earns 0.18: the one-sequence candidate weighs 0.2 in each of its pairs.
+Every rise is at or below its max potential. The second clustering of goal10 now earns 0.18: the one-sequence candidate weighs 0.2 in each of its pairs.
 The credit after the last unit is 11.6100 in both runs (12.9205 under v5); no other unit changed.
 
 Direct check under the top-two rule, v7 (labelled: NOT a real run; no model, no service; `runs/a101_top_two_check/replay.py` over scratch copies of `runs/a101_goal12_ws_cspa`, `a101_goal12_ws_reca` and `a101_goal10_ws_cspa`, the head's custody rebuilt before each unit; the recomputed v6 credits equal the goal12 journals', goal10's journal predates the evidence weighting, v5). Candidates CspA product 1.0, CSP family 0.8333 / 0.0625 (n = 16, r = 0.8) as the top two of the cluster test:
 
-| run, unit | credit earned, v6 -> v7 | ceiling of the unit's commission, v4 -> v5 | row ceiling (no arguments), v4 -> v5 |
+| run, unit | credit earned, v6 -> v7 | max potential of the unit's commission, v4 -> v5 | row max potential (no arguments), v4 -> v5 |
 |---|---|---|---|
 | goal12 cspa, unit 3 (all_vs_all, 5 candidates) | 2.1478 -> 0.6167 | 3.4028 -> 0.8 | 3.4028 -> 0.8182 |
 | goal10, unit 2 (first all_vs_all, 4 candidates) | 1.9687 -> 0.6167 | 3.0028 -> 0.8 | 3.4028 -> 0.8182 |
 | goal10, unit 5 (the same plus "hypothetical protein": a replicate of the dataset) | 0.1792 -> 0 | 1.4341 -> 0.1833 | 1.4341 -> 0.2015 |
 
-0.6167 = min(0.8, 0.8) x |0.8333 - 0.0625| (the CspA product and the CSP family product: the top two). Every rise is at or below its ceiling. The credit after the last unit is 7.5788 in goal12 cspa and goal10 (11.6100 under the pair sum).
+0.6167 = min(0.8, 0.8) x |0.8333 - 0.0625| (the CspA product and the CSP family product: the top two). Every rise is at or below its max potential. The credit after the last unit is 7.5788 in goal12 cspa and goal10 (11.6100 under the pair sum).
 
 ## What was reused and what was not
 
@@ -184,10 +184,10 @@ The owner: "i'm not going to tune something that needs to be tuned for every sin
 This supersedes the earlier text above where they differ (the head's `inflations` field, one clustering per commission by refusing the second try):
 
 - MCL stays the one algorithm. The tuning is a controlled choice of the child's MODEL per commission: the inflation (1.4, 2.0, 4.0) and the graph contrast (`none`; `rescale`: `(ratio - lowest) / (1 - lowest)`; `percentile_25/50/75/90`: keep only edges at or above that percentile of the set's ratios). The head's commission has no tuning field.
-- `cluster` is a TRY (a working result): it returns controlled facts (cluster count, sizes, the target's cluster size, per candidate its size, its sequences in the target's cluster, the clusters it spans). Nothing is graded. A tuning of a matrix is tried once; a partition already held is reported as the same clustering. `commit_clustering` (once) grades one held try into the cluster sheet: the one graded source the head reads, so tries neither add to nor dilute the head's credit. Child credit: the database, the matrix and the committed clustering earn the three units; a try earns 0 (ceiling 0); `commit_clustering` has the graded unit as its ceiling once two tries of the matrix with different tunings are held and none is committed (below).
-- On the C2 set (30 sequences; score ratios 0.739 to 1.0): no contrast gives one cluster at every inflation; `rescale` at 4.0 and every inflation at `percentile_50` give two clusters (21 with the target, 9 = the CspC product); `percentile_75` also splits CspB/CspG/CspI off (inflation 1.4: 6 of its 10 stay with the target; 2.0: none). The committed `rescale`, 4.0 clustering gives CspA 10/10, CspB/CspG/CspI 10/10, CspC 0/9, so the shares are 1.0, 1.0 and 0.0, the shape the MSA test gave (1.0, 0.29, 0.0). The cluster test's value rule did not need to change; neither did the child's credit or the ceilings, apart from the weights below.
-- THE SHEET WEIGHTS (`differential_credit.SHEET_WEIGHT`, derivation beside the constants): the weight of each sheet's family is one over its typical strong value, the value in one test of the candidate that leads the stored real runs (C2, H1, the CspA run; all E. coli CspA): database_search 1/0.9593, profile_scan 1/0.8198, msa 7/12 (the leader's first alignment, 12 matched sites x 1/7), cluster 1, pairwise 1 (no stored value). The score is the sum over sheets of weight x sheet value; entries, differentials and the ceilings (`test_ceiling(..., family)`, the msa ceiling's maxima) are in the weighted units. Credit definition `a101_differential_credit_v3` (carries `sheet_weights`). Before and after on the stored records: C2 with the committed clustering 10.5289 to 9.4622 (CspA 3.6736 to 3.0000, CSD 0.8198 to 1.0000); the CspA run (`runs/a101_final_run_cspa`) 8.5289 to 7.4622 (CspA 2.6736 to 2.0000: database 1.0, msa 1.0). The data is one target: re-derive as other targets are run.
-- Head wiring: slot `all_vs_all`; commission fields `query_ref`, `search_ref`, `candidates` (two or more admitted product candidates), `per_candidate`; its one check `all_vs_all_run.check_commission` (a set already commissioned or graded is refused); offered only while a held graded BV-BRC search admits at least two product candidates; the head's ceiling for it is the bound of the cluster test (`cluster_test_ceiling`) minus the dataset's best test credit so far, floored at 0, with `best_arguments` naming the commission that reaches the no-arguments ceiling (see "Credit and ceilings"). The head's `database_blast` and `blast_database_preparation` children and the old `all_vs_all_blast` skeleton are removed; `database_blast_search.py` stays because the BV-BRC children import its shared functions (`bvbrc_blast_search`, `bvbrc_job_child`, `bvbrc_metacats_search`, `bvbrc_msa_alignment`, and the head's `task.py`: `seconds_between`).
+- `cluster` is a TRY (a working result): it returns controlled facts (cluster count, sizes, the target's cluster size, per candidate its size, its sequences in the target's cluster, the clusters it spans). Nothing is graded. A tuning of a matrix is tried once; a partition already held is reported as the same clustering. `commit_clustering` (once) grades one held try into the cluster sheet: the one graded source the head reads, so tries neither add to nor dilute the head's credit. Child credit: the database, the matrix and the committed clustering earn the three units; a try earns 0 (max potential 0); `commit_clustering` has the graded unit as its max potential once two tries of the matrix with different tunings are held and none is committed (below).
+- On the C2 set (30 sequences; score ratios 0.739 to 1.0): no contrast gives one cluster at every inflation; `rescale` at 4.0 and every inflation at `percentile_50` give two clusters (21 with the target, 9 = the CspC product); `percentile_75` also splits CspB/CspG/CspI off (inflation 1.4: 6 of its 10 stay with the target; 2.0: none). The committed `rescale`, 4.0 clustering gives CspA 10/10, CspB/CspG/CspI 10/10, CspC 0/9, so the shares are 1.0, 1.0 and 0.0, the shape the MSA test gave (1.0, 0.29, 0.0). The cluster test's value rule did not need to change; neither did the child's credit or the max potentials, apart from the weights below.
+- THE SHEET WEIGHTS (`differential_credit.SHEET_WEIGHT`, derivation beside the constants): the weight of each sheet's family is one over its typical strong value, the value in one test of the candidate that leads the stored real runs (C2, H1, the CspA run; all E. coli CspA): database_search 1/0.9593, profile_scan 1/0.8198, msa 7/12 (the leader's first alignment, 12 matched sites x 1/7), cluster 1, pairwise 1 (no stored value). The score is the sum over sheets of weight x sheet value; entries, differentials and the max potentials (`test_max_potential(..., family)`, the msa max potential's maxima) are in the weighted units. Credit definition `a101_differential_credit_v3` (carries `sheet_weights`). Before and after on the stored records: C2 with the committed clustering 10.5289 to 9.4622 (CspA 3.6736 to 3.0000, CSD 0.8198 to 1.0000); the CspA run (`runs/a101_final_run_cspa`) 8.5289 to 7.4622 (CspA 2.6736 to 2.0000: database 1.0, msa 1.0). The data is one target: re-derive as other targets are run.
+- Head wiring: slot `all_vs_all`; commission fields `query_ref`, `search_ref`, `candidates` (two or more admitted product candidates), `per_candidate`; its one check `all_vs_all_run.check_commission` (a set already commissioned or graded is refused); offered only while a held graded BV-BRC search admits at least two product candidates; the head's max potential for it is the bound of the cluster test (`cluster_test_max_potential`) minus the dataset's best test credit so far, floored at 0, with `best_arguments` naming the commission that reaches the no-arguments max potential (see "Credit and max potentials"). The head's `database_blast` and `blast_database_preparation` children and the old `all_vs_all_blast` skeleton are removed; `database_blast_search.py` stays because the BV-BRC children import its shared functions (`bvbrc_blast_search`, `bvbrc_job_child`, `bvbrc_metacats_search`, `bvbrc_msa_alignment`, and the head's `task.py`: `seconds_between`).
 
 ## 2026-11-21 (later): the tuning is the child's model's, on facts, over at least two tries
 
@@ -208,11 +208,11 @@ What changed:
   `rescale` maps to 0); per candidate its size, the median ratio among its own sequences and the median ratio of its sequences to the target (a
   pair without an alignment counts 0). Ratios rounded to 4 decimals.
 - At least two tries. `commit_clustering` is offered (`output_schema`), passes its check (`check_commit`: `tries_with_different_tunings_required`,
-  with `held` and `required`) and has a ceiling above 0 (`all_vs_all/credit.py`) only when at least two completed tries of the clustering's matrix
+  with `held` and `required`) and has a max potential above 0 (`all_vs_all/credit.py`) only when at least two completed tries of the clustering's matrix
   with different tunings are held (`MINIMUM_TRIES` = 2; `tunings_by_matrix`, `committable`). The instructions say: try at least two tunings, compare
   their facts, commit the one that best shows where the target falls among the candidates. `cluster` stays a try earning 0, a repeated tuning is
   still refused, and one clustering is committed.
-- No credit value changes and no head ceiling changes. The completion controller continues through the zero-gain tries (below).
+- No credit value changes and no head max potential changes. The completion controller continues through the zero-gain tries (below).
 
 Direct check (labelled: NOT a real run; no mcl and no model ran) on a scratchpad copy of `runs/a101_goal8_ws_cspa`, both `all_vs_all` children,
 the child's summary rebuilt from its journal units and receipts as they stood at each point:
@@ -223,11 +223,11 @@ the child's summary rebuilt from its journal units and receipts as they stood at
   `all_vs_all_6` (64 sequences, CspB/CspG/CspI 19): 2016 aligned of 2016, p25 0.8039, p90 0.9375, the other figures as above.
 - After the one real try (inflation 2, `percentile_75`): offered `cluster`, `hold` (no `commit_clustering`); the recorded response
   (`commit_clustering` of that try) is refused by the schema; `check_commit` gives `tries_with_different_tunings_required` (held 1, required 2);
-  the ceiling of `commit_clustering` is 0 (row and with the recorded arguments); a repeat of the same tuning is refused
+  the max potential of `commit_clustering` is 0 (row and with the recorded arguments); a repeat of the same tuning is refused
   (`this_tuning_of_the_matrix_is_already_tried`).
 - After a second try of another tuning (a SYNTHETIC outcome row, inflation 4.0 `rescale`, reported as the same partition so that no new record is
   needed): offered `cluster`, `commit_clustering`, `hold`; the recorded commit response is accepted (a `ToolCall`), `check_commit` gives no
-  problem and the ceiling is the graded unit (1.0).
+  problem and the max potential is the graded unit (1.0).
 - The completion controller replayed over the children's recorded controller inputs, then zero-gain tries 10 s apart: the upper bound of the
   next gain is 1.0 after the first, second and third try, then 0.83, 0.69 and 0.62 (`all_vs_all_2`; 0.61 for `all_vs_all_6`), always above the
   cost 0.5: no stop through six tries before the commit.
@@ -239,5 +239,5 @@ The real run `runs/a101_goal9_ws_cspa` (commit 44b55f054) commissioned the same 
 at 20, 19 and 18 sequences per candidate (calls 12, 28, 34); the second and third earned 0 (head units 6 and 7), because the
 commission's identity held `per_candidate` and the best commission then lowered the count by one. The identity of a commission is
 now the search and the sorted candidates only (`all_vs_all_run.commission_keys`, `check_commission`): the same candidates of
-the same search again, with any count, are a replicate and refused (`this_set_was_already_commissioned`); its ceiling is 0 and
+the same search again, with any count, are a replicate and refused (`this_set_was_already_commissioned`); its max potential is 0 and
 the best commission (`credit.all_vs_all_best`) skips it. Improving a clustering is the child's tuning of its tries.

@@ -95,8 +95,8 @@ child's own note: `bvbrc_blast_episode.md`, `bvbrc_msa_episode.md`, `bvbrc_metac
 ## What the head does with the results
 
 The head's credit is the owner's differential credit over the candidate annotations the held graded sources give
-(`a101_differential_credit.md`); the head returns the candidates with their scores, the leading one first. Its ceilings are
-`HEAD/credit.py` `ceiling`; its stopping is the forecast controller (`forecast_yield_controller.md`).
+(`a101_differential_credit.md`); the head returns the candidates with their scores, the leading one first. Its max potentials are
+`HEAD/credit.py` `max_potential`; its stopping is the forecast controller (`forecast_yield_controller.md`).
 
 ## How the first patterns were shown (run history)
 

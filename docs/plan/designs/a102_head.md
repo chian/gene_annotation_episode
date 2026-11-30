@@ -20,7 +20,7 @@ selection prepared for a new child) is not.
 | --- | --- | --- |
 | The episode contract | `EpisodeBinding` (the class inherits only it), `method_loop.RecordForm`, `ChildCall`, `Rejected`, `ModelRequest` | `episode.py` (the same member list as A101HEAD, minus nothing: the head has `resume_action`, `best_arguments`, `outcome_pending`, `offered_actions`) |
 | The child's commission check | `foldseek_search.check_commission` (the child's library check: query, database, model, resource, continuation of an outstanding job, repeat of a graded or commissioned search) fed with the credit's own reader `candidate_measurements.held_searches` and the jobs `structure_search_child.held_jobs` read from the job ledger rows | `task.check_structure_search`: the same check plus two facts only the head can state (the model is of the query; `obtain_one` while a model of the query is held) |
-| The credit | `candidate_measurements.candidate_table` / `candidate_standing` / `held_sources`, `differential_credit.test_ceiling` and `SHEET_WEIGHT` (the other agent's files: called, not edited) | `credit.A102DifferentialCredit` (the definition record), `credit.ceiling`, `best_arguments`, `outcome_pending`, `CEILING_VERSIONS` |
+| The credit | `candidate_measurements.candidate_table` / `candidate_standing` / `held_sources`, `differential_credit.test_max_potential` and `SHEET_WEIGHT` (the other agent's files: called, not edited) | `credit.A102DifferentialCredit` (the definition record), `credit.max_potential`, `best_arguments`, `outcome_pending`, `MAX_POTENTIAL_VERSIONS` |
 | The controller | `yield_declarations.checked_yield_declaration`, `forecast_definitions`, `open_yield_controller` | `yield_estimator.py` (one call each, as A101HEAD) |
 | Returned lists closed under naming | `job_records.returned_with_names`, `named_records`, `outstanding_jobs` | `messages/internal_summary.py` |
 
@@ -37,9 +37,9 @@ selection prepared for a new child) is not.
   with its fix list, except the resume of the parked job (the same fields, `until` `extracted`), as A101 treats a parked
   `bvbrc_blast`.
 * `credit.py`: `A102DifferentialCredit` (test = one graded source `structure_search:foldseek:tmalign:<database>@<source>`; sheet
-  weights from `SHEET_WEIGHT`); `credit` = the candidate table's credit; `ceiling` (below); `best_arguments` (the resume commission of
+  weights from `SHEET_WEIGHT`); `credit` = the candidate table's credit; `max_potential` (below); `best_arguments` (the resume commission of
   the parked job, else the first database not searched with a held model, else `None`); `outcome_pending` (a child unit that returned
-  parked); `CEILING_VERSIONS` (`a102_ceiling_v2` for each of the three actions since the top-two correction, end of this note). No `UNBOUNDED`.
+  parked); `MAX_POTENTIAL_VERSIONS` (`a102_max_potential_v2` for each of the three actions since the top-two correction, end of this note). No `UNBOUNDED`.
 * `yield_estimator.py`: the forecast controller, opened as A101HEAD does. The run's declaration (continuation settings, key
   `A102:a102_structural_correspondence`): kind `forecast`, `exchange_rate` 0.006, `forget_old_rows` true, `job_kinds` `{}`.
   **PROVISIONAL: 0.006 is A101's value** (the owner on a first figure: "you have to start somewhere that's fine"); it is A101's
@@ -50,9 +50,9 @@ selection prepared for a new child) is not.
   model; `REQUIRED_RETURN` = `execution_handoff_refs`, `execution_check_refs`, `execution_closure_refs`, `graded_refs`),
   `read_from_child`, `internal_summary` (pure function of the view), `final_to_parent` (below).
 
-## The ceiling of `structure_search` (SOP Step 8)
+## The max potential of `structure_search` (SOP Step 8)
 
-The proved bound of one search test: `differential_credit.test_ceiling(standing, products, 'structure_search', unseen=1000,
+The proved bound of one search test: `differential_credit.test_max_potential(standing, products, 'structure_search', unseen=1000,
 limit=1000)`, the number of products one search can measure being at most the number of hits it can name. A value of one hit is B,
 in [0, 1], and the weight of the family is 1, so a test moves a score by at most 1: the test earns ONE differential, the top two
 listed candidates it measures, at most 1 (and only with two of them), and each candidate it admits earns at most its entry, 1:
@@ -65,10 +65,10 @@ hits (default: 1000)"): one query keeps at most 1000 results. The server's own s
 (its `worker.go` appends `params.Search`, read from a file on the server; retained at `runs/a102_head_sources/worker.go`, line 489),
 so that the server leaves the default is OBSERVED, not documented: the stored results of the live tickets hold 976 hits (tmalign,
 afdb-swissprot), 548 (tmalign, pdb100), and 982, 481, 549 (3diaa; afdb-swissprot, cath50, pdb100): the largest is 982. A result of
-more than 1000 hits would exceed the ceiling and the run would end with `episode_ceiling_exceeded`; the figure is then wrong and is
-changed with the action's `CEILING_VERSIONS` entry.
+more than 1000 hits would exceed the max potential (the episode's estimate, not an error); the figure is then wrong and is
+changed with the action's `MAX_POTENTIAL_VERSIONS` entry.
 
-A commission the check would refuse as a repeat has ceiling 0; the resume of a parked job has the search's ceiling.
+A commission the check would refuse as a repeat has max potential 0; the resume of a parked job has the search's max potential.
 
 ## The return (`final_to_parent`)
 
@@ -99,8 +99,8 @@ Target: E. coli CspA (P0A9X9), 70 residues, protein. Run: from a pinned worktree
    CspA near 0.90 (0.897) and not first. Naming: all 10 batches asked (976 asked, 975 named).
 3. The head's credit rises by the sum of the candidates' entry values (one test, so no differential): **41.41** (the sum of the
    mean B of the 130 candidates in `runs/a102_child_check/ws_shared/store`, grading artifact `11e9cd63...`: 41.408; the weight of the
-   family is 1). The rise is below the ceiling (1000).
-4. After that unit the same search has ceiling 0 (a graded search of the query and database; the only database), nothing is worth
+   family is 1). The rise is below the max potential (1000).
+4. After that unit the same search has max potential 0 (a graded search of the query and database; the only database), nothing is worth
    its cost (forecast 0), and the head ends by its estimator with `outstanding_handoff_count` 0.
 5. No custody error.
 
@@ -114,12 +114,12 @@ Target: E. coli RecA (P0A7G6), 353 residues (`runs/a101_goal12_ws_reca/target.fa
    ESMFold model there is no self control; with an AlphaFold model the own entry is the control.
 2. The sheet: close to 1000 hits; candidates dominated by RecA and RadA/Rad51/DMC1-like recombinases (names such as "Protein RecA",
    "DNA repair protein RadA", "DNA repair protein RAD51 homolog"), the leading candidates with mean B above 0.8.
-3. Credit: the sum of the candidates' entry values (tens, below the ceiling 1000); one unit; ceiling after it 0; the head ends by its
+3. Credit: the sum of the candidates' entry values (tens, below the max potential 1000); one unit; max potential after it 0; the head ends by its
    estimator with `outstanding_handoff_count` 0. The Foldseek duration observed: tens of seconds (CspA: 16.7 s). No custody error.
 
 ## What happened (real runs, 2026-11-21, worktree `gae_a102_24c08fa33`, commit `24c08fa33`)
 
-(Numbers in this section computed under the pair sum (credit definition v3, ceiling v1) unless marked; see "The differential is the top two's only" at the end.)
+(Numbers in this section computed under the pair sum (credit definition v3, max potential v1) unless marked; see "The differential is the top two's only" at the end.)
 
 Runs used: 3 of 5 (1 failed at the start, CspA 2, RecA 3). Foldseek tickets: 0 (run 1), 1 (CspA), 1 (RecA).
 
@@ -142,14 +142,14 @@ Runs used: 3 of 5 (1 failed at the start, CspA 2, RecA 3). Foldseek tickets: 0 (
    ScoF 0.8727; Cold shock-like protein CspE 0.8667; Cold shock protein CspB 0.8587. All in the cold shock family; CspG and CapB were not first (the
    numbers of the prediction were those of the AlphaFold model).
 3. Prediction: credit 41.41 = the sum of the entry values. OBSERVED 39.3438 (the sum for these 135 candidates; one test, no differential); the
-   journal: offered ceiling 1000.0, chosen ceiling 1000.0, rise 39.3438 (below the ceiling).
-4. Prediction: after the unit the ceiling is 0, nothing is worth its cost, the head ends by its estimator. OBSERVED: the controller step rows show
-   `structure_search` ceiling 0.0, forecast 0.0, expected seconds 125.74 (the unit's measured seconds), threshold 0.7544 (= 125.74 x 0.006), worth false,
+   journal: offered max potential 1000.0, chosen max potential 1000.0, rise 39.3438 (below the max potential).
+4. Prediction: after the unit the max potential is 0, nothing is worth its cost, the head ends by its estimator. OBSERVED: the controller step rows show
+   `structure_search` max potential 0.0, forecast 0.0, expected seconds 125.74 (the unit's measured seconds), threshold 0.7544 (= 125.74 x 0.006), worth false,
    `decision_basis` `no_offered_action_forecast_exceeds_expected_seconds_times_exchange_rate_and_no_started_work_to_finish`; `outstanding_handoff_count` 0.
 5. Prediction: no custody error. OBSERVED: none; every record list the child returned was held by the head (the head's summary read the job rows and
    the graded sheet after the child returned, and the closed lists went to the root form).
 
-The ledger: the head's row `structural_homology_evidence:structure_search` (forecast 500.0 = share 1/2 x ceiling 1000; no expected seconds; gain
+The ledger: the head's row `structural_homology_evidence:structure_search` (forecast 500.0 = share 1/2 x max potential 1000; no expected seconds; gain
 39.3438; unit seconds 125.74; outcome finished) and the Foldseek job row (estimate 10 s `no_earlier_measurement`; the observed duration 16.74 s,
 `duration_source` `first_status_showing_the_end`; the ticket carries no task times).
 
@@ -164,7 +164,7 @@ The ledger: the head's row `structural_homology_evidence:structure_search` (fore
    chloroplastic 0.4786; DNA repair protein recA homolog 2, mitochondrial 0.4449; Protein RecA, chromosomal 0.4401; Putative DNA repair protein recA
    homolog 4 0.3266. NOT as predicted: no RadA/Rad51-named candidate among the 18, and the B values are lower than 0.8 (the target is 353
    residues and a hit's B is divided by the target length plus the hit length, so partial matches score low).
-3. Credit 6.2504 (below the ceiling 1000; the ceiling after the unit 0, threshold 1.3037 = 217.28 s x 0.006); `outstanding_handoff_count` 0; no custody error.
+3. Credit 6.2504 (below the max potential 1000; the max potential after the unit 0, threshold 1.3037 = 217.28 s x 0.006); `outstanding_handoff_count` 0; no custody error.
 
 The cap: the RecA search returned exactly 1000 hits, the `--max-seqs` default, which supports the bound `HIT_BOUND` = 1000 (it is reached, not
 exceeded).
@@ -179,10 +179,10 @@ far above 0.006 per second, so it never stopped a first search; with one databas
 ## The tool `site_correspondence` in the head (wired 2026-11-21)
 
 Step zero: called as it is: `check_site_correspondence_request`, `search_inputs`, `site_correspondence(ctx, *, search_ref,
-site_source)`, `held_site_tests`, `differential_credit.site_test_ceiling`, `ToolCall`. New in the head: `task.site_options` (the
+site_source)`, `held_site_tests`, `differential_credit.site_test_max_potential`, `ToolCall`. New in the head: `task.site_options` (the
 request schema), `task.check_site_request` (the library check fed with the summary's `site_searches` and `held_site_tests`),
 `task.site_correspondence_tool` (the tool function), `credit.offered_site_pairs`, `credit.graded_site_pairs`, `credit.site_value`, the
-`ceiling` and `best_arguments` branches, `internal_summary` rows for tool units, `final_to_parent` `site_tests`.
+`max_potential` and `best_arguments` branches, `internal_summary` rows for tool units, `final_to_parent` `site_tests`.
 
 * Request: action `site_correspondence`, fields `search_ref` and `site_source`. The schema is one option per graded search of a
   protein sequence of the scope whose raw result and model the head holds, with the site sources left for it (`annotated`,
@@ -190,9 +190,9 @@ request schema), `task.check_site_request` (the library check fed with the summa
   pair exists. The description states facts only (what the test does, the two sources, what it needs, that a repeat is refused).
 * Credit: the definition record is version `a102_differential_credit_v2` (it names the site measurement and the second test kind,
   and its `sheet_weights` carry `site_correspondence` 1.0); the test is `site_correspondence:<site source>@<source>`.
-* Ceiling: `differential_credit.site_test_ceiling` over the product candidates of the named search's own sheet (`mean_B` not null);
+* Max potential: `differential_credit.site_test_max_potential` over the product candidates of the named search's own sheet (`mean_B` not null);
   0 for a graded pair; with arguments `None` the largest over the pairs still offered; `best_arguments` the first pair (searches in
-  order, `annotated` before `catalytic`) with the largest value; `CEILING_VERSIONS['site_correspondence']` `a102_ceiling_v2` (v1: `w (u + k^2 // 4)`, the pair sum).
+  order, `annotated` before `catalytic`) with the largest value; `MAX_POTENTIAL_VERSIONS['site_correspondence']` `a102_max_potential_v2` (v1: `w (u + k^2 // 4)`, the pair sum).
 * Custody: the tool opens the search's source, its retained grading (artifact), its raw result (artifact), the model (artifact) and
   the target's sequence; `search_inputs` reports `result_held` and `model_held` and the schema offers only held ones.
 
@@ -208,23 +208,23 @@ RecA (P0A7G6, 353 residues), CspA (P0A9X9, 70 residues). The head's tool and the
 
 RecA:
 1. Unit 0 `structure_search` (credit about 6.25 if the child picks the AlphaFold model, as in run 3). Then `site_correspondence`
-   `annotated` is offered with a ceiling `w (u + k^2 // 4)` over the 18 candidates (small, tens); `catalytic` is offered too.
+   `annotated` is offered with a max potential `w (u + k^2 // 4)` over the 18 candidates (small, tens); `catalytic` is offered too.
 2. If the model takes `annotated`: about 397 hits with sites of 399 asked, 3 or more candidates measured (the direct check: 3),
-   a credit rise near 0.30 (direct check 0.3016), below the ceiling. The unit takes about 10 s (4 UniProt batches) plus grading
+   a credit rise near 0.30 (direct check 0.3016), below the max potential. The unit takes about 10 s (4 UniProt batches) plus grading
    (0.1 s per hit-set after the change).
 3. `catalytic`: RecA is no M-CSA reference entry, so 0 hits with sites, a unit that measures nothing and earns 0; the learned share
    of the tool then falls and a further unit is not worth its cost. The head ends by its estimator, `outstanding_handoff_count` 0.
-4. No custody error; no ceiling breach.
+4. No custody error; no rise above the max potential.
 
 CspA:
 5. `annotated` measures only unrelated hits (lin-28 homologs, CcmE, EfpL, Y-box-binding protein 1): with the stored AlphaFold-model
    search the direct check measured 9 candidates of 69 and a rise of about 0.81. With an ESMFold model (the child picked `esmfold`
    in run 2) the search has other hits (754, 135 candidates) and the numbers differ; I predict a few candidates measured (under 15),
-   a rise under 2, below the ceiling (which is large, `u + k^2 // 4` over 135 candidates, about 4000). `catalytic`: 0 measured.
+   a rise under 2, below the max potential (which is large, `u + k^2 // 4` over 135 candidates, about 4000). `catalytic`: 0 measured.
 
 ## What happened with site_correspondence (real runs, 2026-11-21)
 
-(Numbers in this section computed under the pair sum (credit definition v3, ceiling v1) unless marked; see "The differential is the top two's only" at the end.)
+(Numbers in this section computed under the pair sum (credit definition v3, max potential v1) unless marked; see "The differential is the top two's only" at the end.)
 
 Runs used: 2 of 5. Foldseek tickets: RecA 1, CspA 2 (afdb-swissprot, then pdb100 chosen by the model). Workspaces are built by
 `/tmp/.../build_ws.py`-style scripts: `init`, `propose-annotation`, a continuation written with `A102DifferentialCredit().as_record()` imported from
@@ -236,9 +236,9 @@ the PINNED worktree, `freeze-libraries --head structural_homology_evidence --sou
 * CspA: `runs/a102_site_ws_cspa_1`, run dir `runs/a102_site_run_cspa_1`, run id `a102_site_cspa_1`, worktree `gae_a102_4acf9f254`, commit
   `4acf9f254` (pdb100 present; `site_correspondence` refuses and does not offer a pdb100 search). Ended `yield_stop`, 4 units, credit 307.7405, no failure.
 
-Per-unit tables (ceiling = offered ceiling of the chosen action; forecast and threshold as the controller showed them for the NEXT decision):
+Per-unit tables (max potential = offered max potential of the chosen action; forecast and threshold as the controller showed them for the NEXT decision):
 
-| run | unit | action, arguments | ceiling | rise | credit after | next decision: site forecast / threshold |
+| run | unit | action, arguments | max potential | rise | credit after | next decision: site forecast / threshold |
 | --- | --- | --- | --- | --- | --- | --- |
 | RecA | 0 | structure_search afdb-swissprot, obtain_one | 1000 | 6.2504 | 6.2504 | 40.5 / 1.915 |
 | RecA | 1 | site_correspondence annotated | 81 | 37.3233 | 43.5737 | 37.32 / 0.238 |
@@ -250,17 +250,17 @@ Per-unit tables (ceiling = offered ceiling of the chosen action; forecast and th
 
 ### Predicted against observed
 
-RecA. (1) Unit 0 as predicted (AlphaFold model, 353 residues, mean pLDDT 91.38; credit 6.2504, as run 3); `annotated` and `catalytic` both offered, ceiling 81 =
+RecA. (1) Unit 0 as predicted (AlphaFold model, 353 residues, mean pLDDT 91.38; credit 6.2504, as run 3); `annotated` and `catalytic` both offered, max potential 81 =
 18 candidates, 18 squared over 4 (I predicted "tens"). (2) The model took `annotated`: NOT as predicted in size: 899 hits asked (the naming settled this time, 899
 named, not the 399 of the direct check), 889 with sites, 18 candidates measured (predicted 3 or more), rise 37.32 (predicted near 0.30). Cause: with 18 listed
-candidates measured, the rise is the sum of 153 pairwise differentials; the direct check had 3 candidates. Below the ceiling 81. (3) `catalytic`: the model took it;
+candidates measured, the rise is the sum of 153 pairwise differentials; the direct check had 3 candidates. Below the max potential 81. (3) `catalytic`: the model took it;
 0 hits with sites, 18 candidates without a site, rise 0, as predicted. The learned share did NOT make it unworthy beforehand (the forecast is per action type, not per site
-source: 37.32 against a threshold 0.238 after unit 1); it ended because no pair was left offered. (4) No custody error, no ceiling breach.
+source: 37.32 against a threshold 0.238 after unit 1); it ended because no pair was left offered. (4) No custody error, no rise above the max potential.
 
 CspA. The child's model was the AlphaFold one this time (P0A9X9, mean pLDDT 88.44), 976 hits, 975 asked, 130 candidates; search credit 41.408 (the prediction of the
 first runs). `annotated`: 975 asked, 221 with sites, 37 candidates measured (predicted under 15; the direct check measured 9 of 69 on 404 hits), rise 3.651 (predicted
-under 2; direct check 0.81 on fewer hits); Y-box-binding protein 1 matches the direct check exactly (8/9 hits, E 0.101, F 0.487). Ceiling 4225 = 130 squared over 4. `catalytic`:
-0 measured, rise 0, as predicted. The model also chose a pdb100 search (unit 2: rise 262.68, ceiling 9255) and the tool was not offered for it.
+under 2; direct check 0.81 on fewer hits); Y-box-binding protein 1 matches the direct check exactly (8/9 hits, E 0.101, F 0.487). Max potential 4225 = 130 squared over 4. `catalytic`:
+0 measured, rise 0, as predicted. The model also chose a pdb100 search (unit 2: rise 262.68, max potential 9255) and the tool was not offered for it.
 
 ### Candidates measured, search value against site value
 
@@ -291,26 +291,26 @@ valid pairs); a pdb100 search through the tool (refused by construction, not tri
 ## The tool `partner_contacts` in the head (wired 2026-11-21)
 
 Step zero: called as it is: `check_partner_contacts_request`, `partner_search_inputs`, `partner_contacts(ctx, *, search_ref, resource_id)`
-(async), `held_partner_analyses`, `differential_credit.site_test_ceiling` and `bound_partner_test_ceiling`, `ToolCall`. New in the
+(async), `held_partner_analyses`, `differential_credit.site_test_max_potential` and `bound_partner_test_max_potential`, `ToolCall`. New in the
 head: `task.partner_options` (one option per graded pdb100 search whose request passes the check, with the bound local resources),
 `task.check_partner_request`, `task.partner_contacts_tool`, `credit.analysed_searches`, `credit.offered_partner_searches`,
-`credit.partner_value`, the `ceiling` and `best_arguments` branches, `internal_summary` (`search_inputs` replaces `site_searches`
+`credit.partner_value`, the `max_potential` and `best_arguments` branches, `internal_summary` (`search_inputs` replaces `site_searches`
 and is `partner_search_inputs`; `partner_test_rows`, `held_partner_analyses`; candidates BY KIND), `final_to_parent` (partner
 candidates, counts per kind, `partner_tests`). SERVICES stays `('job_access',)` (the job goes through `execute_on_local_resource`,
 as A101's `hmmer_profile_scan`); the head's continuation settings gain `python_executable` and `usalign_executable_directory`
 (`resources/software/usalign.json`: `resources/software/usalign-20261019/bin`). The credit definition is version
 `a102_differential_credit_v3` (it names the partner measurement and candidates and the two new test kinds; `sheet_weights` carries
-`bound_partner` 1.0; v4 since the top-two correction). `CEILING_VERSIONS['partner_contacts']` = `a102_ceiling_v2`.
+`bound_partner` 1.0; v4 since the top-two correction). `MAX_POTENTIAL_VERSIONS['partner_contacts']` = `a102_max_potential_v2`.
 
 * Request: action `partner_contacts`, fields `search_ref` (a held graded pdb100 search with raw result, model, hit metadata and the
   partner metadata, not yet analysed) and `resource_id` (a bound local resource). A search graded before the entry contents existed
   in the hit metadata is refused by the check with `search_predates_the_partner_metadata`.
-* Ceiling = `site_test_ceiling` over the product candidates of the named search (TEST 1: `w` once, with two listed candidates) +
-  `bound_partner_test_ceiling` over the set of partner candidates the search's entries make possible (TEST 2: `w (u + 1)` with `u`
+* Max potential = `site_test_max_potential` over the product candidates of the named search (TEST 1: `w` once, with two listed candidates) +
+  `bound_partner_test_max_potential` over the set of partner candidates the search's entries make possible (TEST 2: `w (u + 1)` with `u`
   of them unlisted and two listed, else `w u`; `partner_contacts.possible_partners`; the proof is in the docstring: the
   entry contents RCSB lists are an upper set, and the unit fails with `grading_refused` if a file shows a partner outside it).
   0 for an analysed search; with arguments `None` the largest over the searches still offered. Direct check on the stored data
-  (not a real run): CspA P = 79 candidates, ceiling 79 (rise 0.8985 earlier); RecA P = 72, ceiling 72 (rise 2.826) (pair sum: with the top two, the ceilings of the run units are in the correction section).
+  (not a real run): CspA P = 79 candidates, max potential 79 (rise 0.8985 earlier); RecA P = 72, max potential 72 (rise 2.826) (pair sum: with the top two, the max potentials of the run units are in the correction section).
 * The library fix (commit `0ff712e14`): the pdb100 hit lookup also asks `nonpolymer_entities { nonpolymer_comp { chem_comp { id } } }`
   (verified live; the polymer types were already asked); the hit rows carry `entry_nonpolymer_components` and `entry_polymer_types`;
   an entry whose contents show no non-additive ligand and no nucleic acid is not downloaded (`no_partner_in_entry`, counted on the
@@ -334,27 +334,27 @@ CspA (P0A9X9, 70 residues), if the model searches pdb100 and then takes `partner
 3. Product test: Cold shock protein CspB leads by it near 0.54 (2 of 16 hits with partners); Y-box-binding protein 1 about 0.37.
 4. The best hit's contact residues (3PF5 chain B, CspB with RNA, TM 0.865 by the target) land on the target's K10, W11, N13, F18, F20,
    D29, F31, H33 (9 contact residues, all aligned): W11, F18, F20, F31, H33, K10 are among them.
-5. Credit rise of the unit near 0.9 to 10 (the earlier rises: test 1 +9.64, test 2 +0.90 on the stored 80 files), far below its ceiling
+5. Credit rise of the unit near 0.9 to 10 (the earlier rises: test 1 +9.64, test 2 +0.90 on the stored 80 files), far below its max potential
    (about 6320 + 79 for the stored search).
 RecA (P0A7G6, 353 residues): 193 of 597 files skipped; the partners ADP, the ATP analogue AGS, MG and DNA (`nucleic_acid:dna`: 3 hits, E near
 0.42), DTP, ANP; product test RecA 0.22 against RadA 0.08 ("Protein RecA" 35/57 hits with partners; RadA 7/15).
 Order I expect from the head's model: `structure_search` afdb-swissprot (as in the earlier runs), then either `structure_search` pdb100
 (with the held model) or `site_correspondence annotated`, then `partner_contacts` on the pdb100 search; `site_correspondence catalytic`
-for afdb; the head ends by its estimator when every offered action's forecast (share x ceiling, and the ceilings of repeats are 0)
+for afdb; the head ends by its estimator when every offered action's forecast (share x max potential, and the max potentials of repeats are 0)
 is below the expected seconds times 0.006, or by having nothing left to offer. At most 1 pdb100 search per run (3 Foldseek tickets cap).
 
 ## What happened with partner_contacts (real runs, 2026-11-21, worktree `gae_a102_66cef935e`, commit `66cef935e`)
 
-(Numbers in this section computed under the pair sum (credit definition v3, ceiling v1) unless marked; see "The differential is the top two's only" at the end.)
+(Numbers in this section computed under the pair sum (credit definition v3, max potential v1) unless marked; see "The differential is the top two's only" at the end.)
 
 Runs used: 2 of 4. Foldseek tickets 2 per run (afdb-swissprot, pdb100). RCSB entry-file downloads: CspA 80 (+1 refused by length: 4BTS), RecA 160.
-Both runs closed by `yield_stop`, no failure, no `episode_ceiling_exceeded`, no custody error, `outstanding_handoff_count` 0; the unit's local US-align
+Both runs closed by `yield_stop`, no failure, no custody error, `outstanding_handoff_count` 0; the unit's local US-align
 jobs ran through the job service (CspA 8 jobs, RecA 16, one job directory each; handoff and closure rows in the unit's `record_refs`: CspA 109 refs of which 93
 graded). CspA: `runs/a102_partner_ws_cspa_1`, run dir `runs/a102_partner_run_cspa_1`, id `a102_partner_cspa_1`, 5 units, credit 338.78. RecA:
 `runs/a102_partner_ws_reca_1`, `runs/a102_partner_run_reca_1`, id `a102_partner_reca_1`, 3 units, credit 30.64. Workspace builder: the scratchpad
 `build_ws2.py` (as the site runs, plus settings `python_executable`, `usalign_executable_directory`).
 
-| run | unit | action | ceiling | rise | credit after | unit s | next decision: partner forecast / threshold |
+| run | unit | action | max potential | rise | credit after | unit s | next decision: partner forecast / threshold |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | CspA | 0 | structure_search afdb-swissprot | 1000 | 41.41 | 41.41 | 186.9 | |
 | CspA | 1 | site_correspondence annotated | 4225 | 3.651 | 45.06 | 42.2 | |
@@ -365,7 +365,7 @@ graded). CspA: `runs/a102_partner_ws_cspa_1`, run dir `runs/a102_partner_run_csp
 | RecA | 1 | structure_search pdb100 | 1135 | 12.68 | 18.93 | 275.9 | partner_contacts 13.47 / 2.80 |
 | RecA | 2 | partner_contacts | 2776 | 11.71 | 30.64 | 915.7 | site (81) 0.03 / 0.17 not worth; stop |
 
-The ceiling of `partner_contacts` = 6320 + 79 = 6399 for CspA (as predicted by the direct check: 159 candidates of the search; 79 possible partners).
+The max potential of `partner_contacts` = 6320 + 79 = 6399 for CspA (as predicted by the direct check: 159 candidates of the search; 79 possible partners).
 
 Predicted against observed:
 * CspA order: afdb search, site annotated, pdb100 search, partner_contacts, site catalytic: as expected (pdb100 search then the tool). Ended by the estimator.
@@ -373,7 +373,7 @@ Predicted against observed:
 * Nucleic acid: predicted RNA about 17 hits, E 0.2 to 0.3, DNA 2 hits E 0.17. Observed: 50 hits with a nucleic acid, 46 RNA; RNA value 0.088, DNA 0.1436 (the mean over many more hits, among them Y-box and others with lower E); ZN: not a candidate (E 0 is no admission); MG 0.1228 (predicted 0.49 only if 2I5M were reached: its hit set differed); the other partners BUA, WO4, MOO near 0.003 or 0.001.
 * Product test: CspB leads by it, 0.436 (predicted near 0.54), Y-box-binding protein 1 0.374 (predicted 0.37), Y-box-binding protein 2 0.337. 24 products measured.
 * Best hit contact residues: 3PF5 B (CspB with RNA; rank 12, B 0.758, E 0.588, F 0.776): contact residues land on the target's K10, W11, N13, F18, F20, D29, F31, H33 (and Q to A at 63: class 0), as predicted (W11, F18, F20, F31, H33, K10 all in place with scores 0.85 to 0.98). Y-box 2 (7F3L) and Y-box 1 (5YTV) land on the same target positions and add N to K at 16 (score 0).
-* Credit rise of the unit: predicted 0.9 to 10; OBSERVED 31.04 (more partners and products measured: 13 partners, 24 products; ceiling 6399).
+* Credit rise of the unit: predicted 0.9 to 10; OBSERVED 31.04 (more partners and products measured: 13 partners, 24 products; max potential 6399).
 * RecA: predicted ADP, AGS, MG, DNA as partners, product test RecA 0.22 against RadA 0.08. Observed: the unit asked 160 files and found 262 hits with partners, 28 partner candidates measured (25 ligands, 1 nucleic acid: dna from 43 hits; MN 0.478 leads, then DTP 0.158, BEF 0.13, CA, POP, AGS 0.102, MG 0.101, ALF, GTP, ... ADP 0.067): DNA is NOT among the leading ones as predicted (its mean E is low), ADP at 0.067 is low. Product test: "Protein RecA" 0.203, RadA 0.075 (predicted 0.22 and 0.08: close; the leading hit 8GMS F with AGS has F 0.865, E 0.578, P-loop residues 69 to 74 in place).
 * Second-pdb100 behaviour: in both runs the model took the pdb100 search before the tool and never asked for site_correspondence on it (refused by construction).
 
@@ -388,14 +388,14 @@ after a second search). Now, as A101 (`a101_differential_credit.md`): entries un
 the test measures (whatever their kind: `product:`, `ligand:`, `nucleic_acid:`), the two with the highest scores before it (a tie by
 candidate key: `differential_credit.lead_pair`) earn `|d_A - d_B|` for that test, nothing for any other pair, nothing with fewer than two.
 A test has at most one differential row (`pair`, `value`, `difference`, `moves`). A102 has no cluster test and no dataset rule. Credit
-definition `a102_differential_credit_v4`; each action's ceiling `a102_ceiling_v2`. Scores do not change (only credit does).
+definition `a102_differential_credit_v4`; each action's max potential `a102_max_potential_v2`. Scores do not change (only credit does).
 
-Ceilings (proved in the docstrings of `differential_credit.py`):
+Max potentials (proved in the docstrings of `differential_credit.py`):
 
-* `test_ceiling` (`structure_search`): `w x ((1 if >= 2 listed products are measured) + the new ones)`, at most 1000 candidates in all.
-* `site_test_ceiling` (`site_correspondence`, and TEST 1 of `partner_contacts`): every candidate of the graded search's own test is
+* `test_max_potential` (`structure_search`): `w x ((1 if >= 2 listed products are measured) + the new ones)`, at most 1000 candidates in all.
+* `site_test_max_potential` (`site_correspondence`, and TEST 1 of `partner_contacts`): every candidate of the graded search's own test is
   listed, so at most `w` once (the top two's difference, two numbers in [0, w]), and 0 with fewer than two listed candidates.
-* `bound_partner_test_ceiling` (TEST 2 of `partner_contacts`): each unlisted possible partner enters with at most `w`, plus one pair
+* `bound_partner_test_max_potential` (TEST 2 of `partner_contacts`): each unlisted possible partner enters with at most `w`, plus one pair
   among the listed ones: `w (u + 1)` with two or more of them listed, else `w u`.
 
 Deleted: `vertex_maximum` and the closed pair-count forms `w (u + k^2 // 4)` and `m (m - 1) / 2`. `candidate_measurements.py`,
@@ -405,51 +405,51 @@ Deleted: `vertex_maximum` and the closed pair-count forms `w (u + k^2 // 4)` and
 
 `runs/a102_top_two_check/` (script `replay.py`, driver `go.sh`, output `table.txt`, `table_site.txt`): scratch copies of the stored real
 runs, the head's custody rebuilt before each unit, the credit counted under the old rule (equal to the journal at every unit) and the new
-rule, with the old and new ceilings. The site run RecA (`a102_site_ws_reca_1`) was made at commit `4f840abe6`, whose episode the present
+rule, with the old and new max potentials. The site run RecA (`a102_site_ws_reca_1`) was made at commit `4f840abe6`, whose episode the present
 tree cannot rebuild: it was replayed on that commit's tree (old) and on that tree with the new `differential_credit.py` (new). Final
 credits: CspA 338.78 -> 61.46; RecA (partner run) 30.64 -> 19.84; RecA (site run) 43.57 -> 6.31. The leading products and their scores are
 unchanged (CspA: CspB 2.0458, CspC 1.6636, Probable cold shock protein A 1.5651, Cold shock protein 1.5627, CspA 1.5174; RecA: Protein
-RecA 1.2471, Protein RecA 2 0.6147, ...). Every new rise is at or below its new ceiling. Per unit (chosen ceiling = the arguments the model
+RecA 1.2471, Protein RecA 2 0.6147, ...). Every new rise is at or below its new max potential. Per unit (chosen max potential = the arguments the model
 chose; with arguments `None` it was equal in every unit):
 
 ```
 ===== partner_ws_cspa_1 final old 338.7807 new 61.4642
  leading old [('Cold shock protein CspB', 2.0458), ('Cold shock-like protein CspC', 1.6636), ('Probable cold shock protein A', 1.5651), ('Cold shock protein', 1.5627), ('Cold shock protein CspA', 1.5174)]
  leading new [('Cold shock protein CspB', 2.0458), ('Cold shock-like protein CspC', 1.6636), ('Probable cold shock protein A', 1.5651), ('Cold shock protein', 1.5627), ('Cold shock protein CspA', 1.5174)]
-0 structure_search | old after 41.408 rise 41.408 journal {'credit': 41.408} | NEW after 41.408 rise 41.408 | ceil chosen old 1000.0 new 1000.0 | none old 1000.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 0, 'offered': {'structure_search': 1000.0}, 'chosen': {'action_type': 'structure_search', 'ceiling': 1000.0}, 'rise': 41.40795121466759}
+0 structure_search | old after 41.408 rise 41.408 journal {'credit': 41.408} | NEW after 41.408 rise 41.408 | ceil chosen old 1000.0 new 1000.0 | none old 1000.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 0, 'offered': {'structure_search': 1000.0}, 'chosen': {'action_type': 'structure_search', 'max_potential': 1000.0}, 'rise': 41.40795121466759}
      old pairs 0 old sum 0
-1 site_correspondence | old after 45.059 rise 3.651 journal {'credit': 45.059} | NEW after 41.408 rise 0.0 | ceil chosen old 4225.0 new 1.0 | none old 4225.0 new 1.0 | rise<=ceil True | journal ceil {'position': 1, 'offered': {'site_correspondence': 4225.0, 'structure_search': 9255.0}, 'chosen': {'action_type': 'site_correspondence', 'ceiling': 4225.0}, 'rise': 3.6510305790424695}
+1 site_correspondence | old after 45.059 rise 3.651 journal {'credit': 45.059} | NEW after 41.408 rise 0.0 | ceil chosen old 4225.0 new 1.0 | none old 4225.0 new 1.0 | rise<=ceil True | journal ceil {'position': 1, 'offered': {'site_correspondence': 4225.0, 'structure_search': 9255.0}, 'chosen': {'action_type': 'site_correspondence', 'max_potential': 4225.0}, 'rise': 3.6510305790424695}
      top two Protein lin-28 | Protein lin-28 homolog moves [0.0, 0.0] earned 0.0
      old pairs 666 old sum 3.651
-2 structure_search | old after 307.7405 rise 262.6816 journal {'credit': 307.7405} | NEW after 61.0427 rise 19.6348 | ceil chosen old 9255.0 new 1000.0 | none old 9255.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 2, 'offered': {'site_correspondence': 4225.0, 'structure_search': 9255.0}, 'chosen': {'action_type': 'structure_search', 'ceiling': 9255.0}, 'rise': 262.6815620897689}
+2 structure_search | old after 307.7405 rise 262.6816 journal {'credit': 307.7405} | NEW after 61.0427 rise 19.6348 | ceil chosen old 9255.0 new 1000.0 | none old 9255.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 2, 'offered': {'site_correspondence': 4225.0, 'structure_search': 9255.0}, 'chosen': {'action_type': 'structure_search', 'max_potential': 9255.0}, 'rise': 262.6815620897689}
      top two Probable cold shock protein A | Cold shock-like protein CspC moves [0.6546, 0.7573] earned 0.1027
      old pairs 1128 old sum 243.1495
-3 partner_contacts | old after 338.7807 rise 31.0402 journal {'credit': 338.7807} | NEW after 61.4642 rise 0.4215 | ceil chosen old 6399.0 new 80.0 | none old 6399.0 new 80.0 | rise<=ceil True | journal ceil {'position': 3, 'offered': {'partner_contacts': 6399.0, 'site_correspondence': 4225.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'partner_contacts', 'ceiling': 6399.0}, 'rise': 31.04017106840638}
+3 partner_contacts | old after 338.7807 rise 31.0402 journal {'credit': 338.7807} | NEW after 61.4642 rise 0.4215 | ceil chosen old 6399.0 new 80.0 | none old 6399.0 new 80.0 | rise<=ceil True | journal ceil {'position': 3, 'offered': {'partner_contacts': 6399.0, 'site_correspondence': 4225.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'partner_contacts', 'max_potential': 6399.0}, 'rise': 31.04017106840638}
      top two Cold shock protein CspB | Y-box-binding protein 1 moves [0.4359, 0.3741] earned 0.0618
      old pairs 276 old sum 30.6805
-4 site_correspondence | old after 338.7807 rise 0.0 journal {'credit': 338.7807} | NEW after 61.4642 rise 0.0 | ceil chosen old 4225.0 new 1.0 | none old 4225.0 new 1.0 | rise<=ceil True | journal ceil {'position': 4, 'offered': {'site_correspondence': 4225.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'site_correspondence', 'ceiling': 4225.0}, 'rise': 0.0}
+4 site_correspondence | old after 338.7807 rise 0.0 journal {'credit': 338.7807} | NEW after 61.4642 rise 0.0 | ceil chosen old 4225.0 new 1.0 | none old 4225.0 new 1.0 | rise<=ceil True | journal ceil {'position': 4, 'offered': {'site_correspondence': 4225.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'site_correspondence', 'max_potential': 4225.0}, 'rise': 0.0}
      old pairs 0 old sum 0
 ===== partner_ws_reca_1 final old 30.6376 new 19.8396
  leading old [('Protein RecA', 1.2471), ('Protein RecA 2', 0.6147), ('DNA repair and recombination protein Rad', 0.5814), ('DNA repair and recombination protein Rad', 0.5625), ('Protein RecA 1', 0.5486)]
  leading new [('Protein RecA', 1.2471), ('Protein RecA 2', 0.6147), ('DNA repair and recombination protein Rad', 0.5814), ('DNA repair and recombination protein Rad', 0.5625), ('Protein RecA 1', 0.5486)]
-0 structure_search | old after 6.2504 rise 6.2504 journal {'credit': 6.2504} | NEW after 6.2504 rise 6.2504 | ceil chosen old 1000.0 new 1000.0 | none old 1000.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 0, 'offered': {'structure_search': 1000.0}, 'chosen': {'action_type': 'structure_search', 'ceiling': 1000.0}, 'rise': 6.2503909646924924}
+0 structure_search | old after 6.2504 rise 6.2504 journal {'credit': 6.2504} | NEW after 6.2504 rise 6.2504 | ceil chosen old 1000.0 new 1000.0 | none old 1000.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 0, 'offered': {'structure_search': 1000.0}, 'chosen': {'action_type': 'structure_search', 'max_potential': 1000.0}, 'rise': 6.2503909646924924}
      old pairs 0 old sum 0
-1 structure_search | old after 18.931 rise 12.6806 journal {'credit': 18.931} | NEW after 17.4848 rise 11.2344 | ceil chosen old 1135.0 new 1000.0 | none old 1135.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 1, 'offered': {'site_correspondence': 81.0, 'structure_search': 1135.0}, 'chosen': {'action_type': 'structure_search', 'ceiling': 1135.0}, 'rise': 12.680590404717595}
+1 structure_search | old after 18.931 rise 12.6806 journal {'credit': 18.931} | NEW after 17.4848 rise 11.2344 | ceil chosen old 1135.0 new 1000.0 | none old 1135.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 1, 'offered': {'site_correspondence': 81.0, 'structure_search': 1135.0}, 'chosen': {'action_type': 'structure_search', 'max_potential': 1135.0}, 'rise': 12.680590404717595}
      top two Protein RecA | DNA repair and recombination protein Rad moves [0.4317, 0.2682] earned 0.1635
      old pairs 10 old sum 1.6097
-2 partner_contacts | old after 30.6376 rise 11.7066 journal {'credit': 30.6376} | NEW after 19.8396 rise 2.3549 | ceil chosen old 2776.0 new 73.0 | none old 2776.0 new 73.0 | rise<=ceil True | journal ceil {'position': 2, 'offered': {'partner_contacts': 2776.0, 'site_correspondence': 81.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'partner_contacts', 'ceiling': 2776.0}, 'rise': 11.706593112234213}
+2 partner_contacts | old after 30.6376 rise 11.7066 journal {'credit': 30.6376} | NEW after 19.8396 rise 2.3549 | ceil chosen old 2776.0 new 73.0 | none old 2776.0 new 73.0 | rise<=ceil True | journal ceil {'position': 2, 'offered': {'partner_contacts': 2776.0, 'site_correspondence': 81.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'partner_contacts', 'max_potential': 2776.0}, 'rise': 11.706593112234213}
      top two Protein RecA | DNA repair and recombination protein Rad moves [0.2028, 0.0748] earned 0.1279
      old pairs 231 old sum 9.4797
 
 ===== site_ws_reca_1 final old 43.5737 new 6.311
  leading old [('Protein RecA 2', 1.2103), ('Protein RecA', 1.1475), ('Mitochondrial DNA repair protein recA ho', 1.043), ('Protein RecA 1', 1.0007), ('DNA repair protein recA homolog 1, chlor', 0.9195)]
  leading new [('Protein RecA 2', 1.2103), ('Protein RecA', 1.1475), ('Mitochondrial DNA repair protein recA ho', 1.043), ('Protein RecA 1', 1.0007), ('DNA repair protein recA homolog 1, chlor', 0.9195)]
-0 structure_search | old after 6.2504 rise 6.2504 journal {'credit': 6.2504} | NEW after 6.2504 rise 6.2504 | ceil chosen old 1000.0 new 1000.0 | none old 1000.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 0, 'offered': {'structure_search': 1000.0}, 'chosen': {'action_type': 'structure_search', 'ceiling': 1000.0}, 'rise': 6.2503909646924924}
+0 structure_search | old after 6.2504 rise 6.2504 journal {'credit': 6.2504} | NEW after 6.2504 rise 6.2504 | ceil chosen old 1000.0 new 1000.0 | none old 1000.0 new 1000.0 | rise<=ceil True | journal ceil {'position': 0, 'offered': {'structure_search': 1000.0}, 'chosen': {'action_type': 'structure_search', 'max_potential': 1000.0}, 'rise': 6.2503909646924924}
      old pairs 0 old sum 0
-1 site_correspondence | old after 43.5737 rise 37.3233 journal {'credit': 43.5737} | NEW after 6.311 rise 0.0606 | ceil chosen old 81.0 new 1.0 | none old 81.0 new 1.0 | rise<=ceil True | journal ceil {'position': 1, 'offered': {'site_correspondence': 81.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'site_correspondence', 'ceiling': 81.0}, 'rise': 37.323328122497436}
+1 site_correspondence | old after 43.5737 rise 37.3233 journal {'credit': 43.5737} | NEW after 6.311 rise 0.0606 | ceil chosen old 81.0 new 1.0 | none old 81.0 new 1.0 | rise<=ceil True | journal ceil {'position': 1, 'offered': {'site_correspondence': 81.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'site_correspondence', 'max_potential': 81.0}, 'rise': 37.323328122497436}
      top two Protein RecA 2 | Protein RecA moves [0.5956, 0.5349] earned 0.0606
      old pairs 153 old sum 37.3233
-2 site_correspondence | old after 43.5737 rise 0.0 journal {'credit': 43.5737} | NEW after 6.311 rise 0.0 | ceil chosen old 81.0 new 1.0 | none old 81.0 new 1.0 | rise<=ceil True | journal ceil {'position': 2, 'offered': {'site_correspondence': 81.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'site_correspondence', 'ceiling': 81.0}, 'rise': 0.0}
+2 site_correspondence | old after 43.5737 rise 0.0 journal {'credit': 43.5737} | NEW after 6.311 rise 0.0 | ceil chosen old 81.0 new 1.0 | none old 81.0 new 1.0 | rise<=ceil True | journal ceil {'position': 2, 'offered': {'site_correspondence': 81.0, 'structure_search': 0.0}, 'chosen': {'action_type': 'site_correspondence', 'max_potential': 81.0}, 'rise': 0.0}
      old pairs 0 old sum 0
 ```
 
@@ -458,12 +458,12 @@ chose; with arguments `None` it was equal in every unit):
 Two real runs of the head, each a fresh workspace and run id (builder: the scratchpad `build_ws_top2.py`, `build_ws2.py` with the names and the
 rate changed). Predictions written first (`runs/top2_notes/predictions.md`): CspA near 61.5, RecA near 19.8 if the head took the earlier runs'
 actions. Both: exit 0, empty `stderr.log`, `ended_by` `yield_stop`, no `action_forecast_not_worth_its_cost` refusal, no abandoned receipt, credit
-never falls, no rise above its unit's ceiling, journal credit equal to the completion credit, 2 Foldseek tickets each. Read from the journals by
+never falls, no rise above its unit's max potential, journal credit equal to the completion credit, 2 Foldseek tickets each. Read from the journals by
 the lead and again by an independent read-only check.
 
 CspA: workspace `runs/top2_a102_ws_cspa`, run dir `runs/top2_a102_run_cspa_da6bb7f78`, run id `top2_a102_cspa`, 741 s, 14 model calls, credit 55.14.
 
-| unit | action | ceiling | rise | credit after | unit s |
+| unit | action | max potential | rise | credit after | unit s |
 |---|---|---|---|---|---|
 | 0 | `structure_search` | 1000 | 26.287 | 26.287 | 132.6 |
 | 1 | `structure_search` (the second database) | 1000 | 28.501 | 54.788 | 135.3 |
@@ -473,7 +473,7 @@ CspA: workspace `runs/top2_a102_ws_cspa`, run dir `runs/top2_a102_run_cspa_da6bb
 
 RecA: workspace `runs/top2_a102_ws_reca`, run dir `runs/top2_a102_run_reca_da6bb7f78`, run id `top2_a102_reca`, 663 s, 13 model calls, credit 17.49.
 
-| unit | action | ceiling | rise | credit after | unit s |
+| unit | action | max potential | rise | credit after | unit s |
 |---|---|---|---|---|---|
 | 0 | `structure_search`, parked at `launched` (pending) | 1000 | 0 | 0 | 32.5 |
 | 1 | `structure_search`, the resume of unit 0 | 1000 | 12.249 | 12.249 | 254.2 |
@@ -486,8 +486,8 @@ First exercised in a real run here: a parked search (`until` `launched`) and its
 
 * `partner_contacts` under the top-two rule. CspA unit 2 measured 47 product candidates and 35 partner candidates; its rise 0.2193 is four partner
   entries (rna 0.1040, dna 0.0243, MG 0.0210, VDY 0.0024; sum 0.1517) plus one differential, CspB against Y-box-binding protein 2
-  (0.4530 - 0.3854 = 0.0676). Forecast before it: 24.5 (half its ceiling 49, no history) over 691 s. With that one row in the ledger the RecA run
-  forecast `partner_contacts` at 0.327 against a threshold of 0.934 and never ran it (its ceiling there 73). In the earlier RecA run this was the
+  (0.4530 - 0.3854 = 0.0676). Forecast before it: 24.5 (half its max potential 49, no history) over 691 s. With that one row in the ledger the RecA run
+  forecast `partner_contacts` at 0.327 against a threshold of 0.934 and never ran it (its max potential there 73). In the earlier RecA run this was the
   test that found the P-loop with ATP-gamma-S (8GMS); the replay of that run under the top-two rule gave its unit a rise of 2.35. So with the
   present credit and rate the head does not run the partner test once the ledger holds the CspA row. Open, the owner's to decide; nothing was changed.
 * The true protein is not the leading product for CspA: Cold shock protein CspB 2.055, Cold shock-like protein CspC 1.624, Probable cold shock

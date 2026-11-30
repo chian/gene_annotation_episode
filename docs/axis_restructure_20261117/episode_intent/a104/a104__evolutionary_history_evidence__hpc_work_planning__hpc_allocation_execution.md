@@ -149,7 +149,7 @@ continuation evidence from `continuation_for_action`:
 - remaining obligations;
 - pending allocations: collect upper bound for terminal or ready outputs, otherwise a `choose_schedule` valuation;
 - deduplicated pending values;
-- `active_credit_ceiling = 0` when all remaining obligations are pending, there are no new training cases, and every candidate is single-unit;
+- `active_credit_max_potential = 0` when all remaining obligations are pending, there are no new training cases, and every candidate is single-unit;
 - `active_history_indices`, which excludes passive monitor/wait/results actions.
 
 Current-runner closest: **completion with a target**, where the target is the commission's remaining obligation credit, with a continuation

@@ -34,7 +34,7 @@ def credit(summary, records):
     return newly_stated_share(summary['counts'])
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` with ``arguments`` is taken as the next unit.
 
     The episode has one action, ``extract``, whatever its arguments: it holds one record for each experiment type the model named (none when it named none),

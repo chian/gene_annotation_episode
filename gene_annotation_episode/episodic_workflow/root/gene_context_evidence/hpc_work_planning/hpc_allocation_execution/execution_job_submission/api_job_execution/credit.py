@@ -10,7 +10,7 @@ handoff (the completion controller then raises)."""
 from method_loop import UNBOUNDED
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The capabilities and the lookups earn nothing; an operation or a wait can acquire any number of records."""
     if action_type in ('api_operation', 'wait_for_service_job'):
         return UNBOUNDED

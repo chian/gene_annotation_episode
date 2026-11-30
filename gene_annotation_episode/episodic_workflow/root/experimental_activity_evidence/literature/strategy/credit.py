@@ -18,7 +18,7 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if the action ``action_type`` is the next unit.
 
     * ``web_search``: its pages can return a result stronger or closer than the best held, by an amount nothing held now

@@ -10,7 +10,7 @@ def credit(summary, records):
     return summary['progress']['credit']
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``exec_command`` is the next unit: the credits of the requirements not
     satisfied now, each of which one command can satisfy (each credit is at least zero)."""
     return math.fsum(item['credit'] for item in summary['progress']['requirements'] if not item['satisfied'])

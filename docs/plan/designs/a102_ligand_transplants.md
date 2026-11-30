@@ -66,19 +66,19 @@ Recorded as facts: `alphafill_version`, `date`, the model file AlphaFill used (A
 version differs from the held model's. Only AlphaFill's numbers are used, never its coordinates, so the held model's frame does
 not enter.
 
-## Test, weight, credit, ceiling
+## Test, weight, credit, max potential
 
 Test name `ligand_transplant:alphafill@<source>`; family `ligand_transplant`, `TYPICAL_STRONG_VALUE` 1.0 until real runs give
 the family's typical strong value (as the other families). Credit is the head's unchanged top-two rule: a ligand first valued
 here earns its entry once; if the test measures at least two ligand candidates listed before it, the top two earn the
 difference of their moves.
 
-Ceiling, proved: every candidate is a non-additive compound AlphaFill can transplant, and AlphaFill transplants a fixed list
+Max potential, proved: every candidate is a non-additive compound AlphaFill can transplant, and AlphaFill transplants a fixed list
 ("Currently, we are transplanting 2,694 different compounds", paper); the unit raises if a response holds more distinct
 non-additive compounds than that, so the bound holds by construction. A value is at most 1, so the entries of new candidates
-are at most `w x ELIGIBLE_COMPOUNDS` and the one differential at most `w`: `ligand_transplant_test_ceiling = w x (2694 + 1)`
+are at most `w x ELIGIBLE_COMPOUNDS` and the one differential at most `w`: `ligand_transplant_test_max_potential = w x (2694 + 1)`
 when at least two ligand candidates are listed, else `w x 2694`; 0 once the test has been run for the held model. The bound is
-constant and loose (RecA: 14 candidates); with a constant ceiling the forecast (share x ceiling) is the mean past gain.
+constant and loose (RecA: 14 candidates); with a constant max potential the forecast (share x max potential) is the mean past gain.
 
 ## Records
 
@@ -112,9 +112,9 @@ RecA (P0A7G6): 33 transplants, 5 additive (NA), 14 candidates; CspA (P0A9X9): `n
 | ligand:DTP | 2 | 0.4530 | 1UBG A, 0.835 A, 0.293 A |
 | ligand:TYD | 1 | 0.3596 | 5LKM A, 0.557 A, 0.651 A |
 
-Predicted rise when no ligand is listed before: the sum, 10.5648 (no differential), at or below the ceiling 2694 w (w = 1). With
+Predicted rise when no ligand is listed before: the sum, 10.5648 (no differential), at or below the max potential 2694 w (w = 1). With
 ligand:ADP (0.8) and ligand:MG (0.3) listed before: the 12 new entries 8.8209 + one differential |0.7442 - 0.9997| = 0.2554 = 9.0763
-(ceiling 2695 w). CspA: 0.
+(max potential 2695 w). CspA: 0.
 
 ## Direct check (not a real run)
 
@@ -124,24 +124,24 @@ Run through the launcher (`runs/a102_ligand_transplants_check`), script outside 
   the ANP row has analogue ATP and 14 target residues 68-75, 97, 101, 104, 263, 265, 266, as the notes record), on
   `alphafill_P0A9X9.json` (`no_transplants`, no rows) and on the not-found body (`no_alphafill_entry`).
 * The credit (`differential_credit`) over the RecA candidates as one test: no ligand before, credit 10.564769 = the sum, no
-  differential, below the ceiling 2694.0; with ligand:ADP and ligand:MG listed before by an earlier test, exactly one differential,
-  of that pair (moves 0.7442 and 0.9997, value 0.2554), rise 9.076339 = 8.820895 + 0.255445; ceiling 2695.0.
+  differential, below the max potential 2694.0; with ligand:ADP and ligand:MG listed before by an earlier test, exactly one differential,
+  of that pair (moves 0.7442 and 0.9997, value 0.2554), rise 9.076339 = 8.820895 + 0.255445; max potential 2695.0.
 * Live: `fetch_alphafill('P0A7G6')`: 200, 141,905 bytes, 21 hits, AlphaFill 2.1.1, graded to the same 33 rows, 5 additive, 14
   candidates; `fetch_alphafill('ZZZZZ9')`: 404, `no_alphafill_entry`.
 * The head's check and options on a made-up summary: an AlphaFold DB model is offered once; an ESMFold model, an unknown model and a
   model already tested are refused with the fix list. All edited modules and the head episode import.
 * Not verified: the unit `ligand_transplants` against a real store (custody writes), the model's choice of the tool, the forecast
-  controller with the new ceiling version (`a102_ceiling_v1`).
+  controller with the new max potential version (`a102_max_potential_v1`).
 
 ## Real runs (2026-11-21; head from pinned worktrees, real model and services, exchange rate 0.002, fresh workspace and run id each)
 
-All three: exit 0, empty `stderr.log`, `ended_by` `yield_stop`, no `action_forecast_not_worth_its_cost` refusal, no rise above a ceiling.
+All three: exit 0, empty `stderr.log`, `ended_by` `yield_stop`, no `action_forecast_not_worth_its_cost` refusal, no rise above a max potential.
 Read from the journals by the lead; no independent check yet.
 
 RecA, worktree `gae_lt_6976e24d5`: workspace `runs/a102_lt_ws_reca`, run dir `runs/a102_lt_run_reca_6976e24d5`, run id `a102_lt_reca_1`,
 1020 s, credit 29.05. Predicted for the tool: +10.56.
 
-| unit | action | ceiling | rise | credit after | unit s |
+| unit | action | max_potential | rise | credit after | unit s |
 |---|---|---|---|---|---|
 | 0 | `structure_search` | 1000 | 6.250 | 6.250 | 320.4 |
 | 1 | `structure_search` (second database) | 1000 | 11.234 | 17.485 | 274.3 |
@@ -150,7 +150,7 @@ RecA, worktree `gae_lt_6976e24d5`: workspace `runs/a102_lt_ws_reca`, run dir `ru
 | 4 | `site_correspondence` | 1 | 0.061 | 29.047 | 38.8 |
 
 The tool's rise equals the prediction (14 entries, no ligand listed before). `partner_contacts` ran: the credit definition changed
-with the new family (v5), so the ledger rows of the old definition were not read and its forecast was half its ceiling; it earned
+with the new family (v5), so the ledger rows of the old definition were not read and its forecast was half its max potential; it earned
 0.936, the ligands being listed before it. Leading product Protein RecA 1.782. Ligands at the end: MN 1.432 (transplant 0.954,
 bound partner 0.478), MG 1.100, CA 1.085, ALF 1.060, POP 0.974, D48 0.902, ADP 0.811, ..., ANP 0.674, DTP 0.611, AGS 0.102 (bound
 partner only). The nucleotide does not lead: a metal ion collides with little and fits well wherever a homolog holds one, and the
@@ -168,7 +168,7 @@ recommendation).
 CspA, second run, worktree `gae_lt_7adfe873b`: workspace `runs/a102_lt_ws_cspa_2`, run dir `runs/a102_lt_run_cspa_2_7adfe873b`, run id
 `a102_lt_cspa_2`, 672 s, credit 61.50. The child took the `alphafold_db` model.
 
-| unit | action | ceiling | rise | credit after | unit s |
+| unit | action | max_potential | rise | credit after | unit s |
 |---|---|---|---|---|---|
 | 0 | `structure_search`, parked at `launched` (pending) | 1000 | 0 | 0 | 35.6 |
 | 1 | `ligand_transplants` (`no_transplants`, 0 hits, 0 candidates) | 2694 | 0 | 0 | 7.6 |

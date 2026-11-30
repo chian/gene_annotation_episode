@@ -208,7 +208,7 @@ def test_the_credit_is_the_evidence_the_held_sheet_adds_over_the_given_sheet_add
     assert credit_module.credit(held(['given', 'other'], ['given']), records) == 0.0      # another annotation adds nothing
     offered = types.SimpleNamespace(settings={})
     run_search_summary = {'pending_search': 'src_1', 'pending_listing': None}
-    assert credit_module.ceiling(run_search_summary, None, 'run_search', None, offered) == 0.0
+    assert credit_module.max_potential(run_search_summary, None, 'run_search', None, offered) == 0.0
     page_summary = {'pending_search': None, 'pending_listing': None, 'search_assessment_ref': 'a', 'search_result_candidates': ['x'],
                     'pending_page': {'hit': 'PMC1'}, 'input_list': []}
-    assert credit_module.ceiling(page_summary, None, 'page', None, offered) is UNBOUNDED
+    assert credit_module.max_potential(page_summary, None, 'page', None, offered) is UNBOUNDED

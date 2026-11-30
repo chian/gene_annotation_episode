@@ -54,7 +54,7 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken as the next unit. A leaf child saves graded sheets that
     count as many observations as its text holds, with no finite bound the page can state: ``UNBOUNDED``. ``assess_content``
     (Jev's measurement) saves no sheet: 0. ``action_type`` is the name the runner records, a tool name (``task.TOOLS``) or a
@@ -64,4 +64,4 @@ def ceiling(summary, records, action_type, arguments, ctx):
         return UNBOUNDED
     if action_type in episode_task.TOOLS:
         return 0.0
-    raise ValueError('ceiling_unknown_action_type:' + repr(action_type))
+    raise ValueError('max_potential_unknown_action_type:' + repr(action_type))

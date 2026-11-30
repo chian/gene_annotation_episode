@@ -68,7 +68,7 @@ The kinds of held graded source read, by the content of their retained sheet:
   names its search as its dataset (``alignment_dataset``): all the alignments of one search together earn the largest test credit
   among them (the one-credit-for-one-dataset rule of ``differential_credit``; a later alignment earns only what beats the best, a
   replicate 0), and a candidate's value on the msa sheet from one search is the largest over that search's alignments. Not capped
-  at 1. ``dataset_bests`` gives each dataset's best so far (what the ceiling reads).
+  at 1. ``dataset_bests`` gives each dataset's best so far (what the max potential reads).
 * a graded clustering (``cluster_sheet``, the all-vs-all child): test ``cluster:<method>`` (``cluster:mcl``; one test per
   graded clustering, as every test is named, so ``@<source>`` follows); the sheet's groups are the candidate groups (the
   sequences of one ``product`` candidate in the set; the target is in no group), and for each candidate group with a sequence
@@ -82,7 +82,7 @@ The kinds of held graded source read, by the content of their retained sheet:
   clusterings of one dataset together earn the largest test credit among them (a later one earns only its improvement over the
   best so far; a replicate earns 0), and a candidate's value on the cluster sheet from one dataset is its largest value over
   that dataset's clusterings (``differential_credit``). ``dataset_bests`` gives each dataset's best so far (what the
-  ceiling reads).
+  max potential reads).
 * a MetaCATS report (``metacats_sheet``): the owner (2026-11-21): "It's wrong that it has no credit. i told you it gains
   credit by confirming conserved sites in comparison to a gene family." MetaCATS ran on a held alignment with the alignment's
   candidate groups (each group one product candidate's reference sequences, a gene family) and reports the alignment positions
@@ -102,7 +102,7 @@ The kinds of held graded source read, by the content of their retained sheet:
   measurement: value = (those new positions) / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT``; it
   also records ``new_positions`` and ``covered_positions``. A report on another alignment that confirms sites only on
   positions already covered earns nothing. ``unconfirmed_positions`` gives, for an alignment, the number of positions
-  each candidate's matched stretches cover that no held report covered (what the ceiling reads).
+  each candidate's matched stretches cover that no held report covered (what the max potential reads).
 
 A candidate is identified by its vocabulary and its identifier (its name when it has none). Candidates of different
 vocabularies are different candidates: nothing merges a family with a product or a sequence.
@@ -458,7 +458,7 @@ def candidate_measurements(reader, scope, sources):
 
 def candidate_standing(reader, scope, sources):
     """Where each candidate stands, per target of the scope (``{target: differential_credit.standing(its
-    measurements)}``), after the graded ``sources``: what a further test's ceiling is computed from."""
+    measurements)}``), after the graded ``sources``: what a further test's max potential is computed from."""
     measurements = _read(reader, scope, sources)[0]
     return {target: standing(rows) for target, rows in _by(measurements, 'target').items()}
 

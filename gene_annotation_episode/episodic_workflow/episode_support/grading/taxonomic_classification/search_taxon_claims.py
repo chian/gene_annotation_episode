@@ -30,8 +30,8 @@ of positions for (its traceback was not complete: the counts are ``None``) is co
 used.
 
 The value a claim carries into the scoring sheet (``bit``): its value, and the bits of one search sum to at most 1 (the
-ceiling proof of the scoring sheet needs it): when the values of a search sum above 1, each is divided by their sum. The
-owner, on the closeness times the share covered: "you have the right directionality. the exact numbers and constants will
+max potential proof of the scoring sheet needs it): when the values of a search sum above 1, each is divided by their
+sum. The owner, on the closeness times the share covered: "you have the right directionality. the exact numbers and constants will
 have to be decided as we tune." A starting rule of 2026-11-25 with no run behind it, to be tuned.
 
 What a search can speak of (``covers``): the top taxa of the set of genomes its database is made from

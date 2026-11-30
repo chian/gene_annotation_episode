@@ -138,7 +138,7 @@ def standing(measurements):
             for candidate, kinds in sheets.items()}
 
 
-def test_ceiling(held, measurable, family, unseen=0, limit=None):
+def test_max_potential(held, measurable, family, unseen=0, limit=None):
     """The most one further structure-search test can add to the credit of one target, from where the list stands: a PROVED
     maximum.
 
@@ -166,7 +166,7 @@ def test_ceiling(held, measurable, family, unseen=0, limit=None):
     return weight * float(max((1 if m >= 2 else 0) + min(limit - m, new) for m in range(min(limit, count) + 1)))
 
 
-def site_test_ceiling(held, candidates):
+def site_test_max_potential(held, candidates):
     """The most one ``site_correspondence`` test can add to the credit of one target, from where the list stands: a PROVED maximum
     (``held`` is ``standing`` of the target; ``candidates``: the identifiers of the candidates of the graded search it grades, which
     all have a mean B on the search's own test).
@@ -185,7 +185,7 @@ def site_test_ceiling(held, candidates):
     return weight * float(1 if listed >= 2 else 0)
 
 
-def bound_partner_test_ceiling(held, possible_partners):
+def bound_partner_test_max_potential(held, possible_partners):
     """The most one ``bound_partner`` test (``partner_contacts``) can add to the credit of one target, from where the list stands: a
     PROVED maximum (``held`` is ``standing`` of the target), given the SET of partner candidates the search's solved entries make
     possible (``possible_partners``: the keys ``ligand:<component id>`` and ``nucleic_acid:dna|rna`` that ``partner_contacts.
@@ -212,7 +212,7 @@ def bound_partner_test_ceiling(held, possible_partners):
     return weight * float(len(candidates) - listed + (1 if listed >= 2 else 0))
 
 
-def ligand_transplant_test_ceiling(held):
+def ligand_transplant_test_max_potential(held):
     """The most one ``ligand_transplant`` test (``ligand_transplants``) can add to the credit of one target, from where the list
     stands: a PROVED maximum (``held`` is ``standing`` of the target).
 
@@ -231,7 +231,7 @@ def ligand_transplant_test_ceiling(held):
     return weight * float(ELIGIBLE_COMPOUNDS + (1 if listed >= 2 else 0))
 
 
-def rna_family_scan_test_ceiling(families, scanned):
+def rna_family_scan_test_max_potential(families, scanned):
     """The most one ``rna_family_scan`` test can add to the credit of one target: a PROVED maximum (``families``: the number of
     families in the covariance database the scan is made against; ``scanned``: whether the target already has a scan).
 
@@ -240,13 +240,13 @@ def rna_family_scan_test_ceiling(families, scanned):
     hit, ``x^2 / (1 + x^2)`` with ``x`` = bits over GA, which is below 1 (and at least one half, as every hit has at least GA bits), so
     the family weight ``w`` times it is in (0, w). No ``rna_family`` candidate can be listed before this test, since no other test
     measures them but the agreement test, which needs a scan, and a target has one scan (a second is refused by the request check; the
-    ceiling of the target scanned is 0). So the test admits every candidate it measures (each an entry of at most ``w``) and earns no
+    max potential of the target scanned is 0). So the test admits every candidate it measures (each an entry of at most ``w``) and earns no
     differential (a differential needs two candidates listed before the test), and nothing else. The bound is ``w x families``. It is
     constant and loose, not tight (a sequence of one structured RNA hits a handful of the families). 0 once the target is scanned."""
     return 0.0 if scanned else SHEET_WEIGHT['rna_family_scan'] * float(families)
 
 
-def rna_structure_agreement_test_ceiling(scan_families):
+def rna_structure_agreement_test_max_potential(scan_families):
     """The most one ``rna_structure_agreement`` test can add to the credit of one target: a PROVED maximum (``scan_families``: the
     number of families the held scan being tested lists, all listed candidates since each has a hit value above zero).
 
@@ -259,7 +259,7 @@ def rna_structure_agreement_test_ceiling(scan_families):
     return SHEET_WEIGHT['rna_structure_agreement'] * float(1 if scan_families >= 2 else 0)
 
 
-def partner_cofolding_test_ceiling(held, ligands):
+def partner_cofolding_test_max_potential(held, ligands):
     """The most one ``partner_cofolding`` test can add to the credit of one target, from where the list stands: a PROVED maximum
     (``held`` is ``standing`` of the target; ``ligands``: the identifiers (``ligand:<component id>``) of the ligands the test is
     commissioned with).

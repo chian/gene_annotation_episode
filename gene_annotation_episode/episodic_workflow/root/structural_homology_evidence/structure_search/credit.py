@@ -12,7 +12,7 @@ def credit(summary, records):
     return bounded_credit(summary, records, PROVIDER)
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is taken as the next unit (``arguments`` None: over every
     arguments it can take now; the bound does not depend on the arguments, so a given ``arguments`` gets the same figure).
 
@@ -20,7 +20,7 @@ def ceiling(summary, records, action_type, arguments, ctx):
     commission: a model obtained (model_unit), an estimate held (information_unit), the job launched (handoff_unit), the job
     known ended (information_unit) and the graded result held (graded_unit; only when ``until`` is ``extracted``). A unit can
     add at most the terms it can still newly earn; each action's check refuses it outside one state, and a refused action has
-    ceiling 0.
+    max potential 0.
 
     * ``get_model``: the model term, once: model_unit, only while a source is offered (no model held, the source not tried; a
       commission that passed a model or resumed a job offers none) and none is held. A source that answers ``not_found`` holds

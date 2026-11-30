@@ -143,7 +143,7 @@ def test_the_search_runs_then_jev_measures_then_the_model_picks_then_code_commis
     assert schema['properties']['selection']['anyOf'][0]['properties']['arguments']['properties']['hit']['enum'] == [
         'PMC1', 'PMC2']
     assert set(task.TOOLS) == {'run_search', 'assess_search_results', 'fetch_search_hit'}
-    assert [credit.ceiling(None, None, name, None, None) for name in
+    assert [credit.max_potential(None, None, name, None, None) for name in
             ('run_search', 'assess_search_results', 'fetch_search_hit', 'source_evidence_examination')] == [
         0.0, 0.0, 0.0, credit.UNBOUNDED]
     with pytest.raises(LookupError, match='no_hit_left_to_offer'):

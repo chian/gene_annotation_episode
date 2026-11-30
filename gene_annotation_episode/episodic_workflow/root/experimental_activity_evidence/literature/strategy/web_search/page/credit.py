@@ -25,17 +25,17 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the episode's credit can rise if ``action_type`` is taken as the next unit (``arguments`` None: over
     every arguments that type can take now). The credit is ``credit_unit`` times the largest credit of a sheet update so far, at
     most 1 (the mean over the classes of R(after) - R(before) with R in [0, 1]), so a rise is at most ``credit_unit``
     minus the credit held now (not
     below 0). Only a leaf child, ``chunk``, ``table`` or ``report``, and ``update_sheet`` (with a leaf record held; without
-    one a sheet update cannot exist) can raise it; ``assess_content`` has ceiling 0. ``action_type`` is the name the runner
-    records: a tool name (``task.TOOLS``) or a child slot (``task.CHILD_SLOTS``); any other name raises."""
+    one a sheet update cannot exist) can raise it; ``assess_content`` has max potential 0.
+    ``action_type`` is the name the runner records: a tool name (``task.TOOLS``) or a child slot (``task.CHILD_SLOTS``); any other name raises."""
     from . import task as episode_task
     if action_type not in episode_task.TOOLS and action_type not in episode_task.CHILD_SLOTS:
-        raise ValueError('ceiling_unknown_action_type:' + repr(action_type))
+        raise ValueError('max_potential_unknown_action_type:' + repr(action_type))
     if action_type in episode_task.CHILD_SLOTS or (action_type == 'update_sheet' and summary['unused_leaf_record_refs']):
         return max(0.0, summary['task']['credit_unit'] - credit(summary, records))
     return 0.0

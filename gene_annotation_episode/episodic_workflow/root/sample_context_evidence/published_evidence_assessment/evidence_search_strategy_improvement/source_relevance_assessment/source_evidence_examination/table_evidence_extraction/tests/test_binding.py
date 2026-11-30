@@ -97,15 +97,15 @@ def test_the_return_declares_credit_and_finding_as_required_and_the_leads_and_ce
         'literature_source_lead_dispositions', 'literature_a108_grading_cells'}
 
 
-def test_the_credit_counts_nothing_without_a_graded_sheet_and_the_ceiling_of_the_extraction_is_unbounded():
+def test_the_credit_counts_nothing_without_a_graded_sheet_and_the_max_potential_of_the_extraction_is_unbounded():
     credit_module = importlib.import_module(PACKAGE + '.credit')
-    assert EPISODE.credit is credit_module.credit and EPISODE.ceiling is credit_module.ceiling
+    assert EPISODE.credit is credit_module.credit and EPISODE.max_potential is credit_module.max_potential
     summary = {'task': {**TASK, 'credit_unit': 2.0}, 'task_key': 'A108:verified_source_leads', 'source_leads': [],
                'proposed_annotation_ref': 'hyp_1', 'scope': {'subject_refs': ['sub_1']},
                'finding': {'grading_sheets': []}}
     assert credit_module.credit(summary, None) == 0
-    assert credit_module.ceiling(summary, None, 'extract', None, None) == credit_module.UNBOUNDED
-    assert credit_module.ceiling(summary, None, 'source_read', None, None) == 0.0
+    assert credit_module.max_potential(summary, None, 'extract', None, None) == credit_module.UNBOUNDED
+    assert credit_module.max_potential(summary, None, 'source_read', None, None) == 0.0
 
 
 def test_the_controller_counts_the_one_region_to_do():

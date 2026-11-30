@@ -102,7 +102,7 @@ none; launch-local credits are not added again.
 `YieldController(epoch, initial_credit, cutoff, YieldParameters(**parameters), estimate_with_context=
 HPCContinuationEstimator(verify).with_continuation_cost(cutoff))`. `continuation_for_action` writes per-action
 evidence: remaining obligations, pending value per obligation (collect upper bound when outputs await acceptance;
-`choose_schedule` valuation when running), active credit ceiling 0 when everything remaining is pending and no new
+`choose_schedule` valuation when running), active credit max potential 0 when everything remaining is pending and no new
 training cases, active history indices. New-layout estimator: **completion with a target** (remaining obligations);
 settings per commission: `cutoff`, `parameters`.
 
@@ -169,7 +169,7 @@ fact-sourced fields to equal recorded facts; `hpc_model` refs resolve to ledger 
 | `to_parent.py` | 41 | Facts hpc_credit, hpc_model_ref, hpc_accepted_obligations, hpc_result_refs; hpc_model resolution; fact fields must equal recorded facts. | import:communication, import:episode_bindings |
 | `waiting.py` | 50 | activity_advice from the latest iterator estimate (wait/collect suggestion); hpc.monitor.wait via the cron controller (collect now when terminal or outputs ready; otherwise reserve, wait, observe once). | import:hpc_monitoring, runtime_observations |
 | `work_operations.py` | 54 | Tool catalog hpc.read, hpc.compare, hpc.history.refresh (with memory), hpc.discovery.run, hpc.candidate.propose, hpc.queue.observe, hpc.plan, hpc.handoff, hpc.monitor, hpc.monitor.wait, hpc.results, hpc.allocation.order; dispatch with ledger action intent/cache. | import:communication, import:domain, import:execution_contracts |
-| `yield_estimator.py` | 101 | Completion-with-target continuation: commission yield_bindings[role] (cutoff, parameters) with HPCContinuationEstimator; continuation_for_action builds the pending-value evidence (collect/wait, pending by obligation, active ceiling, active history indices). | import:hpc_monitoring, import:library, import:library.hpc_continuation, import:numerical, runtime_actions×2, runtime_observations |
+| `yield_estimator.py` | 101 | Completion-with-target continuation: commission yield_bindings[role] (cutoff, parameters) with HPCContinuationEstimator; continuation_for_action builds the pending-value evidence (collect/wait, pending by obligation, active max potential, active history indices). | import:hpc_monitoring, import:library, import:library.hpc_continuation, import:numerical, runtime_actions×2, runtime_observations |
 
 Usage counts per name and file: `runs/carry_over/calls/a103_02.tsv`.
 

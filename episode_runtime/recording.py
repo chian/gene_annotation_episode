@@ -130,7 +130,7 @@ class RecordedModel:
     tool's after them, so a unit that runs again is given its recorded responses in the same order. ``ask`` (not a
     coroutine) answers an identical request once for the Episode and gives that answer whenever the request is made
     again, in this process and after a resume, so a function the system computes again and again (the summary, the
-    credit, a ceiling, a message) asks only once; it is recorded under ``ASKED``, apart from the positional calls,
+    credit, a max potential, a message) asks only once; it is recorded under ``ASKED``, apart from the positional calls,
     and neither changes the other's numbering.
     """
 
@@ -462,28 +462,30 @@ class Attempt:
     resumed: bool
 
 
-class UnitCeilings:
-    """The journal of the ceilings of one Episode's decisions (``bound.ceilings``): what each offered action type could
-    add at most, the action type taken with its ceiling, and how far the credit actually rose. ``UNBOUNDED`` is
-    written as ``'unbounded'``."""
+class UnitMaxPotentials:
+    """The journal of the max potentials of one Episode's decisions (``bound.max_potentials``): what each offered
+    action type could add at most, the action type taken with its max potential, and how far the credit actually
+    rose. ``UNBOUNDED`` is written as ``'unbounded'``."""
 
     def __init__(self, journal, run_id, path):
         self._journal, self._run_id, self._path = journal, run_id, tuple(path)
 
     @staticmethod
-    def _written(ceiling):
-        return 'unbounded' if ceiling is UNBOUNDED else ceiling
+    def _written(max_potential):
+        return 'unbounded' if max_potential is UNBOUNDED else max_potential
 
-    def offered(self, position, ceilings):
-        self._journal.record_offered_ceilings(self._run_id, self._path, position,
-                                              {name: self._written(value) for name, value in ceilings.items()})
+    def offered(self, position, max_potentials):
+        self._journal.record_offered_max_potentials(
+            self._run_id, self._path, position,
+            {name: self._written(value) for name, value in max_potentials.items()})
 
-    def chosen(self, position, action_type, ceiling):
-        self._journal.record_chosen_ceiling(self._run_id, self._path, position,
-                                            {'action_type': action_type, 'ceiling': self._written(ceiling)})
+    def chosen(self, position, action_type, max_potential):
+        self._journal.record_chosen_max_potential(
+            self._run_id, self._path, position,
+            {'action_type': action_type, 'max_potential': self._written(max_potential)})
 
     def rise(self, position, rise):
-        self._journal.record_ceiling_rise(self._run_id, self._path, position, rise)
+        self._journal.record_max_potential_rise(self._run_id, self._path, position, rise)
 
 
 class UnitAttempts:
@@ -550,4 +552,5 @@ class UnitContext:
 
 
 __all__ = ['Attempt', 'Custody', 'CustodyError', 'DecisionContext', 'InitialCredit', 'RecordedModel', 'ServiceReads',
-           'UnitAttempts', 'UnitCeilings', 'UnitContext', 'UnitPosition', 'admit_entry', 'pass_records', 'return_records']
+           'UnitAttempts', 'UnitMaxPotentials', 'UnitContext', 'UnitPosition', 'admit_entry', 'pass_records',
+           'return_records']

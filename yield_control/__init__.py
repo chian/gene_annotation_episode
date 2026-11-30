@@ -14,10 +14,10 @@
   error, and the forecast is limited by the remaining distance, exactly zero at
   the target (``CompletionYieldEstimator``).
 
-* ``ForecastYieldController`` -- credit whose every offered action declares a ceiling (the most the credit can rise
-  if that action is the next unit, or ``UNBOUNDED``); its forecast is a formula of the ceiling and of what such
-  actions realized before, in this episode and in the estimate ledger, and it stops when no offered action's forecast
-  exceeds its expected cost at the declared exchange rate (see the section ``ForecastYieldController`` below). An
+* ``ForecastYieldController`` -- credit whose every offered action declares a max potential (the most the credit
+  can rise if that action is the next unit, or ``UNBOUNDED``); its forecast is a formula of the max potential and of
+  what such actions realized before, in this episode and in the estimate ledger, and it stops when no offered
+  action's forecast exceeds its expected cost at the declared exchange rate (see the section ``ForecastYieldController`` below). An
   episode may say in which situation each unit is made; a forecast then counts only the earlier units made in its own
   situation, and, where the episode sets ``ledger_strength_rows``, leans on the ledger only as far as the
   ledger holds rows of that situation and otherwise on the estimate of the run itself, made by the estimator of the bounded-quality
@@ -1666,24 +1666,25 @@ class CompletionYieldController:
 
 # ============================================================================
 # ForecastYieldController: the fourth controller, divided as the other three are. Its estimator
-# (``ForecastYieldEstimator``) gives the expected gain of each offered action: a formula of the action's ceiling and of
-# what actions of its kind realized before; the model estimates nothing. The cost of an action is its expected seconds
-# (the episode's cost estimator) at the exchange rate. The controller holds the estimator and the cost side and only
-# compares the two. The credit formula enters only through ``ceiling`` (``method_loop.episode_type``).
+# (``ForecastYieldEstimator``) gives the expected gain of each offered action: a formula of the action's max potential
+# and of what actions of its kind realized before; the model estimates nothing. The cost of an action is its expected
+# seconds (the episode's cost estimator) at the exchange rate. The controller holds the estimator and the cost side and
+# only compares the two. The credit formula enters only through ``max_potential`` (``method_loop.episode_type``).
 #
 # For an offered action ``a`` of the action kind ``k`` (the episode's binding path and the action type):
 #
-# * a bounded action (a finite ceiling c): forecast = (realized fraction of k) x c, a ceiling of 0 forecasts 0. The
-#   realized fraction is the share of its ceiling that units of k earned (obtained/ceiling): the weighting
+# * a bounded action (a finite max potential c): forecast = (realized fraction of k) x c, a max potential of 0
+#   forecasts 0. The realized fraction is the share of its max potential that units of k earned
+#   (obtained/max_potential): the weighting
 #   (``weighted_estimate``) of the ledger's mean fraction (each earlier run's unit weighted by its age when old rows
 #   are forgotten) and the episode's math estimate over this episode's own units of k (``math_estimate``, which the
 #   episode binds: ``recent_mean_math`` is the mean in which the recent units count more, the latest with weight 1 and
 #   each earlier one half the weight of the one after it; the owner: "the yield estimator must learn just like the
 #   accumulation estimator from past experience after the first round. So after nothing new is added a second
 #   time, the yield estimator should be very low for that"). The ledger's shares of k are only its rows recorded under k's own definition of credit and
-#   ceiling (``ForecastParameters.definition_of(k)``: the credit's definition and k's own ceiling version, so changing
-#   one action's ceiling discards only that action's shares): a share learned under another definition is on another
-#   scale and is not used; with no such row the ledger has no part.
+#   max potential (``ForecastParameters.definition_of(k)``: the credit's definition and k's own max potential version,
+#   so changing one action's max potential discards only that action's shares): a share learned under another
+#   definition is on another scale and is not used; with no such row the ledger has no part.
 #   ``ledger_prior_rows`` (a setting of the episode, 0 unless it names another value): the fraction of no history, one
 #   half, counts in the ledger's mean as that many rows of weight 1, so the ledger's fraction is
 #   (prior x 1/2 + sum of weight x fraction) / (prior + sum of weights). With a prior above 0 the ledger always has a
@@ -1698,7 +1699,7 @@ class CompletionYieldController:
 #   seconds are not its kind's unit seconds, in this episode's own history (``pending`` of the unit's facts) as in the
 #   ledger (its row is resolved with the outcome ``pending``, which the ledger's history skips). The later unit that
 #   continues the work is the observation, as usual. There is no default: every unit's facts say whether it is pending.
-# * an UNBOUNDED action: there is no ceiling to scale, so the forecast is the typical gain of k, by the same rule: the
+# * an UNBOUNDED action: there is no max potential to scale, so the forecast is the typical gain of k, by the same rule: the
 #   weighting of the ledger's mean gain and the math estimate over this episode's gains of k. With no number from
 #   either the forecast is unknown, and an unknown forecast never lets the episode stop (as in the three controllers,
 #   unknown stays unknown).
@@ -1732,8 +1733,8 @@ class CompletionYieldController:
 #   W / (W + ledger_strength_rows x n), n the number of those units of this run, and the rest goes to the estimate of this run alone: the episode's math estimate
 #   over this episode's units of k in the situation s that are not pending, read against the cost: the upper bound of
 #   the next rise. ``score_yield_math`` is what the bounded-quality and completion controllers did before there was a
-#   ledger (``estimate_score_yield``: every mark fitted against its progress receipt time). For a bounded action the marks are the shares of the ceiling and the bound is
-#   limited to 1 (a ceiling limits the forecast, as the declared maximum does in the bounded-quality estimator). With no such unit in this run, or a math estimate without a
+#   ledger (``estimate_score_yield``: every mark fitted against its progress receipt time). For a bounded action the marks are the shares of the max potential and the bound is
+#   limited to 1 (a max potential limits the forecast, as the declared maximum does in the bounded-quality estimator). With no such unit in this run, or a math estimate without a
 #   number, the forecast is the ledger's mean; with no ledger row it is the run's
 #   estimate alone. ``ledger_prior_rows`` keeps its place inside the ledger's mean share and counts in W.
 # * the cost of ``a`` is its expected seconds, which the episode's cost estimator gives (the contract is above
@@ -1755,7 +1756,7 @@ UNBOUNDED_TEXT = "unbounded"
 FRACTION_TOLERANCE = 1e-9
 
 
-def _is_ceiling_number(value):
+def _is_max_potential_number(value):
     return not isinstance(value, str)
 
 
@@ -1765,9 +1766,9 @@ def _median(values):
     return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
-def _fraction(gain, ceiling, what):
-    """What share of its ceiling a unit earned (a Beta observation); a unit that lost credit is an error here."""
-    fraction = gain / ceiling
+def _fraction(gain, max_potential, what):
+    """What share of its max potential a unit earned (a Beta observation); a unit that lost credit is an error."""
+    fraction = gain / max_potential
     if fraction < -FRACTION_TOLERANCE:
         raise ValueError(f"forecast_cannot_learn_a_negative_rise:{what}:{gain!r}")
     return min(1.0, max(0.0, fraction))
@@ -1779,12 +1780,12 @@ class ForecastParameters:
     formula, and nothing of the cost (``ForecastCost``) is in it.
 
     ``definition``: the name of the definition of
-    credit and ceiling the shares of each action are on (the episode derives it: a digest of its credit definition
-    record and the action's ceiling version), as a mapping action type -> name, or one name for every action of an
-    episode whose ceilings have one version together. ``definition_of(action_type)`` is that action's name; an action
+    credit and max potential the shares of each action are on (the episode derives it: a digest of its credit
+    definition record and the action's max potential version), as a mapping action type -> name, or one name for every
+    action of an episode whose max potentials have one version together. ``definition_of(action_type)`` is that action's name; an action
     the mapping does not name raises ``forecast_definition_missing_for_action``. The controller hands
     ``definition_of`` to the ledger, which writes each action's name on its forecast rows and reads as that action's
-    shares only the rows written under the same name (a share learned under another credit or ceiling is on another
+    shares only the rows written under the same name (a share learned under another credit or max potential is on another
     scale). Required: there is no default. ``ledger_prior_rows``: how many ledger rows the fraction of no history
     (one half) counts as in the ledger's mean fraction of a bounded action (see the rule above); 0, the value when an
     episode does not name it, leaves the ledger's rows as its whole fraction. ``ledger_strength_rows``: how much
@@ -1821,7 +1822,7 @@ class ForecastParameters:
         object.__setattr__(self, "run_alone_actions", tuple(self.run_alone_actions))
 
     def definition_of(self, action_type):
-        """The name of the definition of credit and ceiling the shares of ``action_type`` are on."""
+        """The name of the definition of credit and max potential the shares of ``action_type`` are on."""
         if type(self.definition) is str:
             return self.definition
         if action_type not in self.definition:
@@ -1932,8 +1933,8 @@ def _forecast_context(context):
     """The facts of one completed unit the system puts in its estimation context (``estimation_context['forecast']``):
     the required ones alone, or, for an episode that supplies situations, with both ``situation`` (the unit's) and
     ``next_situations`` (``{action type: [situation, ...]}`` for exactly the actions of ``next_offered``)."""
-    required = {"action_type", "ceiling", "unit_seconds", "decision_seconds", "pending", "refused", "must_continue",
-                "next_offered"}
+    required = {"action_type", "max_potential", "unit_seconds", "decision_seconds", "pending", "refused",
+                "must_continue", "next_offered"}
     situated = {"situation", "next_situations"}
     serviced = {"services"}
     if not isinstance(context, Mapping) or not isinstance(context.get("forecast"), Mapping):
@@ -1963,20 +1964,20 @@ def _forecast_context(context):
         raise ValueError("forecast_refused_must_be_a_boolean")
     if type(facts["must_continue"]) is not bool:
         raise ValueError("forecast_must_continue_must_be_a_boolean")
-    if _is_ceiling_number(facts["ceiling"]):
-        _score(facts["ceiling"], "ceiling")
-    elif facts["ceiling"] != UNBOUNDED_TEXT:
-        raise ValueError("forecast_ceiling_is_a_number_or_unbounded")
+    if _is_max_potential_number(facts["max_potential"]):
+        _score(facts["max_potential"], "max_potential")
+    elif facts["max_potential"] != UNBOUNDED_TEXT:
+        raise ValueError("forecast_max_potential_is_a_number_or_unbounded")
     offered = facts["next_offered"]
     if not isinstance(offered, Mapping):
-        raise ValueError("forecast_next_offered_must_map_action_types_to_ceilings")
-    for name, ceiling in offered.items():
+        raise ValueError("forecast_next_offered_must_map_action_types_to_max_potentials")
+    for name, max_potential in offered.items():
         if type(name) is not str or not name:
             raise ValueError("forecast_offered_action_type_required")
-        if _is_ceiling_number(ceiling):
-            _score(ceiling, "offered ceiling")
-        elif ceiling != UNBOUNDED_TEXT:
-            raise ValueError("forecast_ceiling_is_a_number_or_unbounded")
+        if _is_max_potential_number(max_potential):
+            _score(max_potential, "offered max_potential")
+        elif max_potential != UNBOUNDED_TEXT:
+            raise ValueError("forecast_max_potential_is_a_number_or_unbounded")
     if "situation" in facts:
         _situation(facts["situation"], facts["action_type"])
         following = facts["next_situations"]
@@ -1993,27 +1994,33 @@ def _forecast_context(context):
 # yield estimator + some weighting of ledger according to what is available. in other words, when nothing is available,
 # you go to the pure accumulation yield estimator"; "it's a weighting from the math and the history"; on a new yield
 # estimator or "some composite of functions that gets bound in each episode": "I like the composite").
-# * A math estimate is a function ``(marks, contexts) -> band``: the rises of one stream of this run's units, oldest
-#   first, with their estimation contexts; it gives the band of the next rise (a status other than normal while the
-#   stream is too short for it). ``accumulation_math``, ``score_yield_math`` and ``recent_mean_math`` make one; an
-#   episode binds the one it wants, with its own settings, in its ``yield_estimator.py``.
-# * ``ledger_estimate``: the mean rise of the ledger's rows of the same stream, and how much history they are.
-# * ``weighted_estimate``: the two together, each counting by how much history it has; its one setting is the
-#   strength (``ledger_strength_rows``).
-# * Every yield estimator takes them. The forecast one takes ``math_estimate`` and has the strength in its settings;
-#   the accumulation, bounded-quality and completion ones have their own math and take ``ledger_strength_rows`` with
-#   the ledger's side (``definition``, ``forget_old_rows``): their band of the next rise is then weighted with the
-#   ledger's history of the episode's units. One that names none computes from this run alone.
+# * A math estimate is a function ``(marks, contexts) -> band``. ``marks`` are the rises of one stream of this run's
+#   units, oldest first, and ``contexts`` are the estimation contexts of those units. The band is the next rise the
+#   math expects; while the stream is too short for the math, the band carries a status other than ``STATUS_NORMAL``.
+#   ``accumulation_math``, ``score_yield_math`` and ``recent_mean_math`` each make a math estimate. An episode binds
+#   one math estimate, with the episode's own settings, in the episode's ``yield_estimator.py``.
+# * ``ledger_estimate`` gives the mean rise of the ledger's rows of the same stream and the amount of history those
+#   rows are.
+# * ``weighted_estimate`` puts the math's value and the ledger's mean together. The math counts by the number of this
+#   run's units and the ledger counts by the amount of history the ledger holds. The one setting of
+#   ``weighted_estimate`` is the strength (``ledger_strength_rows``).
+# * Every yield estimator takes these parts. The forecast yield estimator takes ``math_estimate`` and reads the
+#   strength from the forecast settings. The accumulation, bounded-quality and completion yield estimators use their
+#   own math and take ``ledger_strength_rows`` with ``definition`` and ``forget_old_rows``; the next rise that math
+#   expects is then weighted with the ledger's history of the episode's units. A yield estimator whose episode names
+#   no strength computes from this run alone.
 
-# The one stream of an episode whose yield estimator is not the forecast one: its units.
+# The one stream of an episode whose yield estimator is accumulation, bounded-quality or completion: the episode's
+# units.
 LEDGER_STREAM = "unit"
 
 
 
 def accumulation_math(control):
-    """The math estimate of the accumulation yield estimator: its incidence fit over the marks by rank, with the
-    episode's ``control`` (``AccumulationControl``: its window, minimum observed units and alpha); the band of the
-    next unit's discoveries. A falling credit is not an observation of that model and raises."""
+    """The math estimate of the accumulation yield estimator: the incidence fit of the accumulation yield estimator
+    over the marks by rank, with the episode's ``control`` (``AccumulationControl``: the episode's window, minimum
+    observed units and alpha). The band is the next unit's discoveries. The marks are rises of a credit that only
+    grows: a negative mark raises."""
     def math_estimate(marks, contexts):
         estimator = _AccumulationIncidenceEstimator(control)
         for mark in marks:
@@ -2025,16 +2032,18 @@ def accumulation_math(control):
 
 
 def score_yield_math(alpha=DEFAULT_ALPHA):
-    """The math estimate of the bounded-quality and completion yield estimators: every mark fitted against its
-    progress receipt time (``estimate_score_yield``); the band of the next marginal credit at ``alpha``."""
+    """The math estimate of the bounded-quality and completion yield estimators: every mark fitted against the
+    progress receipt time of the mark's unit (``estimate_score_yield``). The band is the next marginal credit at
+    ``alpha``."""
     def math_estimate(marks, contexts):
         return estimate_score_yield(marks, YieldParameters(alpha), contexts=contexts).expected_next_gain
     return math_estimate
 
 
 def recent_mean_math():
-    """The math estimate that is the mean of the marks with the weights of recency (the latest has weight 1 and each
-    earlier one half the weight of the one after it), as an exact band; with no mark there is none yet."""
+    """The math estimate that is the mean of the marks with the weights of recency: the latest mark has weight 1 and
+    each earlier mark has half the weight of the mark after. The band is exact. With no mark the band carries
+    ``STATUS_INSUFFICIENT``."""
     def math_estimate(marks, contexts):
         if not marks:
             return NumericBand.coded(STATUS_INSUFFICIENT)
@@ -2046,20 +2055,21 @@ def recent_mean_math():
 
 
 def ledger_estimate(rows, prior_rows=0.0):
-    """``(mean, weight)`` of the ledger's ``(weight, value)`` pairs of one stream: their weighted mean (``None`` with
-    nothing to average) and their summed weight, which is how much history they are. ``prior_rows``: how many rows of
-    weight 1 the value of no history, one half, counts as, in the mean and in the weight."""
+    """``(mean, weight)`` of the ledger's ``(weight, value)`` pairs of one stream. ``mean`` is the weighted mean of
+    the values (``None`` with nothing to average). ``weight`` is the summed weight of the pairs: the amount of history
+    the ledger holds. ``prior_rows`` is the number of rows of weight 1 that the value one half counts as, in ``mean``
+    and in ``weight``."""
     weight = prior_rows + math.fsum(w for w, _ in rows)
     return ((prior_rows * 0.5 + math.fsum(w * value for w, value in rows)) / weight if weight else None), weight
 
 
 def weighted_estimate(math_value, run_units, ledger_mean, ledger_weight, strength):
-    """The math and the ledger together, the one weighting: each counts by how much history it has.
-    ``(ledger_weight * ledger_mean + strength * run_units * math_value) / (ledger_weight + strength * run_units)``:
-    ``ledger_weight`` is how much history the ledger holds, ``run_units`` how many units of this run the math's value
-    is from and ``strength`` how much ledger weight one unit of this run counts as. With no unit of this run it is
-    the ledger's mean, with no ledger history the math's value, and with neither there is none (``None``). A side that
-    has no number (``None``) has no history."""
+    """The one weighting of the math and the ledger:
+    ``(ledger_weight * ledger_mean + strength * run_units * math_value) / (ledger_weight + strength * run_units)``.
+    ``ledger_weight`` is the amount of history the ledger holds, ``run_units`` is the number of this run's units that
+    ``math_value`` comes from, and ``strength`` is the ledger weight that one unit of this run counts as. With
+    ``run_units`` 0 the result is ``ledger_mean``. With ``ledger_weight`` 0 the result is ``math_value``. With both 0
+    the result is ``None``. A ``math_value`` or a ``ledger_mean`` of ``None`` counts with weight 0."""
     ledger = ledger_weight if ledger_mean is not None else 0.0
     run = strength * run_units if math_value is not None else 0.0
     if not ledger + run:
@@ -2069,10 +2079,11 @@ def weighted_estimate(math_value, run_units, ledger_mean, ledger_weight, strengt
 
 class _LedgerSide:
     """The ledger's side of an accumulation, bounded-quality or completion yield controller whose episode names a
-    ledger strength: the runner's ledger (``attach``), the strength, the name of the credit definition its rows are on
-    (rows of another are not read) and whether old rows are forgotten. ``weighted`` takes the next rise the yield
-    estimator's own math expects (a number, or ``None`` when it has none) and gives it weighted with the ledger's
-    history of the episode's units (``LEDGER_STREAM``): a number, or ``None`` when neither has one."""
+    ledger strength: the runner's ledger (``attach``), the strength, the name of the credit definition that the
+    ledger's rows are read under, and whether old rows are forgotten. ``weighted(math_value, run_units)`` takes the
+    next rise that the yield estimator's own math expects (a number, or ``None`` while the math has no number) and
+    returns ``weighted_estimate`` of ``math_value`` with the ledger's history of the episode's units
+    (``LEDGER_STREAM``)."""
 
     def __init__(self, strength, definition, forget_old_rows):
         if _finite_number("ledger_strength_rows", strength) < 0:
@@ -2099,8 +2110,8 @@ class _LedgerSide:
 
 
 def _ledger_side(strength, definition, forget_old_rows):
-    """``None`` for a controller whose episode names no ledger strength (it may then name no other ledger setting),
-    else its ``_LedgerSide``."""
+    """The ``_LedgerSide`` of a controller whose episode names a ledger strength; ``None`` for a controller whose
+    episode names no ledger strength. ``definition`` and ``forget_old_rows`` are given together with ``strength``."""
     if strength is None:
         if definition is not None or forget_old_rows is not None:
             raise ValueError("yield_ledger_settings_require_a_ledger_strength")
@@ -2109,9 +2120,10 @@ def _ledger_side(strength, definition, forget_old_rows):
 
 
 def _weighted_decision(ledger_side, estimate, cost, headroom):
-    """The continuation decision of a bounded-quality or completion controller: its own (``predicted_gain_upper_bound``)
-    when its episode names no ledger strength; else it stops when the upper bound of its estimator's next rise,
-    weighted with the ledger and no more than ``headroom`` (the credit still obtainable), is at or below the cost."""
+    """The continuation decision of a bounded-quality or completion controller. A controller whose episode names no
+    ledger strength decides by ``predicted_gain_upper_bound``. A controller whose episode names a ledger strength
+    stops when the upper bound of the estimator's next rise, weighted with the ledger and capped at ``headroom`` (the
+    credit still obtainable), is at or below ``cost``."""
     projected = estimate.expected_next_gain
     if ledger_side is None:
         return predicted_gain_upper_bound(projected, cost)
@@ -2121,10 +2133,10 @@ def _weighted_decision(ledger_side, estimate, cost, headroom):
 
 def _run_estimate(math_estimate, bounded, mine):
     """The estimate of one action from this run alone: the episode's math estimate over ``mine`` (this episode's
-    ``(unit, mark)`` pairs of the action, oldest first; each unit's ``context`` is its estimation context, with its
-    progress receipt), read against the cost: the upper bound of the next rise. For a bounded action the marks are
-    shares of the ceiling and the bound is limited to 1. ``None`` with no unit, or when the math gives no normal
-    band."""
+    ``(unit, mark)`` pairs of the action, oldest first; each unit's ``context`` is the estimation context of that
+    unit, with the unit's progress receipt), read against the cost: the upper bound of the next rise. For a bounded
+    action the marks are shares of ``max_potential`` and the bound is capped at 1. The result is ``None`` with no
+    unit, and ``None`` while the math's band has a status other than ``STATUS_NORMAL``."""
     if not mine:
         return None
     band = math_estimate([mark for _, mark in mine], [item["context"] for item, _ in mine])
@@ -2134,10 +2146,11 @@ def _run_estimate(math_estimate, bounded, mine):
 
 
 def _situation_value(parameters, math_estimate, bounded, ledger, mine, situation):
-    """The forecast of one action in one situation, before its ceiling: the share of the ceiling (bounded) or the gain
-    (UNBOUNDED); ``None``: unknown. ``ledger`` and ``mine`` are the ledger's ``(row, value)`` and this episode's
-    ``(unit, value)`` pairs of the action (a row or unit that records no situation has the empty one); only those of
-    ``situation`` are read. ``math_estimate`` is the episode's. The formulas are described above."""
+    """The forecast of one action in one situation, before the action's ``max_potential`` is applied: the share of
+    ``max_potential`` (bounded) or the gain (UNBOUNDED); ``None``: unknown. ``ledger`` and ``mine`` are the ledger's
+    ``(row, value)`` pairs and this episode's ``(unit, value)`` pairs of the action (a row or unit that records no
+    situation has the empty situation); the rows and units of ``situation`` are read. ``math_estimate`` is the
+    episode's math estimate. The formulas are described above."""
     mine = [(item, value) for item, value in mine if _names(item.get("situation", ())) == situation]
     ledger = [(row["weight"], value) for row, value in ledger if _names(row.get("situation", ())) == situation]
     ledger_mean, rows_weight = ledger_estimate(ledger, parameters.ledger_prior_rows if bounded else 0.0)
@@ -2147,32 +2160,32 @@ def _situation_value(parameters, math_estimate, bounded, ledger, mine, situation
 
 @dataclass(frozen=True)
 class ForecastYieldEstimate:
-    """What the forecast estimator holds after its observed units (each ``{'action_type', 'ceiling', 'gain', 'pending',
-    'refused', 'context'}``, ``context`` the unit's estimation context, and ``'situation'`` for an episode that supplies
-    situations; a pending unit gives its kind no share or gain). The other estimators' estimate is one band of the
-    next gain; this one is asked per offered action (``expected_gains``), since the gain is of that action's ceiling
-    and kind. ``math_estimate`` is the episode's math estimate (the contract is above ``accumulation_math``)."""
+    """What the forecast estimator holds after its observed units (each ``{'action_type', 'max_potential', 'gain',
+    'pending', 'refused', 'context'}``, ``context`` the unit's estimation context, and ``'situation'`` for an episode
+    that supplies situations; a pending unit gives its kind no share or gain). The other estimators' estimate is one
+    band of the next gain; this one is asked per offered action (``expected_gains``), since the gain is of that
+    action's max potential and kind. ``math_estimate`` is the episode's math estimate (the contract is above ``accumulation_math``)."""
     parameters: ForecastParameters
     observations: tuple
     math_estimate: object
 
     def expected_gains(self, offered, shares, situations):
-        """Per offered action (``{action type: ceiling number or 'unbounded'}``) ``(forecast, [(situation, forecast),
-        ...])``: its expected gain (``None``: unknown) and that in each situation asked. ``shares`` is the ledger's
-        ``{action type: [{'ceiling', 'gain', 'weight'}]}``, the rows of the action's own definition only, each with its
-        ``'situation'`` when it recorded one. ``situations`` is ``None`` for an episode that supplies none (every action
+        """Per offered action (``{action type: max potential number or 'unbounded'}``) ``(forecast, [(situation,
+        forecast), ...])``: its expected gain (``None``: unknown) and that in each situation asked. ``shares`` is the
+        ledger's ``{action type: [{'max_potential', 'gain', 'weight'}]}``, the rows of the action's own definition only,
+        each with its ``'situation'`` when it recorded one. ``situations`` is ``None`` for an episode that supplies none (every action
         is forecast in the empty situation), else ``{action type: [situation, ...]}`` for every offered action: the
         action's forecast is then the highest of its situations' forecasts (unknown if any is unknown). The formulas
         are described above."""
         if any(("situation" in item) != (situations is not None) for item in self.observations):
             raise ValueError("forecast_units_and_offered_actions_carry_situations_together_or_not_at_all")
         parameters, gains = self.parameters, {}
-        for action_type, ceiling in offered.items():
+        for action_type, max_potential in offered.items():
             own = [item for item in self.observations if item["action_type"] == action_type and not item["pending"]]
-            bounded = _is_ceiling_number(ceiling)
+            bounded = _is_max_potential_number(max_potential)
             asked = [()] if situations is None else [_situation(situation, action_type)
                                                      for situation in situations[action_type]]
-            if bounded and ceiling == 0:
+            if bounded and max_potential == 0:
                 forecasts = [0.0 for _ in asked]
                 forecast = 0.0
             else:
@@ -2180,11 +2193,12 @@ class ForecastYieldEstimate:
                     raise ValueError(f"forecast_offered_action_has_no_situation:{action_type}")
                 rows = () if action_type in parameters.run_alone_actions else shares[action_type]
                 if bounded:
-                    ledger = [(row, _fraction(row["gain"], row["ceiling"], action_type))
+                    ledger = [(row, _fraction(row["gain"], row["max_potential"], action_type))
                               for row in rows
-                              if _is_ceiling_number(row["ceiling"]) and row["ceiling"] > 0]
-                    mine = [(item, _fraction(item["gain"], item["ceiling"], action_type))
-                            for item in own if _is_ceiling_number(item["ceiling"]) and item["ceiling"] > 0]
+                              if _is_max_potential_number(row["max_potential"]) and row["max_potential"] > 0]
+                    mine = [(item, _fraction(item["gain"], item["max_potential"], action_type))
+                            for item in own
+                            if _is_max_potential_number(item["max_potential"]) and item["max_potential"] > 0]
                 else:
                     ledger = [(row, row["gain"]) for row in rows]
                     mine = [(item, item["gain"]) for item in own]
@@ -2193,7 +2207,7 @@ class ForecastYieldEstimate:
                 tried = [[item for item in self.observations if item["action_type"] == action_type
                           and list(item.get("situation", ())) == list(situation)] for situation in asked]
                 forecasts = [0.0 if attempts and attempts[-1]["refused"]
-                             else value * ceiling if bounded and value is not None else value
+                             else value * max_potential if bounded and value is not None else value
                              for attempts, value in zip(tried, values)]
                 forecast = None if any(value is None for value in forecasts) else max(forecasts)
             gains[action_type] = (forecast, list(zip(asked, forecasts)))
@@ -2219,8 +2233,9 @@ class ForecastYieldEstimator:
 
     def observe(self, marginal_credit, *, context=None):
         facts = _forecast_context(context)
-        observation = {"action_type": facts["action_type"], "ceiling": facts["ceiling"], "gain": marginal_credit,
-                       "pending": facts["pending"], "refused": facts["refused"], "context": context}
+        observation = {"action_type": facts["action_type"], "max_potential": facts["max_potential"],
+                       "gain": marginal_credit, "pending": facts["pending"], "refused": facts["refused"],
+                       "context": context}
         if "situation" in facts:
             observation["situation"] = facts["situation"]
         self._observations = (*self._observations, observation)
@@ -2314,8 +2329,8 @@ class ForecastStep:
 
 class ForecastYieldState:
     """What the forecast controller holds after its completed units. ``forecast(offered, situations)`` gives the rows
-    for a decision that offers ``offered`` (``{action type: ceiling or 'unbounded'}``) from what has been learned so
-    far; ``situations`` is ``None`` for an episode that supplies no situations, else ``{action type: [situation,
+    for a decision that offers ``offered`` (``{action type: max_potential or 'unbounded'}``) from what has been learned
+    so far; ``situations`` is ``None`` for an episode that supplies no situations, else ``{action type: [situation,
     ...]}`` for every offered action (``ForecastYieldController._rows``). ``parameters`` are the estimator's settings,
     ``cost`` the cost's and ``forget_old_rows`` that of the one load of the ledger both sides read."""
 
@@ -2343,7 +2358,8 @@ class ForecastYieldState:
 
 
 def forecast_provenance():
-    return {"controller": FORECAST_VERSION, "forecast": "realized_fraction_times_ceiling_or_typical_gain_if_unbounded",
+    return {"controller": FORECAST_VERSION,
+            "forecast": "realized_fraction_times_max_potential_or_typical_gain_if_unbounded",
             "fraction": "weighting_of_the_ledgers_mean_and_the_episodes_math_estimate_of_its_own_units",
             "ledger_prior": "one_half_counts_as_ledger_prior_rows_rows_of_weight_one_in_the_ledgers_mean_zero_unless_named",
             "situations": "a_unit_counts_only_for_a_forecast_in_its_own_situation_"
@@ -2360,9 +2376,9 @@ class ForecastYieldController:
     """Continue while some offered action is forecast to earn more than its expected seconds at the exchange rate.
 
     The system attaches the estimate-ledger access once (``attach``) and gives each completed unit's facts in its
-    estimation context (``estimation_context['forecast']``: the action type and its ceiling, the unit's measured
-    seconds and decision seconds, whether its outcome is pending, whether the episode must continue (it holds started
-    work it must finish: no stop while it does) and the ceilings the next decision offers; for an episode that
+    estimation context (``estimation_context['forecast']``: the action type and its max potential, the unit's
+    measured seconds and decision seconds, whether its outcome is pending, whether the episode must continue (it holds
+    started work it must finish: no stop while it does) and the max potentials the next decision offers; for an episode that
     supplies situations also the unit's situation and the situations of each action the next decision offers). The
     estimator (``self.estimator``) is given each unit's credit change and keeps the unit's whole estimation context
     with it: its progress receipt is what the run's own estimate is fitted against (``ledger_strength_rows``). The
@@ -2424,11 +2440,11 @@ class ForecastYieldController:
         return {**self._outages, event["service"]: {"failures": failures, "until": until.isoformat()}}
 
     def _rows(self, estimate, timings, offered, situations, services=None, outages=None):
-        """One row per offered action (``{action type: ceiling number or 'unbounded'}``): the gain ``estimate`` (the
-        estimator's, ``ForecastYieldEstimate``) expects of it from the ledger's shares, beside its cost from the
+        """One row per offered action (``{action type: max potential number or 'unbounded'}``): the gain
+        ``estimate`` (the estimator's, ``ForecastYieldEstimate``) expects of it from the ledger's shares, beside its cost from the
         ledger's seconds and jobs and this episode's ``timings`` (the episode's cost estimator), and whether the gain
         exceeds the cost:
-        ``{'action_type', 'ceiling', 'forecast_gain' (``None``: unknown), 'expected_seconds' (``None``: unknown),
+        ``{'action_type', 'max_potential', 'forecast_gain' (``None``: unknown), 'expected_seconds' (``None``: unknown),
         'seconds_basis', 'threshold', 'worth'}``, and for an episode that supplies situations ``'situations'``:
         ``[{'situation', 'forecast_gain', 'worth'}]``, one per situation asked. Each situation asked is one possible
         step and is priced as such (an action with none left is priced in the empty one): a situation is worth taking
@@ -2440,7 +2456,7 @@ class ForecastYieldController:
         gains = estimate.expected_gains(offered, {name: history["rows"] for name, history in histories.items()},
                                         situations)
         rows = []
-        for action_type, ceiling in offered.items():
+        for action_type, max_potential in offered.items():
             history = histories[action_type]
             forecast, situated = gains[action_type]
             priced = [self.cost_estimator(action_type, situation, history["seconds"], history["jobs"], timings,
@@ -2450,7 +2466,8 @@ class ForecastYieldController:
             held = [limit != math.inf and (value is None or value > limit) for (_, value), limit in zip(situated, limits)]
             at = next((index for index, (_, value) in enumerate(situated) if value == forecast), 0)
             (seconds, basis), threshold = priced[at], limits[at]
-            row = {"action_type": action_type, "ceiling": ceiling if _is_ceiling_number(ceiling) else UNBOUNDED_TEXT,
+            row = {"action_type": action_type,
+                   "max_potential": max_potential if _is_max_potential_number(max_potential) else UNBOUNDED_TEXT,
                    "forecast_gain": forecast, "expected_seconds": UNBOUNDED_TEXT if seconds == math.inf else seconds,
                    "seconds_basis": basis, "threshold": UNBOUNDED_TEXT if threshold == math.inf else threshold,
                    "worth": any(held) if held else threshold != math.inf and (forecast is None or forecast > threshold)}

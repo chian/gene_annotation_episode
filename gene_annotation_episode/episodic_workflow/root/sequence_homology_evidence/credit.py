@@ -27,8 +27,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_
     EXPECTED_DISTINGUISHING_SITES, REGION_RESIDUES, SITE_WEIGHT, candidate_standing, candidate_table,
     dataset_bests, held_groupings, held_sources, unconfirmed_positions)
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_homology_evidence.differential_credit import (
-    CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, dataset_test_ceiling, metacats_test_ceiling,
-    msa_test_ceiling, test_ceiling)
+    CLUSTER_PSEUDO_COUNT, SHEET_WEIGHT, cluster_test_bound, dataset_test_max_potential, metacats_test_max_potential,
+    msa_test_max_potential, test_max_potential)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence import (
     bvbrc_metacats_search as metacats)
 from gene_annotation_episode.episodic_workflow.episode_support.tools.similarity_search.sequence_homology_evidence.bvbrc_blast_search import (
@@ -108,18 +108,18 @@ def held_candidate_table(summary, records):
 
 
 def grouping_room(summary, records, action_type):
-    """What a grouping can add to the as-found ceiling of one further test: one differential. The ceilings below are
+    """What a grouping can add to the as-found max potential of one further test: one differential. The max potentials below are
     proved for the table as found. With a grouping held, the credit is the highest ``credit_under`` over the held
-    groupings, and one further test raises each of them by its entries as found (which the as-found ceiling covers)
+    groupings, and one further test raises each of them by its entries as found (which the as-found max potential covers)
     plus ONE differential of the two leading candidates read under that grouping, which may be a pair the as-found
-    ceiling did not count (a group whose listed member the test does not measure, a group against a third candidate).
+    max potential did not count (a group whose listed member the test does not measure, a group against a third candidate).
     That differential is the difference of two values of the test, so it is at most the largest value the test can
     give one candidate: the sheet weight for a test whose values are in [0, 1] (search, scan, pairwise comparison,
     clustering: the evidence of a clustering is at most 1), the widest range a group's value can span for an alignment (the PSSM
     bound less the floor of a group of as many sequences as a search has hits, ``bvbrc_hit_bound``, over the longest target:
     ``msa_alignment_sheet.score_bound`` less ``score_floor``, x ``PSSM_SCALE`` x the msa sheet weight) and the whole target for a MetaCATS report (a candidate's covered positions are at most
     the target's length: that / ``REGION_RESIDUES`` x ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x the msa sheet
-    weight). So the as-found ceiling plus this is a proved bound under every held grouping; it is not tight."""
+    weight). So the as-found max potential plus this is a proved bound under every held grouping; it is not tight."""
     family = {'pairwise_blast': 'pairwise', 'bvbrc_blast': 'database_search', 'hmmer_profile_scan': 'profile_scan',
               'all_vs_all': 'cluster'}.get(action_type)
     if family is not None:
@@ -150,14 +150,14 @@ def bvbrc_hit_bound():
 
 
 def msa_state(summary, records):
-    """What the ceiling of one alignment reads, once per call: where the candidates stand, and a cache of the searches' product rows."""
+    """What the max potential of one alignment reads, once per call: where the candidates stand, and a cache of the searches' product rows."""
     return {'standing': candidate_standing(records, summary['scope'], held_sources(records)), 'rows': {}, 'plans': {}}
 
 
 def msa_value(state, records, query, search_ref, candidates):
-    """The proved maximum of one commission of ``bvbrc_msa`` that is not an exact repeat (see ``ceiling``: a repeat of a
+    """The proved maximum of one commission of ``bvbrc_msa`` that is not an exact repeat (see ``max_potential``: a repeat of a
     held or commissioned (search, candidate set) is 0 there, ``msa_refused`` in ``msa_best``):
-    ``differential_credit.msa_test_ceiling`` over the plan's function groups, each between ``msa_alignment_sheet.score_floor``
+    ``differential_credit.msa_test_max_potential`` over the plan's function groups, each between ``msa_alignment_sheet.score_floor``
     and ``score_bound`` (its size, the target's length) x ``PSSM_SCALE`` x the msa sheet weight. An alignment of a search that
     holds one already, with another set of candidates, is bounded the same way: what it can add above the dataset's best so
     far is never more than that."""
@@ -168,12 +168,12 @@ def msa_value(state, records, query, search_ref, candidates):
     names = sorted({row['candidate'] for row in plan})
     sizes = {name: sum(1 for row in plan if row['candidate'] == name) for name in names}
     length = records.subject_length(query)
-    return msa_test_ceiling(state['standing'].get(query, {}),
-                            {'product:' + name: score_bound(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
-                             for name in names},
-                            {'product:' + name: score_floor(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
-                             for name in names},
-                            ['product:' + name for name in names])
+    return msa_test_max_potential(state['standing'].get(query, {}),
+                                  {'product:' + name: score_bound(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
+                                   for name in names},
+                                  {'product:' + name: score_floor(sizes[name], length) * PSSM_SCALE * SHEET_WEIGHT['msa']
+                                   for name in names},
+                                  ['product:' + name for name in names])
 
 
 def msa_refused(summary, search_ref, names):
@@ -191,7 +191,7 @@ def msa_refused(summary, search_ref, names):
 
 
 def msa_best(summary, records):
-    """``(ceiling, arguments)`` of the commission of ``bvbrc_msa`` with the largest proved maximum among those the head's checks
+    """``(max_potential, arguments)`` of the commission of ``bvbrc_msa`` with the largest proved maximum among those the head's checks
     would accept now: every held graded search with at least two admitted candidates (``summary['msa_options']``) and every
     subset of at least two of them (in the option's order), a repeat of a held or commissioned (search, candidate set) left
     out; ties go to the smaller candidate set (a candidate that adds nothing is not named), then the first found.
@@ -234,8 +234,8 @@ def metacats_refused(summary, records, alignment_ref):
 
 
 def metacats_value(summary, records, alignment_ref, standing=None):
-    """The proved maximum of one commission of ``bvbrc_metacats`` of the held alignment ``alignment_ref`` (see ``ceiling``): 0 when
-    it is a repeat (``metacats_refused``); else ``differential_credit.metacats_test_ceiling`` over the alignment's group candidates,
+    """The proved maximum of one commission of ``bvbrc_metacats`` of the held alignment ``alignment_ref`` (see ``max_potential``): 0 when
+    it is a repeat (``metacats_refused``); else ``differential_credit.metacats_test_max_potential`` over the alignment's group candidates,
     each at most (the positions its matched stretches in the alignment cover that no held report covered) / ``REGION_RESIDUES`` x
     ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x the msa sheet's weight."""
     if metacats_refused(summary, records, alignment_ref):
@@ -245,16 +245,17 @@ def metacats_value(summary, records, alignment_ref, standing=None):
     names = [group['product'] for group in metacats.plan(records, alignment_ref)['groups']]
     if standing is None:
         standing = candidate_standing(records, scope, sources)
-    return metacats_test_ceiling(standing.get(target, {}),
-                                 {'product:' + name: open_positions.get(name, 0) / REGION_RESIDUES * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT
-                                  * SHEET_WEIGHT['msa'] for name in names},
-                                 ['product:' + name for name in names])
+    return metacats_test_max_potential(standing.get(target, {}),
+                                       {'product:' + name: open_positions.get(name, 0) / REGION_RESIDUES
+                                        * EXPECTED_DISTINGUISHING_SITES * SITE_WEIGHT * SHEET_WEIGHT['msa']
+                                        for name in names},
+                                       ['product:' + name for name in names])
 
 
 def metacats_best(summary, records):
-    """``(ceiling, arguments)`` of the commission of ``bvbrc_metacats`` with the largest proved maximum among the alignments a
+    """``(max_potential, arguments)`` of the commission of ``bvbrc_metacats`` with the largest proved maximum among the alignments a
     commission may name now (``summary['metacats_options']``; the first found on a tie), as ``{'query_ref', 'alignment_ref'}``
-    (the resource and ``until`` do not change the ceiling). ``(0.0, None)`` when none can earn."""
+    (the resource and ``until`` do not change the max potential). ``(0.0, None)`` when none can earn."""
     best, standing = (0.0, None), candidate_standing(records, summary['scope'], held_sources(records))
     for item in summary['metacats_options']:
         value = metacats_value(summary, records, item['alignment_ref'], standing)
@@ -273,13 +274,13 @@ def all_vs_all_sizes(records, query, search_ref, names, per_candidate, rows=None
 
 
 def all_vs_all_value(standing, bests, query, search_ref, sizes, room):
-    """The proved maximum of one commission of ``all_vs_all`` that the head's check accepts (see ``ceiling``):
-    ``differential_credit.cluster_test_ceiling`` over the named product candidates with their planned sizes (``all_vs_all_sizes``),
+    """The proved maximum of one commission of ``all_vs_all`` that the head's check accepts (see ``max_potential``):
+    ``differential_credit.cluster_test_max_potential`` over the named product candidates with their planned sizes (``all_vs_all_sizes``),
     less the dataset's (the search's) best test credit so far (``dataset_bests``); with a grouping held, the bound of the test
     plus ``room`` (``grouping_room``) less that best, never below 0. ``standing`` and ``bests`` are
     ``candidate_standing`` and ``dataset_bests`` of the head."""
-    return dataset_test_ceiling(cluster_test_bound(standing.get(query, {}), sizes) + room,
-                                bests.get(query, {}).get(search_ref, 0.0))
+    return dataset_test_max_potential(cluster_test_bound(standing.get(query, {}), sizes) + room,
+                                      bests.get(query, {}).get(search_ref, 0.0))
 
 
 def all_vs_all_room(summary, records):
@@ -288,14 +289,14 @@ def all_vs_all_room(summary, records):
 
 
 def all_vs_all_best(summary, records):
-    """``(ceiling, arguments)`` of the commission of ``all_vs_all`` with the largest proved maximum among those the head's check
+    """``(max_potential, arguments)`` of the commission of ``all_vs_all`` with the largest proved maximum among those the head's check
     (``all_vs_all_run.check_commission``) would accept now: the query a protein sequence of the scope, a held graded search of it
     (``summary['msa_options']``), two or more of the candidates admitted from it, the candidate set of that search not
     commissioned or graded before at any ``per_candidate`` (``commission_keys``: the same candidates again are a replicate). The
     arguments are ``{'query_ref', 'search_ref', 'candidates', 'per_candidate'}``; ``(0.0, None)`` when none can earn.
 
-    The ceiling of a set ``S`` is ``w (sum of r_c over the unlisted c in S + min(r_a, r_b))``, ``a`` and ``b`` the top two listed
-    candidates of ``S`` by score (``cluster_test_ceiling``), less the dataset's best (with a grouping held, the bound plus ``all_vs_all_room``: ``all_vs_all_value``). It does not fall when ``per_candidate`` rises (a
+    The max potential of a set ``S`` is ``w (sum of r_c over the unlisted c in S + min(r_a, r_b))``, ``a`` and ``b`` the top two listed
+    candidates of ``S`` by score (``cluster_test_max_potential``), less the dataset's best (with a grouping held, the bound plus ``all_vs_all_room``: ``all_vs_all_value``). It does not fall when ``per_candidate`` rises (a
     candidate's planned sequences do not fall, so its evidence ``n / (n + 4)`` does not fall, and the top two do not depend on
     it): the commission is at the largest ``per_candidate``, and each candidate's planned size is its own (``plan_rows`` plans each
     candidate alone), so the sizes are planned once. It is NOT monotone in the candidate set (a listed candidate added above the pair
@@ -369,10 +370,10 @@ def unsearched_databases(summary, query):
 
 
 def bvbrc_blast_best(summary, records):
-    """``(ceiling, arguments)`` of ``bvbrc_blast`` over the scope's held sequences with a database not yet searched
-    (``unsearched_databases``; the ceiling ``ceiling`` gives with ``arguments`` ``None``; the first query on a tie). The arguments are the continuation of the
+    """``(max_potential, arguments)`` of ``bvbrc_blast`` over the scope's held sequences with a database not yet searched
+    (``unsearched_databases``; the max potential ``max_potential`` gives with ``arguments`` ``None``; the first query on a tie). The arguments are the continuation of the
     query's outstanding search (its query, program, database and resource, and ``until`` ``extracted``: the one commission
-    of that query the head's check accepts while it is outstanding; it extracts what the launch started, so its ceiling is
+    of that query the head's check accepts while it is outstanding; it extracts what the launch started, so its max potential is
     the search's), or ``None`` when the query has no outstanding search (a new search: its fields are the model's)."""
     standing, limit, best = candidate_standing(records, summary['scope'], held_sources(records)), bvbrc_hit_bound(), None
     for query in (ref for ref in summary['targets'] if ref in summary['held_sequences']):
@@ -380,7 +381,7 @@ def bvbrc_blast_best(summary, records):
         if not unsearched_databases(summary, query):
             continue
         products = [candidate for candidate in standing.get(query, {}) if candidate.startswith('product:')]
-        value = test_ceiling(standing.get(query, {}), products, 'database_search', unseen=limit, limit=limit)
+        value = test_max_potential(standing.get(query, {}), products, 'database_search', unseen=limit, limit=limit)
         if best is None or value > best[0] + 1e-12:
             best = (value, [row for row in searches if row['outstanding']])
     if best is None:
@@ -392,10 +393,10 @@ def bvbrc_blast_best(summary, records):
 
 
 def best_arguments(summary, records, action_type, ctx):
-    """The commission that reaches the action's ceiling asked with ``arguments`` ``None`` (``ceiling``), as the arguments a
-    decision can name, or ``None`` when no choice of arguments changes the action's ceiling or none can earn
-    (the actions whose arguments the ceiling does not distinguish here). For ``bvbrc_blast``: the
-    continuation (``until`` ``extracted``) of the outstanding search of the query that reaches the ceiling, when it has one
+    """The commission that reaches the action's max potential asked with ``arguments`` ``None`` (``max_potential``), as the arguments a
+    decision can name, or ``None`` when no choice of arguments changes the action's max potential or none can earn
+    (the actions whose arguments the max potential does not distinguish here). For ``bvbrc_blast``: the
+    continuation (``until`` ``extracted``) of the outstanding search of the query that reaches the max potential, when it has one
     (``bvbrc_blast_best``; a new search: ``None``). For ``bvbrc_msa``:
     the query, the search and the candidates (a subset of those admitted) (``msa_best``). For
     ``bvbrc_metacats``: the query and the alignment (``metacats_best``). For ``all_vs_all``: the query, the search, the
@@ -418,8 +419,8 @@ def situations(summary, records, action_type, arguments, ctx):
     it holds one. No other action names a situation. An alignment (``bvbrc_msa``) and a MetaCATS report
     (``bvbrc_metacats``) state the size of the commission's job (``yield_control.size_levels`` of the tool's
     ``commission_size``: the fields its job rows record), which only the head's cost estimator reads. With
-    ``arguments`` ``None``: of the commission the action's ceiling is for (``best_arguments``; none: no name and no size,
-    except a new candidate set of a search whose full set is held or commissioned (``msa_best``: a positive ceiling
+    ``arguments`` ``None``: of the commission the action's max potential is for (``best_arguments``; none: no name and no size,
+    except a new candidate set of a search whose full set is held or commissioned (``msa_best``: a positive max potential
     with no arguments), which is ``further_alignment`` with no size)."""
     sizes = {'bvbrc_msa': msa_commission_size, 'bvbrc_metacats': metacats.commission_size}
     if action_type in sizes and arguments is None:
@@ -473,33 +474,33 @@ def service_result(summary, records, position):
     return None
 
 
-# What ``ceiling`` (and the library's ``test_ceiling``, ``msa_test_ceiling``, ``metacats_test_ceiling`` and
-# ``cluster_test_ceiling`` it calls) means for each action type the head offers. The forecast controller learns each
-# action's share of its ceiling only from ledger rows recorded under the same credit definition and the same name of
-# that action's ceiling (``yield_estimator.py``). Every offered action has one; an action without one raises
+# What ``max_potential`` (and the library's ``test_max_potential``, ``msa_test_max_potential``, ``metacats_test_max_potential`` and
+# ``cluster_test_max_potential`` it calls) means for each action type the head offers. The forecast controller learns each
+# action's share of its max potential only from ledger rows recorded under the same credit definition and the same name of
+# that action's max potential (``yield_estimator.py``). Every offered action has one; an action without one raises
 # (``forecast_definition_missing_for_action``). The differential of a test is ONE pair's (the top two of the listed
 # candidates it measures).
-CEILINGS = {'execute_selected_tool': 'a101_ceiling',
-            'pairwise_blast': 'a101_ceiling', 'hmmer_profile_scan': 'a101_ceiling',
-            'bvbrc_blast': 'a101_ceiling', 'bvbrc_msa': 'a101_ceiling_of_pssm_score_bound',
-            'bvbrc_metacats': 'a101_ceiling_of_unconfirmed_positions', 'all_vs_all': 'a101_ceiling'}
+MAX_POTENTIALS = {'execute_selected_tool': 'a101_max_potential',
+                  'pairwise_blast': 'a101_max_potential', 'hmmer_profile_scan': 'a101_max_potential',
+                  'bvbrc_blast': 'a101_max_potential', 'bvbrc_msa': 'a101_max_potential_of_pssm_score_bound',
+                  'bvbrc_metacats': 'a101_max_potential_of_unconfirmed_positions', 'all_vs_all': 'a101_max_potential'}
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
-    """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit: the ceiling
-    proved for the table as found (``found_ceiling``), and, while this episode holds a grouping of its candidates, that
+def max_potential(summary, records, action_type, arguments, ctx):
+    """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit: the max potential
+    proved for the table as found (``found_max_potential``), and, while this episode holds a grouping of its candidates, that
     plus the one differential a grouping can add (``grouping_room``), while it holds a real grouping (``real_groupings``).
     An ``all_vs_all`` is bounded the same way, by the test's bound plus that room, less the dataset's best so far under the
     lowest reading of the credit (``dataset_bests``), never below 0 (``all_vs_all_value``): what a clustering of that search
-    can still earn. An action that earns nothing as found because it is a repeat (ceiling 0)
+    can still earn. An action that earns nothing as found because it is a repeat (max potential 0)
     earns nothing under a grouping either: no test is run."""
-    found = found_ceiling(summary, records, action_type, arguments, ctx)
+    found = found_max_potential(summary, records, action_type, arguments, ctx)
     if found is UNBOUNDED or action_type == 'all_vs_all' or not real_groupings(records):
         return found
     return 0.0 if found == 0.0 else found + grouping_room(summary, records, action_type)
 
 
-def found_ceiling(summary, records, action_type, arguments, ctx):
+def found_max_potential(summary, records, action_type, arguments, ctx):
     """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit (with
     ``arguments`` ``None``: the most over every arguments the action type can take now).
 
@@ -507,7 +508,7 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     (``differential_credit``: the top two of the candidates listed before the test that the test measures). A unit adds at most one graded source, which is one test appended after the earlier ones.
     A candidate's score is the sum of its weighted values over the tests (``differential_credit.SHEET_WEIGHT``: the value of a test
     of a family is the family's weight times its raw value, which is in [0, 1] except an alignment's, below), so that test moves a
-    candidate's score by its weighted value. ``differential_credit.test_ceiling`` (for the alignment, ``msa_test_ceiling``) then bounds what the one test can add to
+    candidate's score by its weighted value. ``differential_credit.test_max_potential`` (for the alignment, ``msa_test_max_potential``) then bounds what the one test can add to
     the target's credit: the one pair, the top two of the candidates on the list that the test measures, earns at most ``w`` (the
     family's weight: the difference of two moves in [0, ``w``]), and only when at least two listed candidates are measured; a
     candidate the test admits earns its entry, its first score, at most ``w``; a test that measures one candidate on the list and
@@ -519,7 +520,7 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``bvbrc_blast``: the same, with the hits bounded by the application's ``blast_max_hits`` default
       (``bvbrc_hit_bound``).
     * ``bvbrc_msa``: derived from the current state, as a proved maximum (the proof is in
-      ``differential_credit.msa_test_ceiling``). For one commission (the target, the search and the candidates named) the plan
+      ``differential_credit.msa_test_max_potential``). For one commission (the target, the search and the candidates named) the plan
       is deterministic (``alignment_rows``: every distinct sequence of those candidates in the search, each in the group of its
       own hit's function name), so each group's size in the alignment is known. An alignment is one test and its search is its
       dataset (``candidate_measurements.alignment_dataset``), so the alignments of one search earn together the largest test
@@ -530,22 +531,22 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       target's length: ``length x log2((n + B bg_min) / ((n + B) bg_min))`` bits) and at least ``score_floor`` (``-length x
       log2((n + B) / B)`` bits), x ``PSSM_SCALE`` x the msa sheet's weight, and the alignment's rise is at most the entries of the
       candidates it can admit plus the largest (bound of one less floor of another) among the listed candidates (one pair:
-      ``msa_test_ceiling``). With ``arguments`` ``None`` the ceiling is the largest over every commission
+      ``msa_test_max_potential``). With ``arguments`` ``None`` the max potential is the largest over every commission
       the head's checks would accept now (``msa_best``: every held search, every subset of at least two of its admitted
       candidates; commissions already held or already commissioned are left out; a search of more than 12 admitted
       candidates whose full set is held keeps the full set's bound, as for a non-repeat, because a new candidate set of it
       can still be commissioned: no set is named then, ``best_arguments`` is ``None``), so that the
-      ceiling of the row shown to the model is the ceiling of one named commission, ``best_arguments``.
+      max potential of the row shown to the model is the max potential of one named commission, ``best_arguments``.
     * ``all_vs_all``: derived from the current state, as a proved and tight maximum (the proof is in
-      ``differential_credit.cluster_test_ceiling``). The cluster test of the commission's committed clustering measures each named
+      ``differential_credit.cluster_test_max_potential``). The cluster test of the commission's committed clustering measures each named
       candidate once, its value ``w`` x the share of its sequences in the target's cluster, in [0, ``w``], with its evidence
       ``r = n / (n + 4)`` for its ``n`` sequences in the planned set (``all_vs_all_sizes``: the plan is deterministic); appended
       last, its own test credit is ``r`` x the entry of each candidate it admits plus ``min(r_a, r_b) |v_a - v_b|`` for the ONE pair
       of the top two listed candidates (fixed by their scores), so it is at most ``w`` (the sum of ``r`` over the unlisted
       candidates plus ``min(r_a, r_b)`` of the top two). Its dataset is the commission's search: all the clusterings of one dataset earn one test's credit together, the largest (the
       owner: "You only can earn one credit for one dataset - you can improve a clustering to earn more, but you cannot
-      replicate"), so the ceiling is that bound minus the dataset's best test credit so far, floored at 0
-      (``dataset_test_ceiling``; ``dataset_bests``). With a real grouping held (``real_groupings``) the bound is raised by
+      replicate"), so the max potential is that bound minus the dataset's best test credit so far, floored at 0
+      (``dataset_test_max_potential``; ``dataset_bests``). With a real grouping held (``real_groupings``) the bound is raised by
       ``grouping_room`` (one differential under the grouping, at most ``w``; not tight) and the best is ``dataset_bests``' (the
       lowest over the readings the credit takes the highest of of the dataset's best under the reading plus what the
       reading is below the credit): the credit rises by at most ``max(0, T_g - best_g)`` under the reading ``g``, ``T_g <=
@@ -553,7 +554,7 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
       search and the candidates, at any sequences per candidate) earns 0. With ``arguments`` ``None``: the largest over every
       commission the head's check would accept now (``all_vs_all_best``), and ``best_arguments`` names that commission.
     * ``bvbrc_metacats``: derived from the current state, as a proved maximum (proof in
-      ``differential_credit.metacats_test_ceiling``). The owner: "It's wrong that it has no credit. i told you it gains credit by
+      ``differential_credit.metacats_test_max_potential``). The owner: "It's wrong that it has no credit. i told you it gains credit by
       confirming conserved sites in comparison to a gene family." A report of the named alignment measures the alignment's group
       candidates; a candidate's value is ``EXPECTED_DISTINGUISHING_SITES`` x ``SITE_WEIGHT`` x (the target positions that the stretches of the sites the report
       confirms (matched conserved sites of that alignment) cover and that no earlier held report covered) / ``REGION_RESIDUES``, so
@@ -569,12 +570,12 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
     * ``execute_selected_tool``: ``UNBOUNDED``: a selected registry tool can import a search report of any size and its
       arguments fix no bound on the candidates it measures.
 
-    A repeat of a step whose result is held earns nothing, so its ceiling is 0: a pairwise
+    A repeat of a step whose result is held earns nothing, so its max potential is 0: a pairwise
     comparison already held (``held_comparisons``), a profile scan of the same query and database already held
     (``held_profile_scans``), a search of the same query, program and database already graded (a graded search of
-    ``bvbrc_searches``; with no arguments the ceiling stands while a database holds no graded search of the query; an
-    outstanding one can still be continued and keeps its ceiling: the continuation, ``until``
-    ``extracted``, extracts what the launch started, so its ceiling is the search's, and ``best_arguments`` names it)."""
+    ``bvbrc_searches``; with no arguments the max potential stands while a database holds no graded search of the query; an
+    outstanding one can still be continued and keeps its max potential: the continuation, ``until``
+    ``extracted``, extracts what the launch started, so its max potential is the search's, and ``best_arguments`` names it)."""
     if action_type == 'bvbrc_metacats':
         if arguments is None:
             return metacats_best(summary, records)[0]
@@ -600,12 +601,13 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
         compared = {(row['query_ref'], row['reference_ref']) for row in summary['held_comparisons']
                     if arguments is None or row['program'] == arguments['program']}
         references = list(summary['held_sequences']) if arguments is None else [arguments['reference_ref']]
-        return max((test_ceiling(standing.get(query, {}), ['reference_sequence:' + reference], 'pairwise')
+        return max((test_max_potential(standing.get(query, {}), ['reference_sequence:' + reference], 'pairwise')
                     for query in queries for reference in references if (query, reference) not in compared),
                    default=0.0)
     if action_type == 'bvbrc_blast':
         limit = bvbrc_hit_bound()
-        return max((test_ceiling(standing.get(query, {}), products(query), 'database_search', unseen=limit, limit=limit)
+        return max((test_max_potential(standing.get(query, {}), products(query), 'database_search',
+                                       unseen=limit, limit=limit)
                     for query in queries if not searched('bvbrc_searches', query)), default=0.0)
     if action_type == 'all_vs_all':
         if arguments is None:
@@ -630,9 +632,10 @@ def found_ceiling(summary, records, action_type, arguments, ctx):
         sizes = [json.loads(Path(path).read_text())['model_count'] for path in databases.values()]
         families = lambda target: [candidate for candidate in standing.get(target, {})
                                    if candidate.startswith('profile_family:')]
-        return max((test_ceiling(standing.get(query, {}), families(query), 'profile_scan', unseen=size, limit=size)
+        return max((test_max_potential(standing.get(query, {}), families(query), 'profile_scan',
+                                       unseen=size, limit=size)
                     for query in queries for name, size in zip(databases, sizes) if (query, name) not in scanned),
                    default=0.0)
     if action_type == 'execute_selected_tool':
         return UNBOUNDED
-    raise ValueError('a101_ceiling_not_derived_for_action_type:' + action_type)
+    raise ValueError('a101_max_potential_not_derived_for_action_type:' + action_type)

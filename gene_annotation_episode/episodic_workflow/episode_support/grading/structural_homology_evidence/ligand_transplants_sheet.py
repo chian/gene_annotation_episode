@@ -38,7 +38,8 @@ FIT_SCALE_A = 0.92
 NO_CLASH_SCALE_A = 0.64
 # "Currently, we are transplanting 2,694 different compounds that represent over 95% of all ligand occurrences in the Protein Data
 # Bank (PDB)" (the paper, same article): the most distinct compounds a response can hold. A response with more distinct
-# non-additive compounds is a fault (``ValueError``), so the ceiling of the test, which rests on this number, holds by construction.
+# non-additive compounds is a fault (``ValueError``), so the max potential of the test, which rests on this number,
+# holds by construction.
 ELIGIBLE_COMPOUNDS = 2694
 # What AlphaFill answers for an accession it has no entry for: HTTP 404 with exactly this body (probe of 2026-11-21).
 NOT_FOUND_BODY = {'error': 'The requested web page was not found on this server.'}

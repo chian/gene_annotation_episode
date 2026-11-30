@@ -112,8 +112,8 @@ def test_the_credit_is_the_evidence_the_held_sheet_adds_over_the_given_sheet_add
     assert credit_module.credit(held(['given', 'second'], ['given']), records) == 0.75   # only the new row adds
     assert credit_module.credit(held(['given', 'other'], ['given']), records) == 0.0      # another annotation adds nothing
     summary = held(['more'], ['given'])
-    assert credit_module.ceiling(summary, None, 'write_search', None, None) == 0.0
-    assert credit_module.ceiling(summary, None, 'web_search', None, None) is UNBOUNDED
+    assert credit_module.max_potential(summary, None, 'write_search', None, None) == 0.0
+    assert credit_module.max_potential(summary, None, 'web_search', None, None) is UNBOUNDED
 
 
 def test_the_model_is_offered_the_writing_of_a_query_and_the_child_over_the_unhanded_queries_only():

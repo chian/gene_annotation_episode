@@ -59,7 +59,7 @@ def credit(summary, records):
     return value
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the credit can rise if ``action_type`` is the next unit (``arguments`` None: over every arguments it
     can take now). The credit counts only the lead sources a search child returned, so writing a search and
     ``state_query`` earn 0. A search child returns every relevant source the pages under it verify, and the number of
@@ -69,4 +69,4 @@ def ceiling(summary, records, action_type, arguments, ctx):
         return 0.0
     if action_type == 'literature_search':
         return UNBOUNDED
-    raise ValueError('ceiling_unknown_action_type:' + repr(action_type))
+    raise ValueError('max_potential_unknown_action_type:' + repr(action_type))

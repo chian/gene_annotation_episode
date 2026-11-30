@@ -1,10 +1,10 @@
 """Continuation: the forecast controller (``ForecastYieldController``) over the differential credit. The credit (``credit.py``)
 is a sum that grows with every admitted candidate annotation and every differential and has no fixed maximum, but every
-action the head offers has a ceiling (``credit.ceiling``: the most the credit can rise if that action is the next unit). The
-forecast of an offered action is therefore a formula, not the model's estimate: the share of its ceiling such actions realized
-before (this episode's units and the estimate ledger's history of the kind ``structural_homology_evidence:<action type>``)
-times the ceiling. The episode stops when no offered action's forecast exceeds its expected seconds times the exchange rate
-and no parked job is owed its continuation (``yield_control``, section ``ForecastYieldController``; the design is
+action the head offers has a max potential (``credit.max_potential``: the most the credit can rise if that action is the
+next unit). The forecast of an offered action is therefore a formula, not the model's estimate: the share of its max
+potential such actions realized before (this episode's units and the estimate ledger's history of the kind
+``structural_homology_evidence:<action type>``) times the max potential. The episode stops when no offered action's forecast exceeds its expected
+seconds times the exchange rate and no parked job is owed its continuation (``yield_control``, section ``ForecastYieldController``; the design is
 ``docs/plan/designs/forecast_yield_controller.md``).
 
 The controller is opened through the library's ``checked_yield_declaration`` (the declaration for the task key
@@ -19,12 +19,12 @@ A102's own resolved forecast rows after the first real runs (``docs/plan/designs
 (``settings['yield_bindings']``).
 
 The definition each action's learned shares are on (``forecast_definitions``: per action type, the digest of the credit
-definition record and that action's own ceiling name, ``credit.CEILINGS``) is handed to the controller."""
+definition record and that action's own max potential name, ``credit.MAX_POTENTIALS``) is handed to the controller."""
 from gene_annotation_episode.episodic_workflow.episode_support.configuration.yield_declarations import (
     checked_yield_declaration, forecast_definitions, open_yield_controller)
 from yield_control import expected_seconds_from_history, recent_mean_math
 
-from .credit import CEILINGS, A102DifferentialCredit
+from .credit import MAX_POTENTIALS, A102DifferentialCredit
 
 
 # How much ledger weight one unit of this run counts as in a forecast; the declaration's ``parameters`` may state
@@ -43,4 +43,4 @@ def yield_controller(initial_credit, settings, parent_input):
                                  cost_estimator=expected_seconds_from_history,
                                  math_estimate=recent_mean_math(),
                                  forget_old_rows=declaration['forget_old_rows'],
-                                 definition=forecast_definitions(projector.as_record(), CEILINGS))
+                                 definition=forecast_definitions(projector.as_record(), MAX_POTENTIALS))

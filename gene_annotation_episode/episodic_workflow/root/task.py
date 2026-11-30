@@ -18,8 +18,8 @@ and the genetic code its gene calls are read under. Its searches also keep taxon
 of candidate taxa reads with the organism head's classifications (``messages/internal_summary.organism_table``). Its
 credit is the base of the root's credit: until it is credited, no annotation head can raise the root's credit (the
 owner, 2026-11-25: the annotation "is a multiplier of that that cannot gain anything until feature type scoring/credit
-is settled a certain amount"; ``credit.ceiling`` is then 0 for an axis head). The annotation finder is commissioned on
-one feature record at a time (the owner, 2026-11-26: "the root should figure out which feature_records to track down
+is settled a certain amount"; ``credit.max_potential`` is then 0 for an axis head). The annotation finder is
+commissioned on one feature record at a time (the owner, 2026-11-26: "the root should figure out which feature_records to track down
 with which arm").
 
 Annotations generate claims (the owner, 2026-11-23). The sequence-homology head finds the candidate annotations and
@@ -75,7 +75,7 @@ from .credit import (ANNOTATION_FINDER, AXIS_WEIGHTS, FEATURE_CREDIT_SCALE, FEAT
 # The owner, 2026-11-23: link A101 to A105 through a real root and run it from start to finish ("modify the root episode
 # to make this now work"). A run links every binding its child slots name, so a head is listed here once it runs on the
 # system. On 2026-11-23 the heads of A103, A104, A106, A107, A108 and A110 do not load (they lack ``offered_actions`` and
-# ``ceiling``); A102's head loads and is not linked yet. Each is one line here, with its commission in
+# ``max_potential``); A102's head loads and is not linked yet. Each is one line here, with its commission in
 # ``messages/msg_to_child.py`` (already written), when its head is brought in:
 #     'structural_homology_evidence', 'gene_context_evidence', 'evolutionary_history_evidence', 'perturbation_evidence',
 #     'partner_presence_evidence', 'sample_context_evidence', 'biochemical_feasibility_evidence'

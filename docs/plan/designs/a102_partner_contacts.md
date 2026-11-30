@@ -15,7 +15,7 @@ whether the target has those contact residues in place, is evidence only this ax
 
 Files: tool `tools/structure_search/structural_homology_evidence/partner_contacts.py` (check, unit, parsing), job program
 `.../usalign_driver.py`, grader and sheets `grading/structural_homology_evidence/partner_contacts_sheet.py`, reader additions in
-`candidate_measurements.py`, family and ceiling in `differential_credit.py`, kinds in `records/data_products.py`, the retained list
+`candidate_measurements.py`, family and max_potential in `differential_credit.py`, kinds in `records/data_products.py`, the retained list
 `forms/structural_homology_evidence/biolip_ligand_list/`.
 
 * Request: `search_ref` (a held graded search of database `pdb100`) and `resource_id` (a bound local resource; the check needs it
@@ -196,24 +196,24 @@ One (hit, partner) recomputed by hand (`hand.py`: own mmCIF reading, brute-force
 RecA 8GMS F with AGS: F 0.8885067073 against the sheet's 0.8885065131 (difference 1.9e-7), E differs by 1.3e-7; CspA 3PF5 B with RNA: F differs by 2.2e-11, E by 1.6e-11 (the sheet reads coordinates as Biopython
 float32). The first hand run of CspA differed (1.6e-4) because the script did not drop alternate locations; the library takes Biopython's selected atom of each disordered atom, the script the `A` altloc: they agree here.
 
-## Credit and ceilings (A102 copies; order of tests: search, test 1, test 2)
+## Credit and max potentials (A102 copies; order of tests: search, test 1, test 2)
 
 | | CspA | RecA |
 | --- | --- | --- |
 | search test alone | 32.3159 (159 candidates) | 12.2487 (104 candidates) |
 | + TEST 1 (rise) | 41.9558 (+9.6397) | 12.5635 (+0.3148) |
 | + TEST 2 (rise) | 42.8543 (+0.8985) | 15.3895 (+2.8260) |
-| ceiling before TEST 1 (`site_test_ceiling`, the search's products) | 1 (two or more listed: `w` once) | 1 |
-| ceiling before TEST 2 (`bound_partner_test_ceiling`) | `w (u + 1)`, `u` = the possible partners (79 for CspA with no partner listed yet: 79) | 72 (P = 72) |
+| max potential before TEST 1 (`site_test_max_potential`, the search's products) | 1 (two or more listed: `w` once) | 1 |
+| max potential before TEST 2 (`bound_partner_test_max_potential`) | `w (u + 1)`, `u` = the possible partners (79 for CspA with no partner listed yet: 79) | 72 (P = 72) |
 
-(Under the pair sum the ceilings were 6320 and 2704 before TEST 1 and 1.41e9 and 2.21e9 before TEST 2; they were replaced by the top-two
+(Under the pair sum the max potentials were 6320 and 2704 before TEST 1 and 1.41e9 and 2.21e9 before TEST 2; they were replaced by the top-two
 rule on 2026-11-21, see `a102_head.md`, end. The rises above were computed under the pair sum.)
 
-TEST 2's ceiling (`differential_credit.bound_partner_test_ceiling(held, possible_partners)`, proof in its docstring) is `w (u + 1)` with `u` the possible partners not yet listed (`w u` with fewer than two
+TEST 2's max potential (`differential_credit.bound_partner_test_max_potential(held, possible_partners)`, proof in its docstring) is `w (u + 1)` with `u` the possible partners not yet listed (`w u` with fewer than two
 of them listed): each can enter with at most `w`, plus ONE differential, the top two listed partners' difference. The set of possible partners is read from the held hit metadata (commit `0ff712e14`:
 the RCSB reply asks the non-polymer entities and the polymer types of each hit entry; `partner_contacts.possible_partners`), an upper set of what the entries contain; the unit fails if a file shows a
 partner outside it. An entry with no non-additive ligand and no nucleic acid is not downloaded (`no_partner_in_entry`, `entries_skipped_no_partner`), and an entry whose contents RCSB did not state is not asked.
-Both rises are below their ceilings. (The earlier machine-bound form with `partner_slots` = asked hits x `MAX_ATOMS_PER_FILE` is gone.)
+Both rises are below their max potentials. (The earlier machine-bound form with `partner_slots` = asked hits x `MAX_ATOMS_PER_FILE` is gone.)
 
 ## Not verified, and what did not fit
 

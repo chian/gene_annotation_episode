@@ -7,10 +7,10 @@ leading rival slots, counted as soon as a graded sheet is held. No model step st
 score is not the credit: the score is how well a type at a location is supported (and is part of the scoring of the
 annotations that belong to that feature), the credit is what this episode gained.
 
-Every action has a finite ceiling, derived from how its program operates on a stretch of a given length (the owner,
-2026-11-25: "For a given slice of genome, they can only annotate so much right? so they can only at most provide X score.
-just think about the density of potential RNA genes on any given segment"): ``search_ceiling``, ``rna_scan_ceiling``,
-``gene_finding_ceiling``. An action that is already made earns nothing if made again: 0."""
+Every action has a finite max potential, derived from how its program operates on a stretch of a given length (the
+owner, 2026-11-25: "For a given slice of genome, they can only annotate so much right? so they can only at most provide X score.
+just think about the density of potential RNA genes on any given segment"): ``search_max_potential``,
+``rna_scan_max_potential``, ``gene_finding_max_potential``. An action that is already made earns nothing if made again: 0."""
 import json
 import math
 from pathlib import Path
@@ -109,10 +109,11 @@ def open_searches(summary):
             and (ref, program, database) not in sent]
 
 
-# What ``ceiling`` means for each action type the head offers. The forecast controller learns each action's typical gain
-# only from ledger rows recorded under the same credit definition and the same name of that action's ceiling
-# (``yield_estimator.py``). Every offered action has one.
-CEILINGS = {SEARCH: 'feature_calling_ceiling', PRODIGAL: 'feature_calling_ceiling', CMSCAN: 'feature_calling_ceiling'}
+# What ``max_potential`` means for each action type the head offers. The forecast controller learns each action's
+# typical gain only from ledger rows recorded under the same credit definition and the same name of that action's max
+# potential (``yield_estimator.py``). Every offered action has one.
+MAX_POTENTIALS = {SEARCH: 'feature_calling_max_potential', PRODIGAL: 'feature_calling_max_potential',
+                  CMSCAN: 'feature_calling_max_potential'}
 
 
 def open_gene_findings(summary):
@@ -133,7 +134,7 @@ def open_rna_scans(summary, ctx):
             for database in ctx.settings.get('covariance_databases', {}) if (ref, database) not in made]
 
 
-def gene_finding_ceiling(summary, ref):
+def gene_finding_max_potential(summary, ref):
     """The most the credit can rise by one Prodigal run on the sequence ``ref``. Prodigal calls no gene under 90 letters
     (60 at an edge of the sequence) and lets two genes share at most 60 letters, so on one strand each further gene needs
     at least 30 letters of its own: at most ``length // 30 + 1`` genes a strand, twice that on both. A call's bit is its
@@ -148,8 +149,8 @@ def gene_finding_ceiling(summary, ref):
     genes = 2 * (summary['sequence_lengths'][ref] // 30 + 1)
     waiting = sum(claim['support'] for finding in summary['target_findings'] for claim in finding['waiting_claims']
                   if claim['kind'] == prodigal_calls.CODING)
-    # The ceiling is the same under every genetic code. That a sequence has one code is not handled here: findings under
-    # different codes are alternatives in the sheet of feature calls, where one code controls the scoring and the others
+    # The max potential is the same under every genetic code. That a sequence has one code is not handled here:
+    # findings under different codes are alternatives in the sheet of feature calls, where one code controls the scoring and the others
     # are set aside (the owner, 2026-11-25: "not low ceiling, but you can only earn once per genetic code and you can only
     # have one genetic code per run controlling the scoring. you cannot mix scores from different genetic codes period").
     return weight * genes + waiting + weight
@@ -163,7 +164,7 @@ def waiting_support(summary, ref):
                for claim in finding['waiting_claims'])
 
 
-def search_ceiling(summary, ref, program, database):
+def search_max_potential(summary, ref, program, database):
     """The most the credit can rise by one search of the sequence ``ref``. A claim earns at most its weighted bit, and
     the claims of one search with one reading share no letter (they would be one place): one reading holds at most
     ``length // span + 1`` of them, ``span`` the shortest stretch an
@@ -187,7 +188,7 @@ def search_ceiling(summary, ref, program, database):
     return SHEET_WEIGHT[family] * claims + waiting_support(summary, ref) + SHEET_WEIGHT[family]
 
 
-def rna_scan_ceiling(summary, ref, database, ctx):
+def rna_scan_max_potential(summary, ref, database, ctx):
     """The most the credit can rise by one cmscan run on the sequence ``ref``. RNA genes are not dense without limit: a
     hit is reported only at or above its family's threshold, a covariance model gives at most 2 bits a letter, so no hit
     is shorter than half the lowest threshold of the database in letters; and of the hits of one strand that share
@@ -195,7 +196,7 @@ def rna_scan_ceiling(summary, ref, database, ctx):
     holds at most ``length // shortest + 2`` statements (the 2: a hit cut off at each edge), twice that on both. A
     statement's value is below 1, times the weight of its family. One differential, at most the weight. (A hit marked
     ``$``, overlapped by a better hit that is not the best of its group, is kept and is not counted by this argument: a
-    scan that kept more than this bound raises ``episode_ceiling_exceeded``, and the bound is then to be redone.)"""
+    scan that kept more than this bound is not an error: the bound is only the episode's estimate.)"""
     manifest = json.loads(Path(ctx.settings['covariance_databases'][database]).read_text())
     index = json.loads(Path(manifest['files']['family_index']['path']).read_text())
     shortest = math.ceil(min(family['ga'] for family in index.values()) / 2)
@@ -204,34 +205,37 @@ def rna_scan_ceiling(summary, ref, database, ctx):
     return weight * 2 * (summary['sequence_lengths'][ref] // shortest + 2) + waiting_support(summary, ref) + weight
 
 
-def ceiling(summary, records, action_type, arguments, ctx):
+def max_potential(summary, records, action_type, arguments, ctx):
     """The most the head's credit can rise if the action ``action_type`` with ``arguments`` is the next unit (the
-    module's description): the ceiling of that run when it can still be made, 0 when it is already made. With no
+    module's description): the max potential of that run when it can still be made, 0 when it is already made. With no
     arguments: the highest over the runs that can still be made (for a search, also the one left running), 0 when none
     is left: nothing more can be earned, and the forecast of 0 lets the episode stop."""
-    if action_type not in CEILINGS:
-        raise ValueError('feature_calling_ceiling_of_unknown_action:' + str(action_type))
+    if action_type not in MAX_POTENTIALS:
+        raise ValueError('feature_calling_max_potential_of_unknown_action:' + str(action_type))
     if action_type == PRODIGAL:
         still = open_gene_findings(summary)
         if arguments is not None:
             key = (arguments['searched_ref'], arguments['code'])
-            return gene_finding_ceiling(summary, key[0]) if key in still else 0.0
-        return max((gene_finding_ceiling(summary, ref) for ref, _ in still), default=0.0)
+            return gene_finding_max_potential(summary, key[0]) if key in still else 0.0
+        return max((gene_finding_max_potential(summary, ref) for ref, _ in still), default=0.0)
     if action_type == CMSCAN:
         still = open_rna_scans(summary, ctx)
         if arguments is not None:
             key = (arguments['searched_ref'], arguments['database'])
-            return rna_scan_ceiling(summary, *key, ctx) if key in still else 0.0
-        return max((rna_scan_ceiling(summary, ref, database, ctx) for ref, database in still), default=0.0)
+            return rna_scan_max_potential(summary, *key, ctx) if key in still else 0.0
+        return max((rna_scan_max_potential(summary, ref, database, ctx) for ref, database in still), default=0.0)
     if arguments is not None:
-        return 0.0 if _searched(arguments) in extracted_searches(summary) else search_ceiling(summary, *_searched(arguments))
+        if _searched(arguments) in extracted_searches(summary):
+            return 0.0
+        return search_max_potential(summary, *_searched(arguments))
     running = [(search['query_ref'], search['program'], search['database']) for search in summary['searches']
                if search['outstanding']]
-    return max((search_ceiling(summary, *search) for search in [*running, *open_searches(summary)]), default=0.0)
+    return max((search_max_potential(summary, *search) for search in [*running, *open_searches(summary)]),
+               default=0.0)
 
 
 def best_arguments(summary, records, action_type, ctx):
-    """The commission the ceiling with no arguments stands for: the continuation of a search left running (its own
+    """The commission the max potential with no arguments stands for: the continuation of a search left running (its own
     commission again, followed to its result), or ``None`` when none is running (a new search: its fields are the
     model's). A tool's fields are the model's: ``None``."""
     if action_type != SEARCH:
