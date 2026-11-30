@@ -232,7 +232,10 @@ def taxon_tests(reader, scope, sources):
     one per graded classification sheet or claim sheet of a source whose operand is a subject of ``scope``. ``rows`` are
     the test's bits (``taxon_id``, ``name``, ``rank_code``, ``lineage_taxon_ids``, ``bit``); a test that found nothing has
     no row and is still a test. ``claim`` says whether it is a claim test; a claim test's rows are its claims placed on
-    the prepared taxonomy, and ``unplaced`` its claims at taxa the taxonomy does not hold."""
+    the prepared taxonomy, and ``unplaced`` its claims at taxa the taxonomy does not hold. A classification test is
+    what was done, its sheet (the tool and its database) of its sequence, and is named so (``sheet@sequence``): a
+    second source of the same sheet of the same sequence is the same test, held once. A claim test is named by its
+    sheet and its source."""
     scope = reader.validate_scope(scope)
     tests = []
     for reference in sources:
@@ -246,8 +249,9 @@ def taxon_tests(reader, scope, sources):
                 continue
             if schema in READERS:
                 sheet, covers, rows = READERS[schema](entry['grading'])
-                tests.append({'test': sheet + '@' + reference, 'target': target, 'covers': covers, 'rows': rows,
-                              'claim': False, 'unplaced': []})
+                if all(held['test'] != sheet + '@' + target for held in tests):
+                    tests.append({'test': sheet + '@' + target, 'target': target, 'covers': covers, 'rows': rows,
+                                  'claim': False, 'unplaced': []})
                 continue
             sheet, covers, claims = CLAIM_READERS[schema](entry['grading'])
             rows, unplaced = _placed(claims)
