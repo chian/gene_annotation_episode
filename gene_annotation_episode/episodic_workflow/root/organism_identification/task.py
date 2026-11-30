@@ -36,7 +36,8 @@ from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_c
 from gene_annotation_episode.episodic_workflow.episode_support.tools.taxonomic_classification.vitap_assignment import (
     vitap_assignment)
 
-from .credit import GENOMAD_TOOL, KRAKEN2_TOOL, ONCE_TOOLS, VITAP_TOOL, database_manifest, dna_subjects, index_manifests
+from .credit import (GENOMAD_TOOL, KRAKEN2_TOOL, ONCE_TOOLS, VITAP_TOOL, database_manifest, dna_subjects,
+                     index_manifests, made)
 from .goal import GOAL
 
 HEAD = 'organism_identification'
@@ -50,7 +51,7 @@ Each step you choose one run, as `selection`: one of the `tools`, with a `query_
 What you are shown:
 - `tools`: what each tool measures, what it can speak of, and about how long it takes. No tool works at every distance. Exact k-mers name the species of a sequence that has a close relative in the index and say nothing of a distant one. The tools that work from the sequence's genes reach distant viruses but stop at family or above, and take minutes.
 - `indexes` and `databases`: what each holds. A tool says what its database holds and nothing of what it does not hold: an index of viruses only cannot tell you the DNA is bacterial, and a virus classifier gives a virus lineage with a low score to a piece of a cell that carries a few virus-like genes.
-- `held_runs`: the runs already made. A run already held would return the same result, so its forecast is zero.
+- `held_runs`: the runs already made. A run already held is not offered again.
 - `candidates`: the candidate taxa found so far for each sequence, the leading one first, each with its score. A candidate's score is the support on its own lineage, so a call at a vaguer level (a family, or just "virus") supports every finer candidate inside it. A taxon and its ancestor are not rivals; rivals are calls that are not nested. `leader_taxon_id`, `rival_taxon_id` and `agreed_taxon_id` (the deepest taxon the leader and its rival share) say how far the placement is settled.
 - `waiting_claims` (in each sequence's `candidates` row): taxa named by the hits of a database search you were given, which no candidate is or lies inside. A claim never makes a candidate; it adds to the score of the candidates it includes. `finer_than_its_candidate`: it agrees with the listed candidate `consistent_taxon_id` and is finer, so a run that can name taxa at that depth may confirm it. `no_candidate_on_its_lineage`: it disagrees with what is listed, or nothing is listed yet. `taxon_not_in_taxonomy`: its taxon is outside the prepared taxonomy and cannot be placed.
 - `action_yields`: what each offered action is forecast to earn against its cost in time. You do not set these numbers and you do not end the episode; it ends when nothing left is worth its cost.
@@ -94,20 +95,27 @@ def configured(ctx):
 
 
 def options(summary, resources, offered):
-    """The requests the model can fill, one per offered tool: each field from a fixed set (the DNA sequences of the scope,
+    """The requests the model can fill: each field from a fixed set (the DNA sequences of the scope,
     the configured indexes, the bound resources). A tool is not offered while the scope holds no DNA sequence, no resource is bound or its settings are
-    absent."""
+    absent. A run this episode already holds (``credit.made``) is not offered again: a Kraken 2 request per sequence
+    names only the indexes not yet run on it, and a tool that runs once for a sequence only the sequences it has not
+    run on."""
     held = dna_subjects(summary)
     if not held or not resources:
         return []
     found = []
-    if offered['indexes']:
-        found.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': KRAKEN2_TOOL},
-                          'arguments': obj({'query_ref': {'enum': held}, 'index': {'enum': list(offered['indexes'])},
-                                            'resource_id': {'enum': list(resources)}})}))
-    found.extend(obj({'kind': {'const': 'tool'}, 'tool': {'const': tool},
-                      'arguments': obj({'query_ref': {'enum': held}, 'resource_id': {'enum': list(resources)}})})
-                 for tool in offered['databases'])
+    for query in held:
+        indexes = [index for index in offered['indexes'] if (query, index) not in made(summary, KRAKEN2_TOOL)]
+        if indexes:
+            found.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': KRAKEN2_TOOL},
+                              'arguments': obj({'query_ref': {'enum': [query]}, 'index': {'enum': indexes},
+                                                'resource_id': {'enum': list(resources)}})}))
+    for tool in offered['databases']:
+        queries = [query for query in held if query not in made(summary, tool)]
+        if queries:
+            found.append(obj({'kind': {'const': 'tool'}, 'tool': {'const': tool},
+                              'arguments': obj({'query_ref': {'enum': queries},
+                                                'resource_id': {'enum': list(resources)}})}))
     return found
 
 
@@ -119,7 +127,8 @@ def selection_schema(summary, resources, offered):
 def offered_actions(summary, ctx):
     """The action types this decision offers, by the names a unit is recorded under (``ToolCall.name``): each tool whose
     option is offered."""
-    return [option['properties']['tool']['const'] for option in options(summary, bound_resources(ctx), configured(ctx))]
+    return list(dict.fromkeys(option['properties']['tool']['const']
+                              for option in options(summary, bound_resources(ctx), configured(ctx))))
 
 
 def decide(summary, ctx):
@@ -127,7 +136,8 @@ def decide(summary, ctx):
     held, the candidate taxa with the waiting taxon claims of each sequence, its own outcomes, the measured time and the
     yield table."""
     resources, offered = bound_resources(ctx), configured(ctx)
-    names = [option['properties']['tool']['const'] for option in options(summary, resources, offered)]
+    names = list(dict.fromkeys(option['properties']['tool']['const']
+                               for option in options(summary, resources, offered)))
     # the model is shown how many records a unit produced, not their references
     outcomes = [{**{key: value for key, value in unit.items() if key != 'record_refs'},
                  'record_count': len(unit['record_refs'])} for unit in summary['units']]
