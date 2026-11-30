@@ -228,7 +228,7 @@ def situations(summary, records, action_type, arguments, ctx):
     the annotation finder: the type of the feature call, whether a database hit lies behind it, and whether this head
     was commissioned on that feature record before (general to specific). With no arguments: the situations of the
     feature records that name a protein. A commission of feature calling or of the organism identification head:
-    whether it was commissioned before. Every other step: the empty situation."""
+    whether that head was commissioned before. Every other step: the empty situation."""
     if action_type == FEATURE_FINDER:
         return [['further_commission' if summary['features']['credit_after_each_return'] else 'first_commission']]
     if action_type == ORGANISM_FINDER:

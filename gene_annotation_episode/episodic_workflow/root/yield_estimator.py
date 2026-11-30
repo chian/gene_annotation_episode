@@ -11,12 +11,12 @@ episode stops when no offered step's forecast exceeds its expected seconds times
 (``task.resume_action``). Nothing else ends this episode.
 
 ``ROOT_FORECAST`` is the root's own tuning (the owner, 2026-11-22: the stop settings are "tuned parameters based on
-what behavior you want"). ``exchange_rate`` is the price of a second in the root's credit: 0.001 (the owner, 2026-11-29). The value before it, 0.0000005, was tuned from the
+what behavior you want"). ``exchange_rate`` is the price of a second in the root's credit: 0.001 (the owner, 2026-11-29). The earlier value, 0.0000005, was tuned from the
 root runs of 2026-11-23, when the credit was the axes' hypervolume alone (it is now that factor times feature calling's
 base, so the same axis progress is worth the base times as much; with the base near 1 the tuning carries over, and it
 is to be tuned again from root runs with feature calling). All claim checks are one kind of step and share one forecast: the weighting of what the ledger's
-checks earned and of what this run's checks earned, each counting by how much history it has
-(``yield_control.weighted_estimate``). The same claim (popZ binds parB) was checked in three runs and
+checks earned and of what this run's checks earned, the ledger counting by the amount of history the ledger holds and
+this run by the number of this run's checks (``yield_control.weighted_estimate``). The same claim (popZ binds parB) was checked in three runs and
 found 0.0173 (run 05), 0.228 on its sheet (run 06, stopped for another reason before it returned) and 0 (run 08): one
 check of one claim is a noisy sample and says little about the next claim. At 0.00003 (the first value, from one good
 check measured before) the one weak check of run 05 priced out the two claims still unchecked; at 0.000002 the empty

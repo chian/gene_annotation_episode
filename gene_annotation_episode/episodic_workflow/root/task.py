@@ -32,8 +32,8 @@ the line of the annotation it was made from, by code. A claim is then handed to 
 heads score the same annotation, on one line of the root's scoring sheet. One claim may go to several heads.
 
 The steps (``choices``). Every step is offered at every decision: feature calling, the organism identification head,
-the annotation finder on each feature record of the sheet it was not commissioned on yet, each claim check; the model
-decides which and how often. What was done is shown apart (``history``). A
+the annotation finder on each feature record of the sheet that the annotation finder has still to be commissioned on,
+each claim check; the model decides which and how often. ``history`` shows the model what was done. A
 feature record on which a head left a job outstanding is owed that head's return (``resume_action``, not due).
 
 The root's controller is the forecast yield controller (``yield_estimator.py``): the system adds to what the model is
@@ -52,8 +52,8 @@ would add.
 
 A head that ended its turn with a job outstanding. A head may launch a job that outlives its turn. When only that
 job is outstanding its own controller ends it, and it returns the job's records. The root does not wait: the model
-sees ``outstanding_jobs`` for that axis and works on other steps, and the system returns to the axis by commissioning
-it again (``resume_action``).
+sees ``outstanding_jobs`` for that axis and works on other steps, and the system returns to that axis by commissioning
+that axis's head again (``resume_action``).
 Every commission of an axis passes back the records its head returned earlier (``messages/msg_to_child.py``; for the
 annotation finder those it returned on that feature record), the job records among them.
 
@@ -104,7 +104,7 @@ INSTRUCTIONS = """You direct the annotation of one sequence. Nothing about it is
 Each step you take one of the `choices`, by its number. They are options, not a sequence of stages: take the one you expect to raise the credit most for its cost.
 - `feature_calling`: its episode finds the features of the sequence. It searches sequence databases and runs gene and RNA finders, and gives the candidate feature calls of the sequence (type, positions, strand), each with its score and the calls that compete with it for the same letters, the claims that wait for a call, and the genetic code its gene calls are read under. Its searches also keep taxon claims: the organisms of their hits, which add to the candidate taxa of `organism` by themselves.
 - `organism_identification`: its episode classifies the sequence with the tools that can take it and gives the candidate taxa it is from. What it and the taxon claims together say is passed to the sequence homology episode when that is commissioned.
-- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`) and `strongest_hit`. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. It is offered only on a feature call that names a protein and that it was not commissioned on yet.
+- `sequence_homology_evidence` on one feature call: its episode searches sequence databases with the protein that feature call names, finds its candidate annotations and scores each from sequence. Each such choice shows the feature call (`kind`, `strand`, `start`, `end`, `score`) and `strongest_hit`. `strongest_hit` is how strong the best database hit behind the feature call is; a feature call with a strong hit is the likeliest to be annotated quickly. The `sequence_homology_evidence` choice is offered on each feature call that names a protein and that the sequence homology episode has still to be commissioned on.
 - `experimental_activity_evidence` on one claim: its episode searches the literature for experiments that test that claim. It takes hours. What it finds is its score of the annotation the claim was made from.
 
 Claims are not yours to make: the sequence homology episode makes them for the two leading annotations it finds for a product, turning what each says the product does into claims an experiment could check ("binds", "catalyzes" or "transports" a named molecule), and returns them. An annotation that states no function gives no claims.
@@ -117,9 +117,9 @@ The scoring sheet has two levels. `feature_calls` is the level above: for each s
 
 `organism` shows the organism identification episode's `credit`, `commissions` and `gain_of_one_credit`, and which organism the sequence is from: the `candidates` taxa, the leading one first, each with its taxon id, name, rank code, lineage and score (the support on its own lineage, so a vaguer call such as a family supports every finer candidate inside it), the `placement` (the leading candidate, its leading rival and the deepest taxon the two share), `test_count` (the classifications and claim sheets held) and `waiting_claim_count` (how many taxon claims of the searches no candidate is or lies inside). The candidates are scored from the classifications of the organism identification episode and the taxon claims of feature calling's searches together: a claim adds to the candidates it lies inside and never opens one.
 
-Each choice on a claim shows the claim: the annotation it was made from and what it says.
+Each choice on a claim shows the claim: the annotation the claim was made from and what the claim says.
 
-`history` is what was done, apart from the `choices`: each feature call the sequence homology episode was commissioned on, with how often (`commissions`) and its `credit` there, and each claim an episode was commissioned on, with how often. It is the basis for what to take next, not a list to take from.
+`history` is what was done: each feature call the sequence homology episode was commissioned on, with how often (`commissions`) and the `credit` that episode earned there, and each claim an episode was commissioned on, with how often. Use `history` as the basis for choosing among the `choices`.
 
 The `credit` is v_o * (1 + s * v_f * prod_i (1 + k * v_i) ** w_i): v_o is the credit of the organism identification episode, v_f feature calling's credit with its scale s (`feature_credit_scale`), and v_i the axis credits; `k` and the `weight` w_i of each axis are given. The organism multiplies everything: until the organism identification episode has credit the credit is 0 and no other step can raise it, so no other step is worth its cost then. With an organism and nothing else the credit is v_o. Feature calling then multiplies it, and until feature calling has credit no annotation episode can raise it: an annotation sits on a feature. Progress on one axis alone raises the credit linearly; the same progress spread over several axes raises it more. `gain_of_one_credit` is what one more unit of credit of that episode would add now. The scores say which feature and which annotation the evidence favours; the credit says how productive the work was. They are separate.
 
@@ -164,14 +164,15 @@ def feature_calls_view(summary):
 
 
 def claim_view(claim):
-    """What the model is shown of one claim: the annotation it was made from and what it says."""
+    """What the model is shown of one claim: the annotation the claim was made from and what the claim says."""
     return {'annotation': claim['annotation'], 'predicate': claim['predicate'], 'partner': claim['partner'],
             'partner_kind': claim['partner_kind']}
 
 
 def history(summary):
-    """What was done, as the model is shown it: each feature record the annotation finder was commissioned on (how
-    often, and its credit there) and each claim a claim-checking head was commissioned on (how often)."""
+    """What was done, as shown to the model: each feature record the annotation finder was commissioned on (how
+    often, and the credit the annotation finder earned there) and each claim a claim-checking head was commissioned on
+    (how often)."""
     done = summary['axes'][ANNOTATION_FINDER]['on_feature']
     rows = [{'action': ANNOTATION_FINDER,
              **{name: row[name] for name in ('kind', 'strand', 'start', 'end') if name in row},
@@ -186,9 +187,9 @@ def history(summary):
 
 def choices(summary):
     """The steps the model is offered, at every decision: a commission of feature calling and of the organism
-    identification head, of the annotation finder on each feature record of the sheet that names a protein and that it
-    was not commissioned on yet (the feature call's type, positions, score and strongest database hit), and of each
-    claim-checking head on each claim it can check. Listed in a fixed order so that a number names the same step for the
+    identification head, of the annotation finder on each feature record of the sheet that names a protein and that
+    the annotation finder has still to be commissioned on (the feature call's type, positions, score and strongest
+    database hit), and of each claim-checking head on each claim that head can check. Listed in a fixed order so that a number names the same step for the
     model and for ``action``; the list is not an order of work. What to take and how often is the model's decision."""
     offered = [{'action': FEATURE_FINDER}, {'action': ORGANISM_FINDER}]
     done = summary['axes'][ANNOTATION_FINDER]['on_feature']

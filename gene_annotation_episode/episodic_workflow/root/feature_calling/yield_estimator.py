@@ -17,12 +17,13 @@ be better really"; "Yes, that is much better if you can cluster by situation"; "
 lot. it means you don't rely on the ledger ... you learn as you go along ... like this is how things used to work before
 the ledger. that's what they need to asymptote back to if there is no information"). Each search states its situation
 (``credit.situations``: letters of the searched sequence, database, program). A past search
-counts for the forecast of another only when it is the same search (the same letters, database and program).
+counts for the forecast of a search when the two are the same search (the same letters, database and program).
 ``ledger_strength_rows`` 2: the ledger's mean
-gets the share W / (W + 2 x n) of a forecast, n the number of this run's searches of it, W the summed weight of its rows of
-that search, and the rest goes to the estimate of this run alone, which is the earlier controllers' own estimator over this
-run's searches of it (``score_yield_math``); so the ledger and the run weigh the same once the ledger holds two searches'
-worth of that history for each search of this run, and with little of it the episode learns as it goes. A starting value with no run behind it.
+gets the share W / (W + 2 x n) of a forecast, n the number of this run's searches of that kind and W the summed weight of
+the ledger's rows of that kind. The rest goes to the estimate of this run alone, which is the earlier controllers' own
+estimator over this run's searches of that kind (``score_yield_math``). The ledger and the run weigh the same once the
+ledger holds two searches' worth of history for each such search of this run; with little ledger history the episode
+learns from this run's searches. The value 2 is a starting value, still to be tuned from runs.
 
 The definition each action's learned gains are on (``forecast_definitions``: per action type, the digest of the credit
 definition record and that action's own max potential name, ``credit.MAX_POTENTIALS``) is handed to the controller.

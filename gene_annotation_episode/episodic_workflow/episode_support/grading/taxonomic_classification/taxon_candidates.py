@@ -233,9 +233,9 @@ def taxon_tests(reader, scope, sources):
     the test's bits (``taxon_id``, ``name``, ``rank_code``, ``lineage_taxon_ids``, ``bit``); a test that found nothing has
     no row and is still a test. ``claim`` says whether it is a claim test; a claim test's rows are its claims placed on
     the prepared taxonomy, and ``unplaced`` its claims at taxa the taxonomy does not hold. A classification test is
-    what was done, its sheet (the tool and its database) of its sequence, and is named so (``sheet@sequence``): a
-    second source of the same sheet of the same sequence is the same test, held once. A claim test is named by its
-    sheet and its source."""
+    what was done: a sheet (a tool with the tool's database) of a sequence. The name of a classification test is
+    ``sheet@sequence``, so a second source of the same sheet of the same sequence is the same test, held once. The
+    name of a claim test is ``sheet@source``."""
     scope = reader.validate_scope(scope)
     tests = []
     for reference in sources:

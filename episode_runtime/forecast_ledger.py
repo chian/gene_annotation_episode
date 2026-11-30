@@ -79,7 +79,7 @@ class ForecastLedger:
 
     @property
     def in_use(self):
-        """Whether the Episode's yield controller took this ledger (it gave its definition)."""
+        """Whether the Episode's yield controller took this ledger: the yield controller gave the ledger a definition."""
         return self._definition_of is not None
 
     def _table(self):
