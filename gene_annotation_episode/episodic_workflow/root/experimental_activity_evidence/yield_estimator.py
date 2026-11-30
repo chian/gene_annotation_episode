@@ -20,11 +20,14 @@ from yield_control import ADAPTIVE_CONTROL, AccumulationControl, AccumulationYie
 # Why, from the real runs a105_head_popz_chpt_17 and _18: a unit of the head is a whole literature round (about 1.7 hours,
 # about 300 model calls; the round already looks until its own estimator stops it) or a cheap record query that earns
 # nothing. Run 18's head earned 0.249 in its first round and nothing in the 1.7 hours of its second; with the shared
-# declaration's window and streak it could not stop before about 11 units. Replayed on run 18's recorded head history these settings stop it
-# at its 4th unit, straight after the round that earned nothing; when every unit is a round, that is 3 rounds after the
-# last gain at the most.
+# declaration's window and streak it could not stop before about 11 units. Replayed on run 18's recorded head history
+# streak 2 with window 3 and subsample 3 stop it at its 4th unit, straight after the round that earned nothing.
+# The owner, 2026-11-30, for the initial testing: "change the windows to the shortest for now". Streak 1, window 2,
+# subsample 2: the head makes two units before the first fit and stops after the first flat forecast. In the root run
+# ``runs/root_dna_20261129_b`` a claim that earned nothing held the head for more than 9.7 hours under the settings
+# before.
 HEAD_CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
-                                   streak_length=2, window_size=3, subsample_size=3, alpha=ADAPTIVE_CONTROL.alpha)
+                                   streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
