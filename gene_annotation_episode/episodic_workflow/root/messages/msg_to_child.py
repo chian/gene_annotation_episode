@@ -286,7 +286,7 @@ def organism_identification(arguments, summary):
     if summary['organism']['record_refs']:
         assignment['evidence_refs'] = list(summary['organism']['record_refs'])
     return ChildMessage(objective='Find which organism the sequence is from', message={}, assignment=assignment,
-                        selection=('record_refs',))
+                        selection=('record_refs', 'remaining_max_potential'))
 
 
 COMMISSIONS = {

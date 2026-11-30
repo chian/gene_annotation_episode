@@ -511,7 +511,7 @@ def internal_summary(view):
                    'claim_commissions': {}, 'on_feature': {}}
             for slot in AXIS_WEIGHTS}
     commissions, units = [], []
-    organism = {'commissions': 0, 'credit': 0.0, 'record_refs': []}
+    organism = {'commissions': 0, 'credit': 0.0, 'record_refs': [], 'remaining_max_potential': None}
     features = {'credit': 0.0, 'credit_after_each_return': [], 'targets': [], 'held_readings': [], 'record_refs': [],
                 'outstanding_jobs': 0}
     for outcome in view.outcomes:
@@ -519,7 +519,8 @@ def internal_summary(view):
         if outcome['kind'] == 'child' and outcome['slot'] == ORGANISM_FINDER:
             report = outcome['report']
             organism = {'commissions': organism['commissions'] + 1, 'credit': report['credit'],
-                        'record_refs': list(dict.fromkeys([*organism['record_refs'], *report['record_refs']]))}
+                        'record_refs': list(dict.fromkeys([*organism['record_refs'], *report['record_refs']])),
+                        'remaining_max_potential': report['remaining_max_potential']}
             continue
         if outcome['kind'] == 'child' and outcome['slot'] == FEATURE_FINDER:
             report = outcome['report']

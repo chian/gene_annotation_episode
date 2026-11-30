@@ -257,9 +257,11 @@ def organism_report(result):
     """The return of the organism identification head, which is not an evidence axis: its credit and the records it
     committed (its classifications' sources, their gradings and what they name), which the root now holds. The candidate
     taxa are not read from its finding: the root computes the scoring sheet of candidate taxa itself over the records it
-    holds (``internal_summary.organism_table``), these and the taxon claims feature calling's searches kept. It leaves
-    no job running."""
-    return {'credit': result['credit'], 'record_refs': list(result['record_refs']), 'outstanding_jobs': 0}
+    holds (``internal_summary.organism_table``), these and the taxon claims feature calling's searches kept. The head
+    also returns ``remaining_max_potential``: the largest ``max_potential`` of the runs the head has still to make. It
+    leaves no job running."""
+    return {'credit': result['credit'], 'record_refs': list(result['record_refs']),
+            'remaining_max_potential': result['remaining_max_potential'], 'outstanding_jobs': 0}
 
 
 SEGMENT_FIELDS = ('start', 'end')

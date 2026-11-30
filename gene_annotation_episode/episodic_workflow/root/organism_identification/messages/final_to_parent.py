@@ -4,7 +4,9 @@ the leading candidate first), the leading candidate, its leading rival and the d
 of tests held, and the taxon claims passed in that wait for a candidate (the claimed taxon id and lineage, its bit and
 support, the candidate it is consistent with, why it waits from a fixed list, what it earned, and the source of its claim
 sheet). Selectable: ``record_refs`` (the records this episode committed: each classification's source, its grading
-artifact, its data-product rows, and the taxon references and observations)."""
+artifact, its data-product rows, and the taxon references and observations) and ``remaining_max_potential`` (the largest
+``max_potential`` of the runs this episode has still to make, as its yield estimator last held them; 0 when every run
+is made)."""
 from method_loop import ChoiceField, Field, RecordForm
 
 from gene_annotation_episode.episodic_workflow.episode_support.grading.taxonomic_classification.taxon_candidates import (
@@ -53,10 +55,13 @@ RETURN_FORM = RecordForm({
     'credit': Field('number', "The Episode's credit when its controller stopped it"),
     'finding': Field('record', 'The candidate taxa of each sequence of the scope', form=FINDING_FORM),
     'record_refs': Field('record_refs', 'The records this episode committed, closed under naming', required=False),
+    'remaining_max_potential': Field('number', 'The largest max_potential of the runs still to be made; 0 when every '
+                                               'run is made', required=False),
 })
 
 
 def final_to_parent(summary, completion, selection):
-    facts = {'record_refs': list(summary['returned_refs'])}
+    facts = {'record_refs': list(summary['returned_refs']),
+             'remaining_max_potential': summary['remaining_max_potential']}
     return {'credit': completion['credit'], 'finding': {'targets': summary['target_findings']},
             **{name: facts[name] for name in selection}}
