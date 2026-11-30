@@ -11,15 +11,13 @@ from yield_control import ADAPTIVE_CONTROL, AccumulationControl, AccumulationYie
 # The head's own tuning of the adaptive control (owner, 2026-11-22: the window and the streak are tuned parameters; tune
 # them to the cost:benefit seen in real runs). Same estimator, same adaptive threshold; only the first fit and the streak
 # differ (``HEAD_CONTROL`` below).
-# Why: a unit of the head is a whole literature round (the round already looks until its own estimator stops it). The
-# values are those of the literature head this chain was copied from, tuned there on the recorded head history of two
-# real runs (a round took about 1.7 hours and about 300 model calls): that head earned in its first round and nothing in
-# the 1.7 hours of its second, and with the shared declaration's window and streak it could not stop before about 11
-# units. Replayed on that recorded history these settings stop it
-# at its 4th unit, straight after the round that earned nothing; when every unit is a round, that is 3 rounds after the
-# last gain at the most.
+# Why: a unit of the head is a whole literature round (the round already looks until its own estimator stops it), and
+# the head's own choice is the focus of the next round. Window 2: the head makes two rounds, each with its own focus,
+# before the first fit. Streak 1: the head stops after the first round whose forecast is flat. A starting value of
+# 2026-11-30 with no head history behind it (in the first two real runs, ``runs/a108_head_20261129_a`` and ``_b``, the
+# strategy never returned, so the head made one unit); tune it from the head histories of later runs.
 HEAD_CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
-                                   streak_length=2, window_size=3, subsample_size=3, alpha=ADAPTIVE_CONTROL.alpha)
+                                   streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):

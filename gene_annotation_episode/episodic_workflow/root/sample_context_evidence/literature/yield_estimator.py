@@ -7,16 +7,15 @@ a streak of flat forecasts in a row.
 
 The round's own tuning of the adaptive control (owner, 2026-11-22: the window and the streak are tuned parameters; tune
 them to the cost:benefit seen in real runs): its own window, minimum observed units and streak
-(``LITERATURE_CONTROL`` below), so 7 units at the least. Same estimator and threshold as ``ADAPTIVE_CONTROL`` (11 units
-at the least). The values are those of the literature round this episode was copied from, tuned there on four finished
-rounds of real runs: a unit is one search strategy; the three rounds that earned made their last gain at their 1st, 4th
-and 5th strategy and then ran 6 to 10 more that earned nothing, and replayed on those recorded histories these settings
-keep all the credit the rounds earned and end them after 7 strategies instead of 11. The strategy, the search and the
-page below keep ``ADAPTIVE_CONTROL``."""
+(``LITERATURE_CONTROL`` below). Same estimator and threshold as ``ADAPTIVE_CONTROL``. A unit is one search strategy
+(about 50 minutes in the run ``runs/a108_head_20261129_b`` under the strategy's own control). Window 2 and streak 1: the
+round makes two units before the first fit and stops after the first flat forecast. A starting value of 2026-11-30 with
+no round history behind it (in the first two real runs the strategy never returned); tune it from the round histories of
+later runs. The search and the page below keep ``ADAPTIVE_CONTROL``."""
 from yield_control import ADAPTIVE_CONTROL, AccumulationControl, AccumulationYieldController
 
 LITERATURE_CONTROL = AccumulationControl(ADAPTIVE_CONTROL.threshold, ADAPTIVE_CONTROL.gamma, ADAPTIVE_CONTROL.rho,
-                                         streak_length=3, window_size=5, subsample_size=4, alpha=ADAPTIVE_CONTROL.alpha)
+                                         streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 
 def yield_controller(initial_credit, settings, parent_input):
