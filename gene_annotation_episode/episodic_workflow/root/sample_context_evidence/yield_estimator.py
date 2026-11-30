@@ -11,13 +11,14 @@ from yield_control import ADAPTIVE_CONTROL, FIXED_CONTROL, AccumulationControl, 
 # cost:benefit seen in real runs).
 # Why: a unit of the head is a whole literature round (the round already looks until its own estimator stops it), and
 # the head's own choice is the focus of the next round. Window 2: the head makes two rounds, each with its own focus,
-# before the first fit. Streak 1: the head stops after the first round whose forecast is flat. The threshold is fixed
-# at gamma 1.0, one credit (what the first measured statement about the organism itself adds to a row), as the
-# literature round's is and for the reason written there: gains that follow one another down are never flat against the
-# adaptive threshold. Starting values of 2026-11-30 with no head history behind them (in the first three real runs,
-# ``runs/a108_head_20261129_a``, ``_b`` and ``runs/a108_head_20261130_c``, the literature round never returned, so the
-# head made one unit); tune them from the head histories of later runs.
-HEAD_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 1.0, ADAPTIVE_CONTROL.rho,
+# before the first fit. Streak 1: the head stops after the first round whose forecast is flat. The stop statistic is
+# the upper bound of the share of the expected total that the next unit is expected to add, and gamma is a share on
+# that scale: fixed at 0.10 (the head stops when one more round is expected to add at most 10 percent of the expected
+# total), as the literature round's is and for the reason written there. Starting values of 2026-11-30 with no head
+# history behind them (in the first four real runs, ``runs/a108_head_20261129_a``, ``_b``,
+# ``runs/a108_head_20261130_c`` and ``_d``, the literature round never returned, so the head made one unit); tune them
+# from the head histories of later runs.
+HEAD_CONTROL = AccumulationControl(FIXED_CONTROL.threshold, 0.10, ADAPTIVE_CONTROL.rho,
                                    streak_length=1, window_size=2, subsample_size=2, alpha=ADAPTIVE_CONTROL.alpha)
 
 
