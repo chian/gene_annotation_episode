@@ -230,7 +230,7 @@ modified by another agent during this work and were not touched here: `T/test_li
 
 ## 5. Runs
 
-All through `tools/one_workflow.sh --slot r2d`, one test file per run, each in a new directory
+All through `one_workflow.sh --slot r2d`, one test file per run, each in a new directory
 `runs/claude_r2_r2d_001` .. `_203` (108 and 109 were never used; 113 was interrupted, see below).
 
 | Batch | Purpose | Expected | Actual |
@@ -246,7 +246,7 @@ All through `tools/one_workflow.sh --slot r2d`, one test file per run, each in a
 
 From run 114 on, every run used an empty `HOME` inside its run directory and the eight proxy variables pointing at
 `127.0.0.1:9`. One deviation from the coordinator's wording: the launcher refuses an existing run directory
-(`tools/one_workflow.sh`, "A fresh run directory is required"), so `HOME` could not be created before launching; the wrapped
+(`one_workflow.sh`, "A fresh run directory is required"), so `HOME` could not be created before launching; the wrapped
 command is `env HOME=... <proxies> bash -c 'mkdir -p "$HOME" && exec "$@"' _ eatmydata .venv/bin/python -m pytest ...`
 (`runs/claude_r2_r2d_scripts/run1.sh`, `batch2.sh`). The three files run under both conditions with the same plugins (110-112 and 119-121) and `test_literature_reported_curve_binding_231` (012 and 117) gave the same pass/fail counts, so nothing here is classified `environment` on that account.
 

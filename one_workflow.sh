@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One owned workflow per slot, inside machine resource bounds.
 set -euo pipefail
-task_repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+task_repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # A slot is one exclusive workflow lane in this checkout. Runs in the same slot
 # never overlap; a second terminal that needs its own lane names another slot.
 task_slot_name=main
@@ -22,7 +22,7 @@ if [[ ! $task_memory_gib =~ ^([5-9]|10)$ ]]; then
 fi
 task_memory_bytes=$((task_memory_gib * 1024 * 1024 * 1024))
 if [[ $# -lt 3 || $2 != -- ]]; then
-    echo 'Usage: bash tools/one_workflow.sh [--slot <name>] [--memory-gib <5 to 10>] runs/<unique-run> -- command arguments...' >&2
+    echo 'Usage: bash one_workflow.sh [--slot <name>] [--memory-gib <5 to 10>] runs/<unique-run> -- command arguments...' >&2
     exit 64
 fi
 task_run=$(realpath -m -- "$1")

@@ -98,7 +98,7 @@ Files in `a101/tests/` modified by other agents were not touched.
 
 ## Owner questions
 1. C04: the a101 native BLAST/HMMER contracts and the bounded529 runner assume a 20 GiB local job; the launcher and `workflow_budget` allow 5 GiB.
-   354 cases cannot pass under `tools/one_workflow.sh` until one side changes. Which is intended?
+   354 cases cannot pass under `one_workflow.sh` until one side changes. Which is intended?
 2. C08: should retained plans with `policy.wall_seconds: null` remain readable (one contract already admits them), or are those 41 retained-replay cases to be retired?
 3. C11: the saved "prechange" sheets and the current graders disagree and did so before the reorganisation. Are the snapshots or the graders authoritative?
 4. C19: which module path should a recorded extractor identity carry now that the module lives under `a101/library/`?

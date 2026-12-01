@@ -30,7 +30,7 @@ are restated correctly except in the sentences quoted below.
 | Lines 1-31 against the original | Per-line digest against `carry-over-episode-intent-with-chunks.js` on disk, and against the script text recorded in `workflows/wf_001bc312-40e.json` | Against the file on disk: lines 2 and 4 differ (meta name and phases). Against the recorded run: line 31 differs as well (`model: 'opus'` recorded, `model: 'sonnet'` in v2) |
 | How the cache key is made | The key function in the CLI binary `~/.local/share/claude/versions/2.1.327` | `sha256(previous key, prompt, options)`, options being `schema, model, effort, isolation, agentType, disallowedTools, bashCommandClamp`. `label`, `phase` and `meta` are not in it. Read from minified code; no resume was run to confirm |
 | The recorded run | `workflows/wf_001bc312-40e.json` and its `journal.jsonl` | 60 saved results: 54 trace, 4 translate, 2 carry. Status `killed` |
-| Launcher command form | Run through `tools/one_workflow.sh --slot rvw0` | The brief's form fails; the form without the `mkdir` works (`runs/rvw0_1` to `rvw0_3`) |
+| Launcher command form | Run through `one_workflow.sh --slot rvw0` | The brief's form fails; the form without the `mkdir` works (`runs/rvw0_1` to `rvw0_3`) |
 | Episode coverage | `git ls-tree -r 97308b94c`, folders with `episode.py` under `root/<axis>/<role>_evidence/**`, against line 6 | 202 = 202, each once, none extra |
 | Old function count | An `ast` listing over `git show 97308b94c:...`, run through the launcher (`runs/rvw0_4/functions/`) | 30,909 definitions in 7,408 files |
 | Signatures | `method_loop/episode_type.py` (`SIGNATURES`, `SUPPLIED_BY_FILE`, `SYSTEM_MEMBERS`, `__init_subclass__`) and the two worked examples | Lines 73 and 180 agree with the code |
@@ -44,11 +44,11 @@ agent has; the content of the 202 intent records beyond samples.
 ### Blocks launch
 
 **1. The launcher command form fails (lines 65-67).** The brief says "create the HOME dir first with mkdir -p",
-then `mkdir -p runs/<SLOT>_<n>/home`, then the launcher on `runs/<SLOT>_<n>`. `tools/one_workflow.sh` line 57
+then `mkdir -p runs/<SLOT>_<n>/home`, then the launcher on `runs/<SLOT>_<n>`. `one_workflow.sh` line 57
 refuses a run directory that exists. Tested:
 
 ```
-$ mkdir -p runs/rvw0_1/home && bash tools/one_workflow.sh --slot rvw0 runs/rvw0_1 -- env HOME=$PWD/runs/rvw0_1/home ... -c "import importlib; ..."
+$ mkdir -p runs/rvw0_1/home && bash one_workflow.sh --slot rvw0 runs/rvw0_1 -- env HOME=$PWD/runs/rvw0_1/home ... -c "import importlib; ..."
 mkdir: .../runs/rvw0_1: File exists
 A fresh run directory is required.
 EXIT=64
@@ -390,7 +390,7 @@ Where `w_i` and the root's controller kind come from is not stated in `GOAL.md`;
   afterwards. The same for blocked and unplaced items, which today exist only in the workflow's return value:
   nothing collects the `BLOCKED-ON-STORE-ACCESS` reports after the run.
 - *Slots and the execution policy.* Each slot is its own lock, service and slice with `CPUQuota=100%`,
-  `MemoryMax=5368709120`, `MemorySwapMax=0` (`tools/one_workflow.sh` lines 26-35, 65-69). The bound is per
+  `MemoryMax=5368709120`, `MemorySwapMax=0` (`one_workflow.sh` lines 26-35, 65-69). The bound is per
   slot. Three slots at once can use three CPUs and 15 GiB; the machine has 12 and 45 GiB. `AGENTS.md` says
   one workflow per window, "one CPU, 5 GiB RAM ... across the whole workload" and "Never invent a new ID to
   obtain another slot in the same window". Read literally, three slots from one session do not comply. The

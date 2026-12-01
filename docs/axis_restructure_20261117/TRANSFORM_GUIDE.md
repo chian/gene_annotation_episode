@@ -30,7 +30,7 @@ paradigm and runs**, not to copy it and not to park it.
    97308b94c:<path>`; the old shared root is never read). Account for each old function in
    `runs/carry_over/functions/<episode>.tsv`: it lands in the episode file it serves or in a library function
    the episode calls. "Not carried" needs a reason that is a design decision of the owner, not a difficulty.
-6. **Python only through the launcher:** `bash tools/one_workflow.sh --slot <slot> runs/<fresh-dir> -- env
+6. **Python only through the launcher:** `bash one_workflow.sh --slot <slot> runs/<fresh-dir> -- env
    HOME=$PWD/runs/<fresh-dir>/home http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9
    PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest -p no:cacheprovider
    --basetemp=runs/<fresh-dir>/tmp <paths>`. The run directory must not exist beforehand. Never run

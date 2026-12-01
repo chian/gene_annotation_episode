@@ -81,7 +81,8 @@ class _Flow:
 
 def _run(data):
     run = data['run']
-    return [('run', run['run_id']), ('journal', data['provenance']['journal']), ('how the run ended', run['ended_by']),
+    return [('run', run['run_id']), ('journal', data['provenance']['journal']),
+            ('how the run ended', layout.ENDED_WORDS[run['ended_by']]),
             ('parts of the run', layout.count(run['episodes'])), ('steps', layout.count(run['units']))]
 
 

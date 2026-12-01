@@ -7,7 +7,7 @@ baseline row in this scope are in `shared_new_files.tsv`; the dangling-name scan
 
 Method. Baseline test ids and outcomes were read from the baseline run's JUnit files (`runs/claude_f4a_s0..3`); they
 reproduce the baseline table for all 596 files (two files count subtests in their totals). Every current test file outside the axis folders (428 files) ran in
-its own pytest process through `tools/one_workflow.sh --slot pfshred` (`runs/pfshred_run1`, 1,147 s, empty HOME,
+its own pytest process through `one_workflow.sh --slot pfshred` (`runs/pfshred_run1`, 1,147 s, empty HOME,
 proxy to a closed port, loopback excluded from the proxy as in the baseline runner; without that exclusion four
 loopback HTTP cases of `tests/test_sequence_support_739.py` fail). Ids were compared test by test; each missing test
 was looked up in `retired_tests.tsv` and `retired_fake_tests.tsv` by file and function. Files with no record were

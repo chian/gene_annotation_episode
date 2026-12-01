@@ -545,7 +545,7 @@ Copy `test_the_real_pulldown_paragraph_of_pmc3641083_states_only_what_it_states`
 Run one test at a time, never overlapping, with a fresh run directory each time. It needs the owner's Codex sign-in.
 
 ```bash
-cd /home/chia/repos/gene_annotation_episode && bash tools/one_workflow.sh --slot <slot> runs/<fresh-name> -- \
+cd /home/chia/repos/gene_annotation_episode && bash one_workflow.sh --slot <slot> runs/<fresh-name> -- \
   env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -p no:cacheprovider -m model_run -s -q \
   --basetemp=runs/<fresh-name>/tmp PAGE/chunk/tests/test_extraction_model_run.py -k <t>
 ```
@@ -618,7 +618,7 @@ For each new type, copy this test with:
 ## Rules that apply everywhere
 
 - **Launcher only.** Every local Python command, including tests, helper scripts and checks, goes through
-  `tools/one_workflow.sh`. Use a fresh `runs/<name>` each time, one workflow at a time per slot, and
+  `one_workflow.sh`. Use a fresh `runs/<name>` each time, one workflow at a time per slot, and
   `--basetemp=runs/<name>/tmp` (AGENTS.md "Local execution policy").
 - **Real tests only.** Tests use real code on real published text. There are no mocks or fakes of the code under
   test. Acceptance is the real-model run (owner, line 37888: "no offline tests ... now we need real tests"). The

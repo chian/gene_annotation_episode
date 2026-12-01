@@ -73,9 +73,9 @@ remove it.
 - No git add/commit/stash/checkout/reset. Do not touch `verification/`, `runs/` (except your outputs), `.venv`,
   `AGENTS.md`, `tools/`, `docs/`.
 - Python runs only through the launcher. Import check for many modules at once:
-  `bash tools/one_workflow.sh --slot <slot> runs/claude_<slot>_NNN -- .venv/bin/python tools/verify_episode_homes.py --output runs/claude_<slot>_NNN/unused.json --import-names <dotted.module ...>` (prints `{}` when all import).
+  `bash one_workflow.sh --slot <slot> runs/claude_<slot>_NNN -- .venv/bin/python tools/verify_episode_homes.py --output runs/claude_<slot>_NNN/unused.json --import-names <dotted.module ...>` (prints `{}` when all import).
   A test file (one per run, isolated; the launcher refuses a pre-existing run directory):
-  `mkdir -p runs/claude_<slot>_homes/NNN && bash tools/one_workflow.sh --slot <slot> runs/claude_<slot>_NNN -- env HOME=$PWD/runs/claude_<slot>_homes/NNN http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 no_proxy=localhost,127.0.0.1,::1 NO_PROXY=localhost,127.0.0.1,::1 eatmydata .venv/bin/python -m pytest <file> -q -p no:cacheprovider --basetemp=runs/claude_<slot>_NNN/tmp`
+  `mkdir -p runs/claude_<slot>_homes/NNN && bash one_workflow.sh --slot <slot> runs/claude_<slot>_NNN -- env HOME=$PWD/runs/claude_<slot>_homes/NNN http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 all_proxy=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 no_proxy=localhost,127.0.0.1,::1 NO_PROXY=localhost,127.0.0.1,::1 eatmydata .venv/bin/python -m pytest <file> -q -p no:cacheprovider --basetemp=runs/claude_<slot>_NNN/tmp`
   Sub-agents need their own slot names (`<slot>a`, `<slot>b`, ...). No network, ssh, model calls or whole-workflow runs.
 - For speed, verify mainly by the import check over all modules of your area plus running the test files whose code
   under test you changed (latest result per test file, for comparison: `results.tsv` in

@@ -65,7 +65,7 @@ the observed duration is small and mostly the wait the unit chose.
 
 ## What was verified, and how (direct checks, not real runs; scripts in `runs/a102_route_check/`, nothing in the repository)
 
-All through `tools/one_workflow.sh --slot a101`. Live requests: Foldseek tickets 1; AlphaFold DB prediction 4 (P0A9X9, P00000,
+All through `one_workflow.sh --slot a101`. Live requests: Foldseek tickets 1; AlphaFold DB prediction 4 (P0A9X9, P00000,
 X00000 (HTTP 400), A0A0A0A0A1 (HTTP 404)) and file 2; UniProt search 1; ESM Atlas 1; the documentation page 1; EDAM.tsv 1.
 
 1. `check_sources.py` (`run_sources1`): `uniprot_crc64(CspA)` = `CED47F00BF18A49B` (equals `a102_services.md`); RecA gives
@@ -200,7 +200,7 @@ providers `alphafold_db`, `foldseek_search` and `uniprot_data` through the scope
 
 ## Direct checks (not a real run; scripts and outputs under `runs/a102_child_check/`, none in the repository)
 
-All through `tools/one_workflow.sh --slot a101`. The Foldseek server is replaced by a route of kind `foldseek` that serves the stored
+All through `one_workflow.sh --slot a101`. The Foldseek server is replaced by a route of kind `foldseek` that serves the stored
 result of the live ticket (`runs/a102_service_probe/foldseek/result_tmalign_afdb_swissprot_cspa.json`); the Store, the journal, custody, the
 unit functions, the model sources (live) and the naming (live, in part b) are real. The run steps the entry episode with
 `EpisodeRun.run_unit` (no model is asked); `decide` is called for real through `next_decision()`.

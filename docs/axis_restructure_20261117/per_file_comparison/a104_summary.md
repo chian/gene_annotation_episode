@@ -3,7 +3,7 @@
 Scope: the 87 rows of `docs/verification_20261116/results_per_file.tsv` whose path is under
 `gene_annotation_episode/episodic_workflow/root/a104/` (2,107 tests: 2,041 passed, 66 failed, 0 errors, 0 skipped).
 Per-file rows: `a104.tsv` in this folder. Every current file was run alone through
-`tools/one_workflow.sh --slot pf104` with an empty HOME and a blocked proxy; run directories
+`one_workflow.sh --slot pf104` with an empty HOME and a blocked proxy; run directories
 `runs/pf104_01_*` .. `runs/pf104_18_*` (each holds `junit.xml` and `stdout.log`). No source or test file was changed.
 
 None of the 87 baseline paths exists any more. All 87 files are still at `befe24f6e` (HEAD, with

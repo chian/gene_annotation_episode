@@ -103,8 +103,8 @@ The reproducible examples and retained native pair input are in
 as a separate local workflow:
 
 ```
-bash tools/one_workflow.sh runs/blast-examples -- .venv/bin/python docs/source_evidence/blast_graders/write_examples.py runs/blast-examples
-bash tools/one_workflow.sh runs/blast-pair -- .venv/bin/python -m gene_annotation_episode.blast_graders \
+bash one_workflow.sh runs/blast-examples -- .venv/bin/python docs/source_evidence/blast_graders/write_examples.py runs/blast-examples
+bash one_workflow.sh runs/blast-pair -- .venv/bin/python -m gene_annotation_episode.blast_graders \
   --mode pairwise --resource local --format json2 \
   --input docs/source_evidence/blast_graders/native_pair/result.json \
   --output runs/blast-pair/graded.json

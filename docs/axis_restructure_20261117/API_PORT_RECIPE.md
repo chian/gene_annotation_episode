@@ -161,11 +161,11 @@ Commands (one workflow at a time, a fresh run directory each time):
 
 ```
 # offline (the local service is on 127.0.0.1; the fixture exempts it from the blocked proxy)
-bash tools/one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
+bash one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
   http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 PYTHONDONTWRITEBYTECODE=1 eatmydata \
   .venv/bin/python -m pytest -p no:cacheprovider --basetemp=runs/<fresh>/tmp <paths>
 # real model (and, for the child's branch test, the real public service)
-bash tools/one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
+bash one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
   CODEX_HOME=/home/chia/.codex PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest \
   -p no:cacheprovider --basetemp=runs/<fresh>/tmp <path> -m model_run -v --tb=short -s
 ```

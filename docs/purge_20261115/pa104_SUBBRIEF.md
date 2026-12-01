@@ -48,7 +48,7 @@ that narrate history. Vocabulary brakes, in addition to the brief's:
   For uses outside `A` follow the brief (`handoffs.tsv`). Read `pa104_internal.tsv` for rows to your list before finishing.
 - Never run the two retained-authority tests (`tests/test_a104_retained_*_authority.py`): they take CPU-hours.
 - Python only through the launcher with YOUR slot name, run directories `runs/claude_<slot>_NNN` (NNN from 001). Import check:
-  `bash tools/one_workflow.sh --slot <slot> runs/claude_<slot>_NNN -- .venv/bin/python tools/verify_episode_homes.py --output runs/claude_<slot>_NNN/unused.json --import-names <dotted.module ...>`
+  `bash one_workflow.sh --slot <slot> runs/claude_<slot>_NNN -- .venv/bin/python tools/verify_episode_homes.py --output runs/claude_<slot>_NNN/unused.json --import-names <dotted.module ...>`
   (dotted names start `gene_annotation_episode.episodic_workflow.root.a104.`; prints `{}` when all import). Run it over every
   module you edited (and, for the tests agent, every remaining test helper/test module) before finishing. Run a test file only
   if you changed code it tests and it is cheap; use the brief's command.

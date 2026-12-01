@@ -49,7 +49,7 @@ runs `decide`, `action`, `internal_summary` or a tool, so the 86 passing tests d
 
 ## Tests run
 
-`bash tools/one_workflow.sh --slot auda105 runs/audit_a105_1 -- env HOME=... http_proxy=... https_proxy=...
+`bash one_workflow.sh --slot auda105 runs/audit_a105_1 -- env HOME=... http_proxy=... https_proxy=...
 PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest -p no:cacheprovider --basetemp=runs/audit_a105_1/tmp
 gene_annotation_episode/episodic_workflow/root/a105 -q`: **86 passed in 2.20 s**.
 

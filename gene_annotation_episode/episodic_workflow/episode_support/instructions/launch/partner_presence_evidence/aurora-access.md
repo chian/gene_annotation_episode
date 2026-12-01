@@ -26,7 +26,7 @@ disappears between a socket check and the operation. The bare alias uses
 `ControlMaster auto` and is not a reuse-only operation. Preserve stdin when the
 selected command needs it. Loss of the session is an operational stop, not
 authorization for another authentication attempt. The local caller adapter
-`tools/aurora_ssh.sh` implements this reuse-only path and preserves stdin; the
+`gene_annotation_episode/episodic_workflow/episode_support/jobs/hpc/aurora_ssh.sh` implements this reuse-only path and preserves stdin; the
 explicit example binding is `examples/aurora_execution_resources.json`.
 
 The existing user unit `gene-annotation-alcf-keepalive.service` runs

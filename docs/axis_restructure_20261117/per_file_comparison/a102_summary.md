@@ -3,7 +3,7 @@
 Scope: the 92 rows of `docs/verification_20261116/results_per_file.tsv` whose path is under
 `gene_annotation_episode/episodic_workflow/root/a102/` (4,940 tests: 4,924 passed, 5 failed, 11 skipped).
 Per-file rows: `a102.tsv` in this folder. Current files were each run alone through
-`tools/one_workflow.sh --slot pf102` with an empty HOME and a blocked proxy; run directories
+`one_workflow.sh --slot pf102` with an empty HOME and a blocked proxy; run directories
 `runs/pf102_cmp/f_0001` .. `f_0012` (file list `runs/pf102_cmp/files.txt`). No source or test file was changed.
 
 ## Counts per status

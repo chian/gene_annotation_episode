@@ -5,7 +5,7 @@ services ``job_services`` builds. Local jobs are real detached systemd services 
 (``LocalJobRoute``); the remote route (``PbsSshRoute``) runs its real remote program through a local shell as its
 transport, which carries a login-mode job end to end. No PBS scheduler exists on this machine, so a batch-mode job
 reaches the scheduler call and is refused there; nothing stands in for the scheduler. These tests need the
-workflow launcher (``tools/one_workflow.sh``): a local job runs inside the launcher's slice."""
+workflow launcher (``one_workflow.sh``): a local job runs inside the launcher's slice."""
 import asyncio
 import base64
 from datetime import datetime, timedelta, timezone

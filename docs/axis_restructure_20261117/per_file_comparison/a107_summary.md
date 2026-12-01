@@ -4,7 +4,7 @@ Scope: the 93 rows of `docs/verification_20261116/results_per_file.tsv` under
 `gene_annotation_episode/episodic_workflow/root/a107/`. One row each in `a107.tsv`.
 
 Method: every current counterpart and every current A107 test file was run alone through
-`tools/one_workflow.sh --slot pf107` (empty HOME, proxies blocked, no bytecode, `eatmydata`), run directories
+`one_workflow.sh --slot pf107` (empty HOME, proxies blocked, no bytecode, `eatmydata`), run directories
 `runs/pf107_cmp_01` .. `runs/pf107_cmp_24`. Test ids were compared with the baseline JUnit files
 (`runs/claude_f4a_s0..3/junit`). Each cited record was checked against the 7e662ea29 source of the file.
 Code and tests were not changed.

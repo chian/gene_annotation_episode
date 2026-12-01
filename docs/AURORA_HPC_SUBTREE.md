@@ -31,7 +31,7 @@ new live demonstration and preserve that directory for resumption. It now names
 the dedicated environment installed and checked on Aurora on 2026-11-04 UTC.
 Future availability still requires actual observations, not historical inventory.
 
-[aurora_ssh.sh](../tools/aurora_ssh.sh) accepts the single remote command appended
+[aurora_ssh.sh](../gene_annotation_episode/episodic_workflow/episode_support/jobs/hpc/aurora_ssh.sh) accepts the single remote command appended
 by the PBS binding. It reuses `/home/chia/.ssh/alcf-control/bastion.sock`, then runs
 SSH on the bastion to `chian@aurora.alcf.anl.gov`, allowing only the established
 host-based authentication on that second hop. It preserves the request on stdin

@@ -2,7 +2,7 @@
 
 Scope: the 86 baseline rows of `docs/verification_20261116/results_per_file.tsv` under
 `gene_annotation_episode/episodic_workflow/root/a106/`. Per-row detail: `a106.tsv`.
-Compared on 2026-11-18. Each current file ran alone through `tools/one_workflow.sh --slot pf106`
+Compared on 2026-11-18. Each current file ran alone through `one_workflow.sh --slot pf106`
 (`runs/pf106_t00` to `runs/pf106_t21`, empty HOME, blocked proxy).
 
 Record line numbers in `a106.tsv` count the header as line 1. `HEAD` differs from the baseline only by the

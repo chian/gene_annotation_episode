@@ -2,7 +2,7 @@
 
 Scope: the 98 baseline rows of `docs/verification_20261116/results_per_file.tsv` under
 `gene_annotation_episode/episodic_workflow/root/a103/`. One row each in `a103.tsv` (this folder).
-Each current file ran in its own pytest process through `tools/one_workflow.sh --slot pf103`
+Each current file ran in its own pytest process through `one_workflow.sh --slot pf103`
 (empty HOME, blocked proxy); logs in `runs/pf103-01-*` to `runs/pf103-21-*`.
 
 ## Counts per status

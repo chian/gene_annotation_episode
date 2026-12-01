@@ -270,7 +270,7 @@ the pairwise one.
 
 ## 13. Real-run recipe for phase 2, with predictions
 
-Run through `bash tools/one_workflow.sh runs/<unique> -- $PWD/.venv/bin/python -B <script>`, one workload at a time,
+Run through `bash one_workflow.sh runs/<unique> -- $PWD/.venv/bin/python -B <script>`, one workload at a time,
 real model, no pytest, bundled BLAST+ 2.17.0.
 
 1. **Small protein database, local.** A FASTA of 12 distinct real protein sequences (50–400 residues, unique

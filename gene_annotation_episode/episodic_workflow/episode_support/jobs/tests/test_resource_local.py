@@ -2,7 +2,7 @@
 
 Every test links the ``resource_local_probe`` test episode with a real ``Store``, ``RunJournal`` and model provider
 and the services ``job_services`` builds. A local job is a real detached systemd service of this machine
-(``LocalJobRoute``), so these tests need the workflow launcher (``tools/one_workflow.sh``): a local job runs inside
+(``LocalJobRoute``), so these tests need the workflow launcher (``one_workflow.sh``): a local job runs inside
 the launcher's slice. Nothing is faked and no model is asked."""
 import asyncio
 import sys

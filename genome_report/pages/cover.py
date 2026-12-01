@@ -28,10 +28,11 @@ def _standing_count(chosen, standing):
     return sum(feature['standing'] == standing for feature in chosen)
 
 
-def _lede(chosen):
-    return '%d calls are well supported, %d are contested and %d have no annotation.' % (
+def _lede(data, chosen):
+    return 'Calls well supported: %d. Contested: %d. With no annotation: %d.%s' % (
         _standing_count(chosen, 'supported'), _standing_count(chosen, 'contested'),
-        _standing_count(chosen, 'no_annotation'))
+        _standing_count(chosen, 'no_annotation'),
+        ' The run ' + layout.ENDED_WORDS['not_closed'] + '.' if data['run']['ended_by'] == 'not_closed' else '')
 
 
 def _tiles(data, chosen):
@@ -106,7 +107,7 @@ def _legend(sheet, y):
 
 def draw(sheet, data):
     chosen = [feature for feature in data['features'] if feature['chosen']]
-    y = layout.start_page(sheet, data, 'REPORT', _headline(data, chosen), _lede(chosen))
+    y = layout.start_page(sheet, data, 'REPORT', _headline(data, chosen), _lede(data, chosen))
     y = layout.tiles(sheet, y, _tiles(data, chosen)) - 22
     y = _glance(sheet, y, chosen) - 24
     _legend(sheet, y)

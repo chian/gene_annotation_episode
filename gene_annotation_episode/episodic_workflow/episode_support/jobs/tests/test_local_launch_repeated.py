@@ -11,7 +11,7 @@ These tests launch many real jobs and fail on any refused launch: one after anot
 ``resource_local_probe`` test episode with a real ``Store``, ``RunJournal`` and model provider and the services
 ``job_services`` builds), and in bursts of concurrent ``LocalJobRoute.submit`` calls, which keep the manager busy
 the way the other workflows of this machine do. Nothing is faked and no model is asked. They need the workflow
-launcher (``tools/one_workflow.sh``): a local job runs inside the launcher's slice, under its one CPU and 5 GiB."""
+launcher (``one_workflow.sh``): a local job runs inside the launcher's slice, under its one CPU and 5 GiB."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 

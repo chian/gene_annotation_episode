@@ -250,7 +250,7 @@ documents routing and execution queues. Version one requires a concrete observed
 execution queue when planning, rather than guessing a routing destination.
 
 For a read-only inspection, run `tools/hpc_queue_snapshot.py` through
-`tools/one_workflow.sh` with either `--live` or `--recorded-directory`, plus
+`one_workflow.sh` with either `--live` or `--recorded-directory`, plus
 `--queue`, `--nodes`, `--wall-seconds`, and `--output runs/<run>/summary.json`.
 `--job-id` enables actual relative-score features. Historical replay is labeled
 explicitly. This command cannot submit work.
@@ -379,7 +379,7 @@ monitor cost 0.001 credit units; these remain explicit policy operands.
 
 Earlier executed examples retained timer registrations in `scheduled-resume.json`
 and `monitor-scheduler/`. That historical driver resumed through
-`tools/one_workflow.sh` with the original
+`one_workflow.sh` with the original
 `CODEX_THREAD_ID`. That driver did not retry authentication or replace the original
 submission. A busy window prevented its invocation from starting and recorded
 failure. Maintained callers now use the shared suspension described above;

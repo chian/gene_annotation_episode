@@ -36,7 +36,7 @@ Plan: Phase 1 per axis (rename the axis head to its role inside the axis folder,
 plus the root lookup tables that name its modules); then relabel `legacy_annotation` and remove the generic
 improvement children across the arms; Phase 2 the root contract (nine explicit bindings, one hypervolume, removal of the
 generic class, lookup tables and duplicate subtree); Phase 3 per axis, removal of the standalone wrapper so the axis child
-runs on the root runtime. Each step: affected test files one at a time through `tools/one_workflow.sh`, whole-tree
+runs on the root runtime. Each step: affected test files one at a time through `one_workflow.sh`, whole-tree
 collection, dangling-name scan (`runs/claude_inputs/la/dangling.py`), commit.
 
 ## Steps

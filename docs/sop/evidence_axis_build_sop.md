@@ -548,7 +548,7 @@ So:
 
 - Never write pytest, never add a `tests/` folder, never a harness script in the repository.
 - A real run is `python -m gene_annotation_episode run` with the real model and real services, started through the single-workflow
-  launcher: `bash tools/one_workflow.sh --slot <lane> runs/<unique-run> -- <command>`. One workload per lane at a time. Everything
+  launcher: `bash one_workflow.sh --slot <lane> runs/<unique-run> -- <command>`. One workload per lane at a time. Everything
   disposable goes under `runs/`. The steps of a run: `init` and `add-material` (register the caller's material), `propose-annotation`,
   write the continuation and services JSON, `freeze-libraries --source <published library> --continuation <that file>` (freezes every
   head the run covers where the run reads it and prints each head's selection; `--head <binding path>` only narrows it; the axis's library module

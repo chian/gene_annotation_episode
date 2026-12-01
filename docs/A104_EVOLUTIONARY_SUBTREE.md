@@ -92,7 +92,7 @@ The assigned length weights cells. Root composition remains
 Neither score is a function probability. A measured conflict can earn
 investigation progress while its biological cause remains unresolved.
 
-Run the examples through `tools/one_workflow.sh`, one workflow per Codex window.
+Run the examples through `one_workflow.sh`, one workflow per Codex window.
 Local limits include Python, model-provider processes and descendants: one CPU,
 5 GiB RAM and zero swap. No elapsed-time, action, token or
 cumulative-usage stopping budget is installed. PBS walltime is an explicit

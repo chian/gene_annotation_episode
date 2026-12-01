@@ -250,7 +250,7 @@ phmmer executable under `resources/software/infernal-1.1.5/hmmer/src/phmmer`.
 
 ```bash
 mkdir -p runs/a101-check/tmp runs/a101-check/cache
-bash tools/one_workflow.sh runs/a101-check -- env \
+bash one_workflow.sh runs/a101-check -- env \
   PYTHONDONTWRITEBYTECODE=1 TMPDIR="$PWD/runs/a101-check/tmp" \
   XDG_CACHE_HOME="$PWD/runs/a101-check/cache" \
   python -B -m pytest \

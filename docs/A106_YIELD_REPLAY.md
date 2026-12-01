@@ -94,7 +94,7 @@ scientific records and source snapshot remain intact.
 From this repository, with the window's prior workload fully exited:
 
 ```bash
-bash tools/one_workflow.sh runs/a106_yield_replay_repeat -- \
+bash one_workflow.sh runs/a106_yield_replay_repeat -- \
   runs/a106_integration_2026-11-03/env/bin/python -B tools/replay_a106_yield.py \
   --run runs/a106_sequence_case01_20261105_02 \
   --run runs/a106_sequence_case01_20261104_01 \

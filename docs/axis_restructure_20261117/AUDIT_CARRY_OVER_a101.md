@@ -8,7 +8,7 @@ and the `episode_intent/a101/` tables.
 
 Result: **19 episodes audited, 0 PASS, 19 with findings.**
 
-Tests: `runs/audit_a101_2`, the whole axis through `tools/one_workflow.sh --slot auda101`: 151 passed in 2.2 s.
+Tests: `runs/audit_a101_2`, the whole axis through `one_workflow.sh --slot auda101`: 151 passed in 2.2 s.
 (`runs/audit_a101_1` was refused by the launcher because the run directory already existed; it holds one empty
 `home/` folder.)
 

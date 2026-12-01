@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# PBS transport: reuse the user's authenticated bastion master, never log in.
+# PBS transport to Polaris: reuse the user's authenticated bastion master, never log in.
+# A copy of aurora_ssh.sh, beside it, with the second-hop host changed (Polaris accepts the same host-based login
+# from the bastion; its host key was accepted on the bastion on 2026-11-22).
 # The binding appends exactly one shell-quoted remote worker command; stdin is
 # its JSON request and must pass through both SSH clients without alteration.
 set -euo pipefail
 if [[ $# != 1 || -z $1 ]]; then
-    echo 'Usage: bash tools/aurora_ssh.sh "remote command"' >&2
+    echo 'Usage: bash gene_annotation_episode/episodic_workflow/episode_support/jobs/hpc/polaris_ssh.sh "remote command"' >&2
     exit 64
 fi
 
@@ -26,7 +28,7 @@ task_inner+=" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no"
 task_inner+=" -o PubkeyAuthentication=no -o GSSAPIAuthentication=no"
 task_inner+=" -o StrictHostKeyChecking=yes -o ConnectionAttempts=1 -o ConnectTimeout=20"
 task_inner+=" -o ControlMaster=no -o ControlPath=none -o ControlPersist=no"
-task_inner+=" chian@aurora.alcf.anl.gov '$task_command'"
+task_inner+=" chian@polaris.alcf.anl.gov '$task_command'"
 
 # ControlMaster=no alone still permits a fresh connection. The false proxy
 # closes that fallback, including a master disappearing after the check above.

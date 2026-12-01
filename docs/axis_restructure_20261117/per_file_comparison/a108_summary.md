@@ -2,7 +2,7 @@
 
 Scope: the 36 baseline rows of `docs/verification_20261116/results_per_file.tsv` under
 `gene_annotation_episode/episodic_workflow/root/a108/` (all in `a108/tests/`). Per-row detail: `a108.tsv`.
-Compared on 2026-11-18. Each current file ran alone through `tools/one_workflow.sh --slot pf108`
+Compared on 2026-11-18. Each current file ran alone through `one_workflow.sh --slot pf108`
 (`runs/pf108_cmp/f_0001` to `f_0005`, empty HOME, blocked proxy).
 
 ## Counts

@@ -4,7 +4,7 @@ Owner direction (16 November 2026): an unbound `improvement` role fails explicit
 avoiding restructuring, so the route that served the unbound role is removed completely. Baseline: `7e662ea29`
 (`docs/verification_20261116/`). Each step is verified and committed before the next.
 
-Verification per step: affected test files through `tools/one_workflow.sh` (per file, isolated HOME, blocked proxy),
+Verification per step: affected test files through `one_workflow.sh` (per file, isolated HOME, blocked proxy),
 compared per file with `docs/verification_20261116/results_per_file.tsv`; whole-tree `pytest --collect-only`;
 the static dangling-name scan (`runs/claude_inputs/la/dangling.py`, copied from the purge) compared with
 `docs/verification_20261116/dangling_names.tsv`. Retired tests: `retired.tsv`.

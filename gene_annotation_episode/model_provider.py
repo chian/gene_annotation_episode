@@ -27,7 +27,7 @@ is answered by that role's model, so the uses that should not share a setting ar
 set apart there; a caller that names a role is answered by it.
 
 Every call starts its own app-server process inside the caller's workflow
-budget (``tools/one_workflow.sh``), opens one ephemeral thread, runs one turn
+budget (``one_workflow.sh``), opens one ephemeral thread, runs one turn
 and retires the process. Calls are serialized: one model process at a time.
 Any failure raises ``ModelCallError``, except a failure on the provider's side (below), which is tried again;
 nothing is substituted by another model.

@@ -276,7 +276,7 @@ The third evolutionary failure (item 3) is gone because someone else repaired `g
 at 10:31; I did not touch product code. Each rerun wrote `junit.xml` and a cProfile dump (`profile.out`) in its run
 directory.
 
-One deviation from the prescribed prefix: `tools/one_workflow.sh` refuses a run directory that already exists
+One deviation from the prescribed prefix: `one_workflow.sh` refuses a run directory that already exists
 (line 57, "A fresh run directory is required"), so `runs/<run>/home` cannot be created beforehand. I used an empty
 sibling directory `runs/<run>_home` as `HOME`; it was still empty after each run. Everything else in the prefix is as given.
 

@@ -317,11 +317,11 @@ own forms) and the model-run test covers the child unit.
 
 ```
 # offline
-bash tools/one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
+bash one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
   http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 PYTHONDONTWRITEBYTECODE=1 eatmydata \
   .venv/bin/python -m pytest -p no:cacheprovider --basetemp=runs/<fresh>/tmp <episode folder>
 # real model
-bash tools/one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
+bash one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home \
   CODEX_HOME=/home/chia/.codex PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest \
   -p no:cacheprovider --basetemp=runs/<fresh>/tmp <model-run test file> -m model_run -v --tb=short -s
 ```

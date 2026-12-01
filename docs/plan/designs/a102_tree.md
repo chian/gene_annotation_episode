@@ -118,7 +118,7 @@ search depth. So a docking test must put a bound cofactor into the receptor, and
 **The job route to Polaris (2026-11-22).** The owner: "make a job route to Polaris. this was implied as necessary when I
 told you to set up there". The library already had the route (`LIB/jobs/pbs_job_route.py`, `PbsSshRoute`, resource kind
 `pbs`, with `pbs_batch_job.py` building a batch job from an allocation the caller supplies); it was written for Aurora. Added:
-the transport `tools/polaris_ssh.sh` (a copy of `tools/aurora_ssh.sh` with the second hop to `polaris.alcf.anl.gov`: it reuses
+the transport `gene_annotation_episode/episodic_workflow/episode_support/jobs/hpc/polaris_ssh.sh` (a copy of `gene_annotation_episode/episodic_workflow/episode_support/jobs/hpc/aurora_ssh.sh` with the second hop to `polaris.alcf.anl.gov`: it reuses
 the owner's bastion master, never logs in, and fails closed when the master is gone) and the resource configuration
 `examples/polaris_pbs_resource.json` (the `pbs` part of a run's services file: Python 3.12 from cray-python on the login node
 runs the route's remote program; job directories under the workspace's `runs/jobs`; the PBS commands under `/opt/pbs/bin`).

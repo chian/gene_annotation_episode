@@ -2,7 +2,8 @@
 
 ``collect(workspace, journal, run_id)`` opens both read-only, takes the root's return from the closed run, the records
 of the workspace and the units of the journal, and gives one plain dictionary (``assemble``). The pages draw from that
-dictionary and from nothing else. Nothing here imports episode code or writes anywhere.
+dictionary and from nothing else. Nothing here imports episode code or writes anywhere. A run that has not closed has
+no return of the root: ``as_it_stands`` works it out on a copy of the run's files.
 
 Positions are zero-based and half-open, on the sequence, as the records hold them. The report shows evidence, not
 scores: a score of the root's return is read only to order lines and to say whether a call is contested.
@@ -62,22 +63,22 @@ HITS_SHOWN = 60
 CONTESTED_SHARE = 0.5
 
 
-def _read_only(path):
+def read_only(path):
     path = Path(path).resolve()
     if not path.is_file():
         raise FileNotFoundError(path)
     return sqlite3.connect(f'file:{path}?mode=ro', uri=True)
 
 
-def collect(workspace, journal, run_id):
-    """The report's data of the closed run ``run_id``."""
+def read_run(workspace, journal, run_id):
+    """What the files of the run ``run_id`` hold, as ``assemble`` takes it: the journal's own name, the run's
+    ``result`` (None while the run has not closed), its closed episodes, its units, what its decisions were offered
+    and the records of its workspace."""
     workspace = Path(workspace)
-    with _read_only(journal) as record, _read_only(workspace / 'state.sqlite3') as store:
-        run = record.execute('SELECT state, result FROM runs WHERE run_id=?', (run_id,)).fetchone()
+    with read_only(journal) as record, read_only(workspace / 'state.sqlite3') as store:
+        run = record.execute('SELECT result FROM runs WHERE run_id=?', (run_id,)).fetchone()
         if run is None:
             raise ValueError('genome_report_run_not_recorded:' + run_id)
-        if run[0] != 'closed':
-            raise ValueError('genome_report_run_not_closed:' + run_id)
         episodes = [{'path': json.loads(path), 'binding_path': binding_path, 'completion': json.loads(completion)}
                     for path, binding_path, completion in record.execute(
                         'SELECT path, binding_path, completion FROM episodes WHERE run_id=? AND state=? '
@@ -93,8 +94,17 @@ def collect(workspace, journal, run_id):
         (identity,) = record.execute('SELECT identity FROM journal').fetchone()
         records = {ref: json.loads(data) for ref, data in store.execute('SELECT id, data FROM records')}
         records.update((ref, json.loads(data)) for ref, data in store.execute('SELECT id, data FROM inputs'))
-    return assemble(run_id=run_id, journal=identity, result=json.loads(run[1]), episodes=episodes, units=units,
-                    offered=offered, records=records, sequence_text=lambda ref: _artifact(workspace, ref))
+    return {'run_id': run_id, 'journal': identity, 'result': None if run[0] is None else json.loads(run[0]),
+            'episodes': episodes, 'units': units, 'offered': offered, 'records': records,
+            'sequence_text': lambda ref: _artifact(workspace, ref)}
+
+
+def collect(workspace, journal, run_id):
+    """The report's data of the closed run ``run_id``."""
+    run = read_run(workspace, journal, run_id)
+    if run['result'] is None:
+        raise ValueError('genome_report_run_not_closed:' + run_id)
+    return assemble(**run)
 
 
 def _artifact(workspace, ref):

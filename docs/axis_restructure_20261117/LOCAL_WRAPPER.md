@@ -123,4 +123,4 @@ never from text the model wrote: the model's answer names the defined action and
 `episode_support/jobs/tests/test_resource_local.py` runs it through the real runner on real detached local jobs
 (the test episode `episode_support/jobs/tests/resource_local_probe/`): both modes, a nonzero exit, a refused
 launch, staged inputs, and a rerun that starts nothing twice. It needs the workflow launcher
-(`tools/one_workflow.sh`), because a local job runs inside the launcher's slice.
+(`one_workflow.sh`), because a local job runs inside the launcher's slice.

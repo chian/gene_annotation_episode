@@ -2,7 +2,7 @@
 forms, and the episode stepped by the real runner (``next_decision`` and ``run_unit``) on a real Store, RunJournal
 and the real job services: the decision request as the model would see it, a launch that starts a real detached
 local job and ends the Episode at handoff, resume, a hold, and a launch the resource refuses. The stepped tests
-need the workflow launcher (``tools/one_workflow.sh``): a local job runs inside the launcher's slice."""
+need the workflow launcher (``one_workflow.sh``): a local job runs inside the launcher's slice."""
 import ast
 import asyncio
 import importlib

@@ -162,7 +162,7 @@ children, `execution_progress_assessment`, `execution_result_acquisition`), whic
   the admitted controlled return, `resume` of the closed run, and the ledger passed on in custody.
 - Real model, in order: prediction alone; allocation alone; the head over its children. Each asserts a closed run,
   an admitted return, and a resume that makes no model call and no unit.
-- Commands: `bash tools/one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home
+- Commands: `bash one_workflow.sh --slot <slot> runs/<fresh> -- env HOME=$PWD/runs/<fresh>/home
   CODEX_HOME=/home/chia/.codex PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest -p no:cacheprovider
   --basetemp=runs/<fresh>/tmp <path> -m model_run -v --tb=short`; offline with `http_proxy=http://127.0.0.1:9
   https_proxy=http://127.0.0.1:9`, without `CODEX_HOME` and `-m model_run`.

@@ -9,7 +9,7 @@ Tree verified: commit `f4a7e9788` (branch `first-full-draft-2026-11-10`); first 
 - Collection: `pytest --collect-only` over `gene_annotation_episode` and `tests`: 50,585 tests, 0 collection errors
   (at `f4a7e9788`; 50,582 at `ce30170dd`).
 - Imports: `tools/verify_episode_homes.py`, every home in its own interpreter, leaves first: 593 homes, 0 failures (`homes.json`).
-- Test run: `tools/run_tests_by_home.py --per-file`, 4 shards, each through `tools/one_workflow.sh` under `eatmydata`,
+- Test run: `tools/run_tests_by_home.py --per-file`, 4 shards, each through `one_workflow.sh` under `eatmydata`,
   isolated HOME and blocked proxy; 1,634 files (all except `tests/test_bvbrc_proteome_host_integration.py`).
   Per-file results: `results_per_file.tsv`; failing tests with messages: `failing_tests.tsv`.
 - Totals at `f4a7e9788`: 50,801 tests run, 49,147 passed, 1,127 failed, 420 errors, 107 skipped.

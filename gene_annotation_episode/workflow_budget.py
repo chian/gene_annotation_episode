@@ -99,7 +99,7 @@ def _verify():
 def active_budget():
     """Authenticate the live owner and enforced cgroup without forking a helper."""
     selected=os.environ.get(ENV)
-    if not selected:raise ValueError('whole_workflow_budget_required; use tools/one_workflow.sh')
+    if not selected:raise ValueError('whole_workflow_budget_required; use one_workflow.sh')
     file=Path(selected).resolve()
     value=json.loads(file.read_text())
     if (value.get('version')!=VERSION or value.get('window_id')!=WINDOW_ID

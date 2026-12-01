@@ -38,7 +38,7 @@ remaining work is the library carry-over.
   `episode_runtime/tests/`; `BINDING_CONTRACT.md`; `LAUNCH_MONITOR_EXTRACT_MECHANICS.md`; `store-access.md`; the
   Store's `transaction`, `put` surroundings, `query_records`, `record_coverage`, `validate_scope`
   (`library_targets.py:296`) and `materials.py` registration, parsing and member reads; `native_event_ledger.py`.
-- **Tests run** (all through `tools/one_workflow.sh --slot aud3`):
+- **Tests run** (all through `one_workflow.sh --slot aud3`):
   - `runs/aud3_sys_01`: `episode_runtime/tests`, **71 passed, 1 failed (the intended one), 3 deselected**, 41 s.
   - `runs/aud3_sys_02`: the same plus `tests/test_numerical.py`, `tests/test_native_execution_events.py` and
     `jobs/tests/test_waiting.py`: **135 passed, 1 failed, 3 deselected**.

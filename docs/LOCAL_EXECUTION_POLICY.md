@@ -29,7 +29,7 @@ forking `systemctl` before provider admission.
 Run one command with a new output directory:
 
 ```bash
-bash tools/one_workflow.sh runs/<unique-run> -- <command> <arguments...>
+bash one_workflow.sh runs/<unique-run> -- <command> <arguments...>
 ```
 
 The shell launcher starts Python inside a resource-limited systemd service.

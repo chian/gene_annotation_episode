@@ -33,6 +33,9 @@ LINE = {'call': HexColor('#2f5fb3'), 'alternate': HexColor('#d9703f'), 'other': 
 # How a call stands.
 STANDING = {'supported': HexColor('#3d8f63'), 'contested': HexColor('#c98a1b'), 'no_annotation': HexColor('#8a8a86')}
 STANDING_WORDS = {'supported': 'well supported', 'contested': 'contested', 'no_annotation': 'no annotation'}
+# How a part of the run ended.
+ENDED_WORDS = {'yield_stop': 'stopped when further work was judged not worth its cost',
+               'not_closed': 'had not closed: this report is of its last recorded step'}
 
 
 def canvas(path, title):

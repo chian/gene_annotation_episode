@@ -130,7 +130,7 @@ every record its head returned, the job records among them.
 
 ## Test results
 
-Run with the launcher (`tools/one_workflow.sh --slot root`, empty `HOME`, blocked proxy, `eatmydata`).
+Run with the launcher (`one_workflow.sh --slot root`, empty `HOME`, blocked proxy, `eatmydata`).
 
 | Run | Paths | Result |
 |---|---|---|

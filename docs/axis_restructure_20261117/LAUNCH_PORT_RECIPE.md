@@ -124,10 +124,10 @@ Real only: a real Store, `RunJournal`, `job_services(configuration)`, real detac
 Commands (a fresh run directory each time, one workflow at a time in the slot):
 
 ```
-bash tools/one_workflow.sh --slot <slot> runs/<run> -- env HOME=$PWD/runs/<run>/home http_proxy=http://127.0.0.1:9 \
+bash one_workflow.sh --slot <slot> runs/<run> -- env HOME=$PWD/runs/<run>/home http_proxy=http://127.0.0.1:9 \
   https_proxy=http://127.0.0.1:9 PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest -p no:cacheprovider \
   --basetemp=runs/<run>/tmp <episode>/tests <parent>/tests -v --tb=short                      # offline
-bash tools/one_workflow.sh --slot <slot> runs/<run> -- env HOME=$PWD/runs/<run>/home CODEX_HOME=/home/chia/.codex \
+bash one_workflow.sh --slot <slot> runs/<run> -- env HOME=$PWD/runs/<run>/home CODEX_HOME=/home/chia/.codex \
   PYTHONDONTWRITEBYTECODE=1 eatmydata .venv/bin/python -m pytest -p no:cacheprovider --basetemp=runs/<run>/tmp \
   <test file> -m model_run -v --tb=short -s                                                    # real model
 ```

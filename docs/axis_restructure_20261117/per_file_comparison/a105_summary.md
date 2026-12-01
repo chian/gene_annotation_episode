@@ -3,7 +3,7 @@
 Scope: the 184 rows of `docs/verification_20261116/results_per_file.tsv` under
 `gene_annotation_episode/episodic_workflow/root/a105/`. Table: `a105.tsv` (one row per baseline row).
 
-Method: each current file ran in its own pytest process through `tools/one_workflow.sh --slot pf105`
+Method: each current file ran in its own pytest process through `one_workflow.sh --slot pf105`
 (empty HOME, blocked proxy, eatmydata): `runs/pf105_cmp/f_0001` .. `f_0109`, list `runs/pf105_cmp/scope_current.txt`,
 outcomes `runs/pf105_cmp/run_log.tsv`. Baseline test ids and outcomes were read from the retained baseline JUnit
 files (`runs/claude_f4a_s0..3/junit`; their per-file counts equal the baseline rows exactly). Comparison is by test id.

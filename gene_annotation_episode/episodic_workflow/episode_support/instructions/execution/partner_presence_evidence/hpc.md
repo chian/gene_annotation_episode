@@ -9,7 +9,7 @@ requested resources, reservations and walltimes into dated model features.
 The established account is BioReason-Aurora-Test. All software, databases,
 environments and outputs belong under /lus/flare/projects/BioReason-Aurora-Test;
 disposable execution files belong under its chian/runs/ directory. Reuse the
-existing authenticated bastion master via tools/aurora_ssh.sh. Loss of that
+existing authenticated bastion master via gene_annotation_episode/episodic_workflow/episode_support/jobs/hpc/aurora_ssh.sh. Loss of that
 transport requires attention, never a new authentication loop.
 
 The episode owns remote discovery, setup and executable portfolio design.

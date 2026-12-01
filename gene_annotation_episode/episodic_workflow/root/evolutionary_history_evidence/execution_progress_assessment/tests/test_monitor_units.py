@@ -6,7 +6,7 @@ world) and links the monitor on the job's handoff row, passed as a record. ``nex
 own model request (printed by the first test: it is what the model reads); ``run_unit`` runs a tool of the episode
 as its next unit with the arguments its ``action`` builds. The Store, the journal, the job services, the estimate
 table, the native event ledger and the yield controller are the real ones. Nothing is faked. These tests need the
-workflow launcher (``tools/one_workflow.sh``): a local job runs inside the launcher's slice."""
+workflow launcher (``one_workflow.sh``): a local job runs inside the launcher's slice."""
 import asyncio
 from datetime import datetime, timedelta, timezone
 import json

@@ -7,7 +7,6 @@ from .. import layout
 SECTION, TITLE = '05', 'What the run could not settle'
 LEDE = ('What was searched without result, what was never tried, and what failed. The three are kept apart: only the '
         'first says anything about the genome.')
-ENDED = {'yield_stop': 'stopped when further work was judged not worth its cost'}
 ROW = 15
 SIZE = 7.5
 
@@ -104,7 +103,7 @@ def _not_tried(data):
 def _failures(data):
     columns = (('part of the run', 190, 'left', layout.MONO), ('tool', 120, 'left', layout.MONO),
                ('status', 80, 'left', layout.SANS), ('failure code', 114, 'left', layout.MONO))
-    return columns, _wrapped_rows(columns, [[row['episode'], row['tool'], row['status'], row['failure_code']]
+    return columns, _wrapped_rows(columns, [[row['episode'], row['tool'], row['status'], row['failure_code'] or '-']
                                             for row in data['failures']])
 
 
@@ -135,7 +134,7 @@ def _endings(data):
             group['ended'].append(episode['ended_by'])
     columns = (('part of the run', 192, 'left', layout.MONO), ('how it ended', 216, 'left', layout.SANS),
                ('times run', 50, 'right', layout.MONO), ('steps', 46, 'right', layout.MONO))
-    entries = [[path, '; '.join(ENDED.get(ended, ended) for ended in group['ended']),
+    entries = [[path, '; '.join(layout.ENDED_WORDS[ended] for ended in group['ended']),
                 layout.count(group['ran']), layout.count(group['units'])] for path, group in groups.items()]
     rows = []
     for entry in entries:

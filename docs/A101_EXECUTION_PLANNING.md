@@ -94,7 +94,7 @@ credit remain frozen. Shared history does not mint scientific or polling credit.
 Previously completed HPC ledgers can be imported without SSH or rerunning work:
 
 ```bash
-bash tools/one_workflow.sh runs/import-timing-UNIQUE -- \
+bash one_workflow.sh runs/import-timing-UNIQUE -- \
   /path/to/python -m gene_annotation_episode.hpc_history \
   runs/ORIGINAL/episode/hpc/OWNER/hpc.sqlite \
   --resources examples/aurora_execution_resources.json
