@@ -12,8 +12,8 @@ A waiting claim (``waiting_claims``) is a statement that letters lie inside a fe
 feature call so far includes: its kind, strand, position ranges, which end it claims, its support and the feature records
 that state it. It is not a feature call and has no score.
 
-Selectable: ``record_refs`` (the records this episode committed: each test's source, its grading and the feature
-records) and ``held_readings`` (per sequence of the scope, each reading of the whole sequence held: the dimension, from a
+Selectable: ``record_refs`` (the records this episode committed: each test's source, its grading, the feature
+records and the job rows of every search held, which a later commission reads to know the searches already made) and ``held_readings`` (per sequence of the scope, each reading of the whole sequence held: the dimension, from a
 fixed list, the value held and the weighted support of every value tested; ``feature_candidates``, "ONE READING OF THE
 WHOLE SEQUENCE". The one dimension is the genetic code, whose values are the codes this head's gene finder can take. A
 sequence on which no test was made under a reading has no row)."""

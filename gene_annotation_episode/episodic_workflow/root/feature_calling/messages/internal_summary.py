@@ -103,6 +103,13 @@ def internal_summary(view):
         last = row
     held = [ref for ref in records.refs() if not ref.startswith('row_')]
     held_sequences = {ref: records.get(ref).get('molecule') for ref in parent['scope']['subject_refs']}
+    searches = bvbrc.held_searches(records, {ref: records.get(ref)['sequence_ref'] for ref in held_sequences},
+                                   searched_types=SEQUENCE_RECORD_TYPES)
+    # The job rows of every search held are returned with the committed records, so the commissioner passes them back
+    # and a later commission holds the searches an earlier commission made (``credit.open_searches`` offers the rest).
+    committed.extend(ref for search in searches
+                     for ref in (search['handoff_ref'], *search['check_refs'], *search['closure_refs'])
+                     if ref not in committed)
     summary = {**parent, 'units': units}
     table = held_table(summary, records)
     return {**summary,
@@ -111,8 +118,7 @@ def internal_summary(view):
             'held_record_refs': held,
             'held_sequences': held_sequences,
             'sequence_lengths': {ref: records.subject_length(ref) for ref in held_sequences},
-            'searches': bvbrc.held_searches(records, {ref: records.get(ref)['sequence_ref'] for ref in held_sequences},
-                                            searched_types=SEQUENCE_RECORD_TYPES),
+            'searches': searches,
             'named_refs': {ref: named_records(records, ref) for ref in records.refs()},
             'gene_findings': _gene_findings(records), 'rna_scans': _rna_scans(records),
             # per sequence, the readings of the whole sequence held (its genetic code) with each value's support
