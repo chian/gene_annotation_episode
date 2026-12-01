@@ -194,7 +194,8 @@ def blast_comparisons(grading):
     _require(program == 'blastp', 'a101_translated_or_nucleotide_map_not_bound', program=program)
     result = []
     if sheet['schema'] == 'blast_pairwise_sheet':
-        populations = [(0, sheet['hsps'], sheet['reference']['length'])]
+        # a sheet of no reported alignment has no reference and no HSPs: there is no comparison to read
+        populations = [] if sheet['reference'] is None else [(0, sheet['hsps'], sheet['reference']['length'])]
     elif sheet['schema'] in {'blast_database_sheet', 'blast_database_sheet_record_locator', 'blast_database_sheet_population'}:
         populations = [(hit['hit_index'], [
             {'native': normalized['hits'][hit['hit_index']]['hsps'][address['hsp_index']],
