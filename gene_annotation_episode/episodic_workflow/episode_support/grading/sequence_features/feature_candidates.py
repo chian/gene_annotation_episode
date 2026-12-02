@@ -337,6 +337,9 @@ def feature_tests(reader, scope, sources):
             if target not in scope['subject_refs']:
                 continue
             sheet, covers, rows = READERS[schema](entry['grading'])
+            # the same sheet of the same sequence from a later source is the same test made again: it is no new test
+            if any(test['target'] == target and sheet_of(test['test']) == sheet for test in tests):
+                continue
             tests.append({'test': sheet + '@' + reference, 'target': target, 'covers': covers, 'rows': rows,
                           'alternative': ALTERNATIVES[schema](entry['grading']) if schema in ALTERNATIVES else None})
     return tests
