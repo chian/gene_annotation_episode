@@ -16,7 +16,9 @@ Selectable: ``record_refs`` (the records this episode committed: each test's sou
 records and the job rows of every search held, which a later commission reads to know the searches already made) and ``held_readings`` (per sequence of the scope, each reading of the whole sequence held: the dimension, from a
 fixed list, the value held and the weighted support of every value tested; ``feature_candidates``, "ONE READING OF THE
 WHOLE SEQUENCE". The one dimension is the genetic code, whose values are the codes this head's gene finder can take. A
-sequence on which no test was made under a reading has no row)."""
+sequence on which no test was made under a reading has no row) and ``remaining_max_potential`` (the largest
+``max_potential`` of the searches and runs this episode has still to make, as its yield estimator last held them; 0
+when every one is made)."""
 from method_loop import ChoiceField, Field, RecordForm
 
 from gene_annotation_episode.episodic_workflow.episode_support.grading.sequence_features.feature_candidates import (
@@ -103,6 +105,8 @@ RETURN_FORM = RecordForm({
     'record_refs': Field('record_refs', 'The records this episode committed, closed under naming', required=False),
     'held_readings': Field('list', 'Per sequence of the scope, each reading of the whole sequence held (its genetic '
                                    'code), with the support of every value tested', items=READING_FORM, required=False),
+    'remaining_max_potential': Field('number', 'The largest max_potential of the searches and runs still to be made; 0 '
+                                               'when every one is made', required=False),
 })
 
 
@@ -118,6 +122,7 @@ def held_readings(summary):
 
 
 def final_to_parent(summary, completion, selection):
-    facts = {'record_refs': list(summary['returned_refs']), 'held_readings': held_readings(summary)}
+    facts = {'record_refs': list(summary['returned_refs']), 'held_readings': held_readings(summary),
+             'remaining_max_potential': summary['remaining_max_potential']}
     return {'credit': completion['credit'], 'finding': {'targets': summary['target_findings']},
             **{name: facts[name] for name in selection}}

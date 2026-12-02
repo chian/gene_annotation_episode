@@ -268,14 +268,14 @@ def feature_calling(arguments, summary):
     reads among the sources it holds, so its credit continues from where it stood). Records another head returned are not
     passed. Its form takes no selection and no credit unit: its tools and databases are its own, and the root scales its
     credit (``credit.FEATURE_CREDIT_SCALE``). Selected: ``record_refs`` (so the root holds its records:
-    the feature records, the tests' sources and the taxon claim sources of its searches) and ``held_readings`` (the
-    genetic code held); its credit and its finding (the feature calls and the claims that wait for one) are always
-    returned."""
+    the feature records, the tests' sources and the taxon claim sources of its searches), ``held_readings`` (the
+    genetic code held) and ``remaining_max_potential`` (so the root knows whether the head has a search or run still
+    to make); its credit and its finding (the feature calls and the claims that wait for one) are always returned."""
     assignment = {'scope': summary['scope'], 'scope_refs': list(summary['scope_refs'])}
     if summary['features']['record_refs']:
         assignment['evidence_refs'] = list(summary['features']['record_refs'])
     return ChildMessage(objective='Find which features the sequence holds', message={}, assignment=assignment,
-                        selection=('record_refs', 'held_readings'))
+                        selection=('record_refs', 'held_readings', 'remaining_max_potential'))
 
 
 def organism_identification(arguments, summary):

@@ -133,5 +133,8 @@ def internal_summary(view):
             'differentials': [{'target_ref': target, **row} for target, held in table['targets'].items()
                               for row in held['differentials']],
             'units_consumed': view.units_consumed,
+            'remaining_max_potential': (None if view.controller_state is None
+                                        else max((row['max_potential'] for row in view.controller_state.decision.rows),
+                                                 default=0.0)),
             'action_yields': (None if view.controller_state is None
                               else yield_table(view.controller_state, forecast_unit='feature_credit'))}

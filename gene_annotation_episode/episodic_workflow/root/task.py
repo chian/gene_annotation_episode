@@ -31,8 +31,8 @@ the line of the annotation it was made from, by code. A claim is then handed to 
 (``CLAIM_CHECKERS``), and what that head finds is that head's score of the annotation the claim was made from: both
 heads score the same annotation, on one line of the root's scoring sheet. One claim may go to several heads.
 
-The steps (``choices``). Every step is offered at every decision: feature calling, the organism identification head
-while that head has a run still to make,
+The steps (``choices``). Every step is offered at every decision: feature calling and the organism identification head,
+each while that head has a search or run still to make,
 the annotation finder on each feature record of the sheet that the annotation finder has still to be commissioned on,
 each claim check; the model decides which and how often. ``history`` shows the model what was done. A
 feature record on which a head left a job outstanding is owed that head's return (``resume_action``, not due).
@@ -187,13 +187,15 @@ def history(summary):
 
 
 def choices(summary):
-    """The steps the model is offered, at every decision: a commission of feature calling, of the organism
-    identification head while that head has a run still to make (the ``remaining_max_potential`` that head returned is
-    above 0, or that head has still to be commissioned), of the annotation finder on each feature record of the sheet that names a protein and that
+    """The steps the model is offered, at every decision: a commission of feature calling and of the organism
+    identification head, each while that head has a search or run still to make (the ``remaining_max_potential`` that
+    head returned is above 0, or that head has still to be commissioned), of the annotation finder on each feature record of the sheet that names a protein and that
     the annotation finder has still to be commissioned on (the feature call's type, positions, score and strongest
     database hit), and of each claim-checking head on each claim that head can check. Listed in a fixed order so that a number names the same step for the
     model and for ``action``; the list is not an order of work. What to take and how often is the model's decision."""
-    offered = [{'action': FEATURE_FINDER}]
+    offered = []
+    if summary['features']['remaining_max_potential'] != 0:
+        offered.append({'action': FEATURE_FINDER})
     if summary['organism']['remaining_max_potential'] != 0:
         offered.append({'action': ORGANISM_FINDER})
     done = summary['axes'][ANNOTATION_FINDER]['on_feature']

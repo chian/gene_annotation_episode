@@ -299,8 +299,9 @@ def feature_report(result):
     rival of the first, the number of graded tests and the claims that wait for a call (``_waiting_feature_claim``); the
     readings of the whole sequence held (its genetic code: the code held and the support of every code tested); and the
     records it committed (each test's source, its grading and the feature records, the taxon claims of its searches
-    among them). Its return declares no job field, and it does not end while a search of its own is running (its
-    ``resume_action``): it leaves no job running."""
+    among them). The head also returns ``remaining_max_potential``: the largest ``max_potential`` of the searches and
+    runs the head has still to make. Its return declares no job field, and it does not end while a search of its own is
+    running (its ``resume_action``): it leaves no job running."""
     return {'credit': result['credit'],
             'targets': [{'target_ref': list(target['target_ref']),
                          'features': [_feature_call(row) for row in target['features']],
@@ -312,7 +313,8 @@ def feature_report(result):
                                'values': [{'value': value['value'], 'support': value['support']}
                                           for value in row['values']]}
                               for row in result['held_readings']],
-            'record_refs': list(result['record_refs']), 'outstanding_jobs': 0}
+            'record_refs': list(result['record_refs']),
+            'remaining_max_potential': result['remaining_max_potential'], 'outstanding_jobs': 0}
 
 
 def read_from_child(slot, result, summary, records):

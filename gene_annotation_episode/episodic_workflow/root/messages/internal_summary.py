@@ -513,7 +513,7 @@ def internal_summary(view):
     commissions, units = [], []
     organism = {'commissions': 0, 'credit': 0.0, 'record_refs': [], 'remaining_max_potential': None}
     features = {'credit': 0.0, 'credit_after_each_return': [], 'targets': [], 'held_readings': [], 'record_refs': [],
-                'outstanding_jobs': 0}
+                'remaining_max_potential': None, 'outstanding_jobs': 0}
     for outcome in view.outcomes:
         units.append({'pending': outcome['kind'] == 'child' and outcome['report']['outstanding_jobs'] > 0})
         if outcome['kind'] == 'child' and outcome['slot'] == ORGANISM_FINDER:
@@ -528,6 +528,7 @@ def internal_summary(view):
             features['credit_after_each_return'].append(report['credit'])
             features['targets'], features['held_readings'] = report['targets'], report['held_readings']
             features['record_refs'].extend(ref for ref in report['record_refs'] if ref not in features['record_refs'])
+            features['remaining_max_potential'] = report['remaining_max_potential']
             features['outstanding_jobs'] = report['outstanding_jobs']
             continue
         slot, report = outcome['slot'], outcome['report']
