@@ -10,25 +10,28 @@ Each call sends ``instructions`` as the conversation's developer instructions,
 schema, and returns the parsed structured response. It renders no episode
 prompt: every binding builds its own instructions and context.
 
-The model endpoint is the Codex app-server over stdio (JSON-RPC, one JSON
-message per line). Its configuration is the ``[models]`` table of the packaged
-``defaults.toml``, or an equivalent mapping supplied by the caller:
+The model endpoint is set by the ``[models]`` table of the packaged ``defaults.toml``, or an equivalent mapping
+supplied by the caller. Its ``connection`` table names one of two endpoints:
 
-- ``connection.command``: the app-server argv, e.g. ``["codex", "app-server", "--stdio"]``;
-- ``connection.authentication`` (optional): ``{mode = "chatgpt_oauth",
-  account_sha256 = <64 hex>, workspace_label = <str>}``; when present the
+- a service with the Responses API, called directly (``_ResponsesService``): ``connection.endpoint``, the address the
+  route ``/responses`` is appended to, and ``connection.token_command``, the argv of a command that prints the bearer
+  token of the call (the token is used in the request header only and written nowhere);
+- the Codex app-server over stdio (``_AppServer``; JSON-RPC, one JSON message per line): ``connection.command``, the
+  app-server argv, e.g. ``["codex", "app-server", "--stdio"]``, and optionally ``connection.authentication``:
+  ``{mode = "chatgpt_oauth", account_sha256 = <64 hex>, workspace_label = <str>}``; when present the
   server's provider route and signed-in ChatGPT account are verified before
-  any inference, and API-key variables are removed from its environment;
-- one table per role (``FAST``, ``REASONING``): ``{model, reasoning_effort}``;
-  the ``role`` argument of ``complete`` names one of them.
+  any inference, and API-key variables are removed from its environment.
+
+Beside the connection, one table per role (``FAST``, ``REASONING``): ``{model, reasoning_effort}``;
+the ``role`` argument of ``complete`` names one of them.
 
 ``models.routing`` maps the name of a use to a role: a caller that names a use
 is answered by that role's model, so the uses that should not share a setting are
 set apart there; a caller that names a role is answered by it.
 
-Every call starts its own app-server process inside the caller's workflow
-budget (``one_workflow.sh``), opens one ephemeral thread, runs one turn
-and retires the process. Calls are serialized: one model process at a time.
+A call of the service is one request of its Responses route. A call of the app-server starts its own app-server
+process inside the caller's workflow budget (``one_workflow.sh``), opens one ephemeral thread, runs one turn
+and retires the process. Calls are serialized: one model call at a time.
 Any failure raises ``ModelCallError``, except a failure on the provider's side (below), which is tried again;
 nothing is substituted by another model.
 
@@ -42,17 +45,21 @@ limit); the service failed, not the request:
   of capacity and may be fine later), ``httpConnectionFailed``, ``responseStreamConnectionFailed``,
   ``responseStreamDisconnected`` or ``responseTooManyFailedAttempts`` (the connection to the service failed or
   dropped), or ``other`` (the service's own failure with no class, e.g. 'workspace routing discovery failed'),
-  except that the output-length stop (``provider_output_incomplete``) is the request's own and is not tried again.
+  except that the output-length stop (``provider_output_incomplete``) is the request's own and is not tried again;
+- of the service called directly: the request did not reach it or its answer did not arrive
+  (``model_service_unreachable``), or it answered with status 429 or 500 and above.
 
 Everything else fails as before because the request, the account or the setup is the cause and waiting does not
 change it: a turn status other than ``completed``/``failed``; ``contextWindowExceeded``, ``badRequest``,
 ``modelNotFound``, ``cyberPolicy``, ``misalignmentPolicyViolation``, ``tooManyDenials``, ``unauthorized``,
 ``usageLimitExceeded``, ``sessionBudgetExceeded``, ``threadRollbackFailed``, ``sandboxError``,
 ``activeTurnNotSteerable`` or a ``codexErrorInfo`` not named above; a JSON-RPC error answer; a model or reasoning
-effort mismatch; an action the model attempted; no final message; a response that is not a JSON object.
+effort mismatch; an action the model attempted; no final message; a response that is not a JSON object; of the
+service called directly, a token command that failed and any other status.
 
 Spacing: the wait before try n+1 is 10 s doubled after each failure, up to 300 s, then 300 s between tries. Each
-try has its own directory ``attempt-NNN`` inside the call directory, holding its transport events, stderr and, when
+try has its own directory ``attempt-NNN`` inside the call directory, holding its transport events and stderr (the
+app-server) or the service's answer as received (``service-response.txt``) and, when
 it failed, its ``error.json``; the call is one call of the journal, whatever the number of tries.
 """
 from __future__ import annotations
@@ -62,6 +69,7 @@ import base64
 from collections.abc import Mapping
 from contextlib import closing
 from datetime import datetime, timezone
+from functools import partial
 import hashlib
 import hmac
 import json
@@ -76,6 +84,7 @@ from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
+import requests
 
 from gene_annotation_episode.boundary_validation import ModelOutputError, parse_json_value
 
@@ -148,20 +157,35 @@ def _is_codex_app_server(command):
     return Path(command[0]).name in {'codex', 'codex.exe'} and 'app-server' in command
 
 
-def _parse_config(config):
-    if not isinstance(config, Mapping):
-        raise ModelProviderConfigError('model_config_must_be_a_mapping')
-    connection = config.get('connection')
-    if not isinstance(connection, Mapping) or set(connection) - {'command', 'authentication'}:
+def _argv(value):
+    return isinstance(value, (list, tuple)) and bool(value) and all(_non_empty_text(part) for part in value)
+
+
+def _parse_connection(connection):
+    """The endpoint the ``connection`` table names, as what opens one call of it in a directory: the service with the
+    Responses API (``endpoint``, ``token_command``) or the Codex app-server (``command``, optional
+    ``authentication``)."""
+    if not isinstance(connection, Mapping):
+        raise ModelProviderConfigError('model_config_connection_invalid')
+    if set(connection) == {'endpoint', 'token_command'}:
+        if not _non_empty_text(connection['endpoint']) or not _argv(connection['token_command']):
+            raise ModelProviderConfigError('model_config_connection_service_invalid')
+        return partial(_ResponsesService, connection['endpoint'], tuple(connection['token_command']))
+    if set(connection) - {'command', 'authentication'}:
         raise ModelProviderConfigError('model_config_connection_invalid')
     command = connection.get('command')
-    if (not isinstance(command, (list, tuple)) or not command
-            or not all(_non_empty_text(part) for part in command)):
+    if not _argv(command):
         raise ModelProviderConfigError('model_config_connection_command_invalid')
     command = tuple(command)
     if not _is_codex_app_server(command):
         raise ModelProviderConfigError('model_config_connection_must_be_codex_app_server')
-    authentication = _authentication_policy(connection)
+    return partial(_AppServer, command, _authentication_policy(connection))
+
+
+def _parse_config(config):
+    if not isinstance(config, Mapping):
+        raise ModelProviderConfigError('model_config_must_be_a_mapping')
+    endpoint = _parse_connection(config.get('connection'))
     roles = {}
     for name, table in config.items():
         if name in ('connection', _ROUTING_KEY):
@@ -176,7 +200,7 @@ def _parse_config(config):
     if (not isinstance(routing, Mapping)
             or any(not _non_empty_text(use) or role not in roles for use, role in routing.items())):
         raise ModelProviderConfigError('model_config_routing_invalid')
-    return command, authentication, roles, dict(routing)
+    return endpoint, roles, dict(routing)
 
 
 def _official_endpoint(value, hosts):
@@ -199,7 +223,7 @@ class ModelProvider:
     """
 
     def __init__(self, config, directory, cwd):
-        self._command, self._authentication, self._roles, self._routing = _parse_config(config)
+        self._endpoint, self._roles, self._routing = _parse_config(config)
         self._config = json.loads(json.dumps(dict(config), allow_nan=False))
         self._directory = Path(directory)
         self._cwd = Path(cwd).resolve()
@@ -258,8 +282,7 @@ class ModelProvider:
                     attempt_directory = directory / f'attempt-{attempt:03}'
                     attempt_directory.mkdir()
                     try:
-                        async with _AppServer(self._command, self._authentication, attempt_directory,
-                                              self._cwd) as server:
+                        async with self._endpoint(attempt_directory, self._cwd) as server:
                             text = await server.structured_turn(model, effort, instructions, context_text, schema)
                         break
                     except BaseException as error:
@@ -516,6 +539,55 @@ class _AppServer:
                 if not final_text:
                     raise ModelCallError('model_turn_returned_no_final_message')
                 return '\n'.join(final_text)
+
+
+class _ResponsesService:
+    """One call of a service's Responses route, under the bearer token ``token_command`` prints."""
+
+    def __init__(self, endpoint, token_command, directory, cwd):
+        self._endpoint, self._token_command, self._directory = endpoint, token_command, directory
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exception):
+        return None
+
+    async def structured_turn(self, model, effort, instructions, context_text, schema):
+        """One response under ``schema``; the text of its message."""
+        process = await asyncio.create_subprocess_exec(*self._token_command, stdout=asyncio.subprocess.PIPE,
+                                                       stderr=asyncio.subprocess.PIPE)
+        token, stderr = await process.communicate()
+        if process.returncode != 0:
+            raise ModelCallError('model_token_command_failed: ' + stderr.decode(errors='replace')[:2000])
+        body = {'model': model, 'instructions': instructions, 'input': context_text, 'reasoning': {'effort': effort},
+                'text': {'format': {'type': 'json_schema', 'name': 'response', 'schema': schema, 'strict': True}}}
+        try:
+            response = await asyncio.to_thread(requests.post, self._endpoint + '/responses', json=body,
+                                               headers={'Authorization': 'Bearer ' + token.decode().strip()})
+        except requests.RequestException as error:
+            raise ModelCallError('model_service_unreachable: ' + type(error).__name__, provider_side=True) from None
+        (self._directory / 'service-response.txt').write_text(response.text)
+        if response.status_code != 200:
+            raise ModelCallError(f'model_service_status_{response.status_code}: {response.text[:2000]}',
+                                 provider_side=response.status_code == 429 or response.status_code >= 500)
+        answer = response.json()
+        if answer['model'] != model:
+            raise ModelCallError(f"model_mismatch: requested {model}; server selected {answer['model']}")
+        if answer['reasoning']['effort'] != effort:
+            raise ModelCallError(f"reasoning_effort_mismatch: requested {effort}; "
+                                 f"server selected {answer['reasoning']['effort']}")
+        if answer['status'] != 'completed':
+            details = answer['incomplete_details']
+            raise ModelCallError(f"model_turn_{answer['status']}: {details}",
+                                 diagnostic=({'cause_code': 'provider_output_incomplete'}
+                                             if isinstance(details, Mapping)
+                                             and details.get('reason') == 'max_output_tokens' else None))
+        final_text = [block['text'] for item in answer['output'] if item['type'] == 'message'
+                      for block in item['content'] if block['type'] == 'output_text']
+        if not final_text:
+            raise ModelCallError('model_turn_returned_no_final_message')
+        return '\n'.join(final_text)
 
 
 __all__ = ['ModelCallError', 'ModelProvider', 'ModelProviderConfigError', 'default_config_path', 'load_config']
