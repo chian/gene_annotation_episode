@@ -560,7 +560,9 @@ class _ResponsesService:
         token, stderr = await process.communicate()
         if process.returncode != 0:
             raise ModelCallError('model_token_command_failed: ' + stderr.decode(errors='replace')[:2000])
-        body = {'model': model, 'instructions': instructions, 'input': context_text, 'reasoning': {'effort': effort},
+        # the service holds the answer to the form but does not show the form to the model, so the form is in the text
+        body = {'model': model, 'input': context_text, 'reasoning': {'effort': effort},
+                'instructions': instructions + '\n\nAnswer with one JSON object of this JSON Schema:\n' + json.dumps(schema),
                 'text': {'format': {'type': 'json_schema', 'name': 'response', 'schema': schema, 'strict': True}}}
         try:
             response = await asyncio.to_thread(requests.post, self._endpoint + '/responses', json=body,
