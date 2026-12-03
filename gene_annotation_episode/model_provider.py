@@ -214,6 +214,52 @@ def _official_endpoint(value, hosts):
         return False
 
 
+_ANSWER_FORMAT = ('Answer format. Answer with one JSON object and nothing else: no words before or after it. The object '
+                  'is written below as it must look. What is in quotes, and each number, is written exactly as shown. '
+                  '| separates alternatives: take exactly one of them. <...> stands for a value you write. [x, ...] is '
+                  'a list of items like x. Every field shown is required, and no other field is allowed.\n\n')
+
+
+def _as_the_answer_looks(schema, indent=''):
+    """``schema`` written as its answer looks: JSON punctuation, every allowed value shown, ``|`` between
+    alternatives. A keyword this does not write is an error, so nothing of a form is left out of what the model reads."""
+    schema = dict(schema)
+    if 'anyOf' in schema:
+        text = ''.join(f'\n{indent}  | ' + _as_the_answer_looks(alternative, indent + '    ')
+                       for alternative in schema.pop('anyOf'))
+    elif 'enum' in schema:
+        schema.pop('type')
+        schema.pop('minLength', None)  # the listed values are all that is allowed
+        text = ' | '.join(json.dumps(value) for value in schema.pop('enum'))
+    else:
+        kind = schema.pop('type')
+        if kind == 'object':
+            properties = schema.pop('properties')
+            if schema.pop('additionalProperties') is not False or set(schema.pop('required')) != set(properties):
+                raise ValueError('answer_form_object_must_require_every_field_and_allow_no_other')
+            written = {name: _as_the_answer_looks(value, indent) for name, value in properties.items()}
+            text = '{' + ', '.join(json.dumps(name) + ':' + (value if value.startswith('\n') else ' ' + value)
+                                   for name, value in written.items())
+            text += (f'\n{indent}' if '\n' in text else '') + '}'
+        elif kind == 'array':
+            least, items = schema.pop('minItems', 0), schema.pop('items')
+            item = _as_the_answer_looks(items, indent)
+            text = ('[' + (f'({item})' if len(items.get('enum', ())) > 1 else item) + ', ...] '
+                    + (f'({least} or more items)' if least else '(any number of items)'))
+        elif kind == 'string':
+            text = '<text, not empty>' if schema.pop('minLength', 0) == 1 else '<text>'
+        elif kind in ('integer', 'number'):
+            least, most = schema.pop('minimum', None), schema.pop('maximum', None)
+            text = (f'<{kind}' + (f', from {least} to {most}' if None not in (least, most) else
+                                  '' if least is None else f', {least} or more')
+                    + (f', {most} or less' if least is None and most is not None else '') + '>')
+        else:
+            raise ValueError(f'answer_form_type_not_written: {kind}')
+    if schema:
+        raise ValueError(f'answer_form_keyword_not_written: {sorted(schema)}')
+    return text
+
+
 class ModelProvider:
     """The standard ``model_provider`` collaborator over the Codex app-server.
 
@@ -271,8 +317,11 @@ class ModelProvider:
             directory = self._directory / f'call-{self._calls:05}'
             directory.mkdir()
             model, effort = self._roles[role]
+            # the model is told the answer form in words of our own: no service is relied on to show the form to it
+            answer_format = _ANSWER_FORMAT + _as_the_answer_looks(schema)
             request = {'episode_id': episode_id, 'role': role, 'model': model, 'reasoning_effort': effort,
-                       'instructions': instructions, 'context': json.loads(context_text), 'output_schema': schema,
+                       'instructions': instructions, 'context': json.loads(context_text),
+                       'answer_format': answer_format, 'output_schema': schema,
                        'started_at': datetime.now(timezone.utc).isoformat()}
             (directory / 'request.json').write_text(json.dumps(request, indent=2) + '\n')
             try:
@@ -283,7 +332,8 @@ class ModelProvider:
                     attempt_directory.mkdir()
                     try:
                         async with self._endpoint(attempt_directory, self._cwd) as server:
-                            text = await server.structured_turn(model, effort, instructions, context_text, schema)
+                            text = await server.structured_turn(model, effort, instructions, context_text,
+                                                                answer_format, schema)
                         break
                     except BaseException as error:
                         (attempt_directory / 'error.json').write_text(json.dumps(
@@ -487,7 +537,7 @@ class _AppServer:
                 'reported_workspace_name': account.get('workspaceName'), 'plan_type': account.get('planType'),
                 'verified_before_inference': True}
 
-    async def structured_turn(self, model, effort, instructions, context_text, schema):
+    async def structured_turn(self, model, effort, instructions, context_text, answer_format, schema):
         """One ephemeral thread, one turn under ``schema``; the final agent message text."""
         started = await self._rpc('thread/start', {
             'model': model, 'cwd': str(self._cwd), 'ephemeral': True, 'approvalPolicy': 'never',
@@ -500,7 +550,8 @@ class _AppServer:
                                  f"server selected {started.get('reasoningEffort')}")
         thread = started['thread']['id']
         turn = await self._rpc('turn/start', {'threadId': thread, 'model': model, 'effort': effort,
-                                              'input': [{'type': 'text', 'text': context_text}],
+                                              'input': [{'type': 'text', 'text': context_text},
+                                                        {'type': 'text', 'text': answer_format}],
                                               'outputSchema': schema})
         turn_id = turn['turn']['id']
         final_text = []
@@ -553,16 +604,17 @@ class _ResponsesService:
     async def __aexit__(self, *exception):
         return None
 
-    async def structured_turn(self, model, effort, instructions, context_text, schema):
+    async def structured_turn(self, model, effort, instructions, context_text, answer_format, schema):
         """One response under ``schema``; the text of its message."""
         process = await asyncio.create_subprocess_exec(*self._token_command, stdout=asyncio.subprocess.PIPE,
                                                        stderr=asyncio.subprocess.PIPE)
         token, stderr = await process.communicate()
         if process.returncode != 0:
             raise ModelCallError('model_token_command_failed: ' + stderr.decode(errors='replace')[:2000])
-        # the service holds the answer to the form but does not show the form to the model, so the form is in the text
-        body = {'model': model, 'input': context_text, 'reasoning': {'effort': effort},
-                'instructions': instructions + '\n\nAnswer with one JSON object of this JSON Schema:\n' + json.dumps(schema),
+        body = {'model': model, 'instructions': _BASE_INSTRUCTIONS + '\n\n' + instructions,
+                'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': context_text},
+                                                       {'type': 'input_text', 'text': answer_format}]}],
+                'reasoning': {'effort': effort},
                 'text': {'format': {'type': 'json_schema', 'name': 'response', 'schema': schema, 'strict': True}}}
         try:
             response = await asyncio.to_thread(requests.post, self._endpoint + '/responses', json=body,
